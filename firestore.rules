@@ -1,0 +1,301 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users/{userId}
+    // Document ID: userId (string, matches `uid` field)
+    // Access: Owner or verified admin can read; owner can create/update; admin can delete.
+    //
+    // Fields:
+    //   - uid: string (required, immutable, must equal userId, 1..128 chars)
+    //   - name: string (required, 1..120 chars)
+    //   - email: string (required, 0..200 chars)
+    //   - photoURL: string (optional, 0..1000 chars)
+    //   - projectCount: number (required, 0..10000)
+    //   - lastSeenAt: number (required, > 0 epoch ms timestamp)
+    //   - createdAt: number (required, immutable, > 0 epoch ms timestamp)
+    //
+    // Collection: users/{userId}/projects/{projectId}
+    // Document ID: projectId (string, matches optional `id` field)
+    // Access: Authenticated owner only (request.auth.uid == userId)
+    //
+    // Fields:
+    //   - format: string (required, immutable, must equal 'sprite-studio')
+    //   - version: number (required, immutable, must equal 1)
+    //   - id: string (optional, immutable once set, 1..128 chars, must equal projectId)
+    //   - name: string (required, 1..120 chars)
+    //   - studioMode: string (required, 'pixel' | 'drawing')
+    //   - paperStyle: string (required, 'warm' | 'white' | 'sketch' | 'slate')
+    //   - width: number (required, 8..1280)
+    //   - height: number (required, 8..1280)
+    //   - fps: number (required, 1..30)
+    //   - palette: list (required, 0..256 entries)
+    //   - activeFrameId: string (required, 1..128 chars)
+    //   - activeLayerId: string (required, 1..128 chars)
+    //   - frames: list (required, 1..500 FrameMeta objects)
+    //   - layerPngs: map (required, 0..1000 layerId -> PNG data URL entries)
+    //   - thumbnail: string (optional, 0..200000 chars, PNG data URL or empty)
+    //   - updatedAt: number (required, > 0 epoch ms timestamp)
+    //
+    // Collection: feedback/{feedbackId}
+    // Document ID: feedbackId (auto-generated string)
+    // Access: Anyone (authenticated or guest) can create with status 'open';
+    //         verified admin only for read, update (status only), and delete.
+    //
+    // Fields:
+    //   - uid: string (optional, immutable, 0..128 chars; if authenticated must equal
+    //          request.auth.uid on create; if unauthenticated must be '' or omitted)
+    //   - userName: string (required, immutable, 1..120 chars)
+    //   - userEmail: string (optional, immutable, 0..200 chars)
+    //   - category: string (required, immutable, 'general' | 'bug' | 'feature')
+    //   - message: string (required, immutable, 5..2000 chars)
+    //   - status: string (required, 'open' | 'resolved'; must be 'open' on create)
+    //   - createdAt: number (required, immutable, > 0 epoch ms timestamp)
+    //
+    // Note: Firestore enforces a hard 1 MiB maximum document size.
+    // All other paths are denied by default.
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        request.auth.token.email == 'mortpauljpm03@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidString(value, minLen, maxLen) {
+      return value is string && value.size() >= minLen && value.size() <= maxLen;
+    }
+
+    function isValidOptionalPngDataUrl(data, field, maxLen) {
+      return !(field in data) ||
+        (data[field] is string &&
+          data[field].size() <= maxLen &&
+          (data[field].size() == 0 ||
+            (data[field].size() >= 22 && data[field][0:22] == 'data:image/png;base64,')));
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidProject(data, projectId) {
+      let allowedFields = [
+        'format',
+        'version',
+        'id',
+        'name',
+        'studioMode',
+        'paperStyle',
+        'width',
+        'height',
+        'fps',
+        'palette',
+        'activeFrameId',
+        'activeLayerId',
+        'frames',
+        'layerPngs',
+        'thumbnail',
+        'updatedAt'
+      ];
+
+      let requiredFields = [
+        'format',
+        'version',
+        'name',
+        'studioMode',
+        'paperStyle',
+        'width',
+        'height',
+        'fps',
+        'palette',
+        'activeFrameId',
+        'activeLayerId',
+        'frames',
+        'layerPngs',
+        'updatedAt'
+      ];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(requiredFields) &&
+        data.format == 'sprite-studio' &&
+        data.version is number && data.version == 1 &&
+        (!('id' in data) || (isValidString(data.id, 1, 128) && data.id == projectId)) &&
+        isValidString(data.name, 1, 120) &&
+        data.studioMode in ['pixel', 'drawing'] &&
+        data.paperStyle in ['warm', 'white', 'sketch', 'slate'] &&
+        data.width is number && data.width >= 8 && data.width <= 1280 &&
+        data.height is number && data.height >= 8 && data.height <= 1280 &&
+        data.fps is number && data.fps >= 1 && data.fps <= 30 &&
+        data.palette is list && data.palette.size() <= 256 &&
+        isValidString(data.activeFrameId, 1, 128) &&
+        isValidString(data.activeLayerId, 1, 128) &&
+        data.frames is list && data.frames.size() >= 1 && data.frames.size() <= 500 &&
+        data.layerPngs is map && data.layerPngs.size() <= 1000 &&
+        isValidOptionalPngDataUrl(data, 'thumbnail', 200000) &&
+        data.updatedAt is number && data.updatedAt > 0;
+    }
+
+    function isValidUserProfile(data, userId) {
+      let allowedFields = [
+        'uid',
+        'name',
+        'email',
+        'photoURL',
+        'projectCount',
+        'lastSeenAt',
+        'createdAt'
+      ];
+
+      let requiredFields = [
+        'uid',
+        'name',
+        'email',
+        'projectCount',
+        'lastSeenAt',
+        'createdAt'
+      ];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(requiredFields) &&
+        isValidString(data.uid, 1, 128) && data.uid == userId &&
+        isValidString(data.name, 1, 120) &&
+        isValidString(data.email, 0, 200) &&
+        (!('photoURL' in data) || isValidString(data.photoURL, 0, 1000)) &&
+        data.projectCount is number && data.projectCount >= 0 && data.projectCount <= 10000 &&
+        data.lastSeenAt is number && data.lastSeenAt > 0 &&
+        data.createdAt is number && data.createdAt > 0;
+    }
+
+    function isValidFeedback(data) {
+      let allowedFields = [
+        'uid',
+        'userName',
+        'userEmail',
+        'category',
+        'message',
+        'status',
+        'createdAt'
+      ];
+
+      let requiredFields = [
+        'userName',
+        'category',
+        'message',
+        'status',
+        'createdAt'
+      ];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(requiredFields) &&
+        (!('uid' in data) || isValidString(data.uid, 0, 128)) &&
+        isValidString(data.userName, 1, 120) &&
+        (!('userEmail' in data) || isValidString(data.userEmail, 0, 200)) &&
+        data.category in ['general', 'bug', 'feature'] &&
+        isValidString(data.message, 5, 2000) &&
+        data.status in ['open', 'resolved'] &&
+        data.createdAt is number && data.createdAt > 0;
+    }
+
+    function isValidFeedbackUidOnCreate(data) {
+      return isAuthenticated()
+        ? ('uid' in data && data.uid == request.auth.uid)
+        : (!('uid' in data) || data.uid == '');
+    }
+
+    // ===============================================================
+    // User Profiles
+    // ===============================================================
+
+    match /users/{userId} {
+      // Only the owner or verified admin can read profile summaries (contains email PII).
+      allow read: if isOwner(userId) || isAdmin();
+
+      allow create: if isOwner(userId) &&
+        isValidUserProfile(request.resource.data, userId);
+
+      allow update: if isOwner(userId) &&
+        isValidUserProfile(request.resource.data, userId) &&
+        areImmutableFieldsUnchanged(['uid', 'createdAt']);
+
+      allow delete: if isAdmin();
+    }
+
+    // ===============================================================
+    // User Projects
+    // ===============================================================
+
+    match /users/{userId}/projects/{projectId} {
+      // Only the authenticated owner may read, list, create, update, or delete their own projects.
+      allow read: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+        isValidProject(request.resource.data, projectId);
+
+      allow update: if isOwner(userId) &&
+        isValidProject(request.resource.data, projectId) &&
+        areImmutableFieldsUnchanged(['format', 'version']) &&
+        (!('id' in resource.data) || ('id' in request.resource.data && request.resource.data.id == resource.data.id));
+
+      allow delete: if isOwner(userId);
+    }
+
+    // ===============================================================
+    // Feedback
+    // ===============================================================
+
+    match /feedback/{feedbackId} {
+      // Only verified admins can read, update status, or delete feedback.
+      allow read: if isAdmin();
+
+      // Anyone (authenticated or guest) can submit feedback with status 'open'.
+      allow create: if isValidFeedback(request.resource.data) &&
+        request.resource.data.status == 'open' &&
+        isValidFeedbackUidOnCreate(request.resource.data);
+
+      // Admin can only update `status`; all submitted fields remain immutable.
+      allow update: if isAdmin() &&
+        isValidFeedback(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdAt', 'message', 'category', 'userName', 'userEmail', 'uid']);
+
+      allow delete: if isAdmin();
+    }
+
+    // ===============================================================
+    // Default Deny All Other Paths
+    // ===============================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

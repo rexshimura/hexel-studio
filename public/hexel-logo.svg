@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none" role="img" aria-label="Hexel Logo">
+  <!-- Crisp geometric hexagon frame enclosing a bold pixel-inspired H -->
+  <path
+    d="M64 10L111 37V91L64 118L17 91V37L64 10Z"
+    stroke="#FFFFFF"
+    stroke-width="9"
+    stroke-linejoin="round"
+  />
+  <!-- Left vertical stem of H -->
+  <rect x="41" y="38" width="13" height="52" rx="1.5" fill="#FFFFFF" />
+  <!-- Right vertical stem of H -->
+  <rect x="74" y="38" width="13" height="52" rx="1.5" fill="#FFFFFF" />
+  <!-- Crisp pixel crossbar of H -->
+  <rect x="54" y="57.5" width="20" height="13" fill="#FFFFFF" />
+  <!-- Subtle floating pixel accent at top-right of crossbar -->
+  <rect x="61" y="42" width="6" height="6" fill="#FFFFFF" />
+</svg>

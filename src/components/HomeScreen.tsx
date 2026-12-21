@@ -1,0 +1,729 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  CloudUpload,
+  FolderOpen,
+  HardDrive,
+  MessageSquare,
+  Moon,
+  Pencil,
+  Plus,
+  Search,
+  Sun,
+  Trash2,
+  Undo2,
+  X,
+} from 'lucide-react'
+import type { UserProfile } from '@/components/AuthModal'
+import { ProfileModal } from '@/components/ProfileModal'
+import {
+  deleteProjectFromLibrary,
+  getRawProjectFromLibrary,
+  openProjectFile,
+  PROJECT_EXTENSION,
+  renameProjectInLibrary,
+  restoreRawProjectToLibrary,
+  syncAllLocalProjectsToCloud,
+  syncLocalProjectToCloud,
+  type ProjectFileData,
+} from '@/io/projectPersistence'
+import { useEditorStore } from '@/store/useEditorStore'
+import { PAPER_PRESETS, type ProjectSummary, type StudioMode } from '@/types'
+
+function formatRelativeTime(timestamp: number): string {
+  const diffSec = Math.floor((Date.now() - timestamp) / 1000)
+  if (diffSec < 60) return 'Just now'
+  const diffMin = Math.floor(diffSec / 60)
+  if (diffMin < 60) return `${diffMin}m ago`
+  const diffHr = Math.floor(diffMin / 60)
+  if (diffHr < 24) return `${diffHr}h ago`
+  const diffDays = Math.floor(diffHr / 24)
+  if (diffDays < 30) return `${diffDays}d ago`
+  return new Date(timestamp).toLocaleDateString()
+}
+
+type FilterMode = 'all' | StudioMode | 'local'
+
+interface UndoToastState {
+  id: number
+  project: ProjectFileData
+  name: string
+}
+
+interface HomeScreenProps {
+  projects: ProjectSummary[]
+  loading: boolean
+  user: UserProfile | null
+  onOpenProject: (id: string) => void
+  onCreateNew: () => void
+  onRefresh: () => void
+  onBackToLanding: () => void
+  onOpenAuth: () => void
+  onSignOut: () => void
+  onNameUpdated: (nextName: string) => void
+  onImportedProject: () => void
+  onOpenFeedback: () => void
+}
+
+export function HomeScreen({
+  projects,
+  loading,
+  user,
+  onOpenProject,
+  onCreateNew,
+  onRefresh,
+  onBackToLanding,
+  onOpenAuth,
+  onSignOut,
+  onNameUpdated,
+  onImportedProject,
+  onOpenFeedback,
+}: HomeScreenProps) {
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const toastTimerRef = useRef<number | null>(null)
+  const theme = useEditorStore((s) => s.theme)
+  const toggleTheme = useEditorStore((s) => s.toggleTheme)
+
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [filterMode, setFilterMode] = useState<FilterMode>('all')
+  const [pendingDelete, setPendingDelete] = useState<ProjectSummary | null>(null)
+  const [undoToast, setUndoToast] = useState<UndoToastState | null>(null)
+  const [profileOpen, setProfileOpen] = useState(false)
+  const [avatarFailed, setAvatarFailed] = useState(false)
+  const [syncingId, setSyncingId] = useState<string | null>(null)
+  const [syncingAll, setSyncingAll] = useState(false)
+
+  const isSignedIn = Boolean(user && user.provider === 'google')
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current)
+      }
+    }
+  }, [])
+
+  const counts = useMemo(() => {
+    const pixel = projects.filter((p) => p.studioMode === 'pixel').length
+    const drawing = projects.filter((p) => p.studioMode === 'drawing').length
+    const local = isSignedIn ? projects.filter((p) => p.source === 'local').length : 0
+    return { all: projects.length, pixel, drawing, local }
+  }, [projects, isSignedIn])
+
+  useEffect(() => {
+    if (filterMode === 'local' && (!isSignedIn || counts.local === 0)) {
+      setFilterMode('all')
+    }
+  }, [filterMode, isSignedIn, counts.local])
+
+  const filteredProjects = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return projects.filter((project) => {
+      if (filterMode === 'local') {
+        if (project.source !== 'local') return false
+      } else if (filterMode !== 'all' && project.studioMode !== filterMode) {
+        return false
+      }
+      if (q && !project.name.toLowerCase().includes(q)) return false
+      return true
+    })
+  }, [projects, searchQuery, filterMode])
+
+  const handleSyncSingle = async (id: string) => {
+    setSyncingId(id)
+    try {
+      const ok = await syncLocalProjectToCloud(id)
+      if (ok) onRefresh()
+    } finally {
+      setSyncingId(null)
+    }
+  }
+
+  const handleSyncAll = async () => {
+    const localIds = projects.filter((p) => p.source === 'local').map((p) => p.id)
+    if (localIds.length === 0) return
+    setSyncingAll(true)
+    try {
+      await syncAllLocalProjectsToCloud(localIds)
+      onRefresh()
+    } finally {
+      setSyncingAll(false)
+    }
+  }
+
+  const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    e.target.value = ''
+    try {
+      await openProjectFile(file)
+      onImportedProject()
+    } catch {
+      window.alert('Could not open project file. Please choose a valid .spritestudio file.')
+    }
+  }
+
+  const handleConfirmDelete = async () => {
+    if (!pendingDelete) return
+    const target = pendingDelete
+    setPendingDelete(null)
+
+    const snapshot = await getRawProjectFromLibrary(target.id).catch(() => null)
+    await deleteProjectFromLibrary(target.id)
+    onRefresh()
+
+    if (snapshot) {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current)
+      }
+      const toastId = Date.now()
+      setUndoToast({ id: toastId, project: snapshot, name: target.name })
+      toastTimerRef.current = window.setTimeout(() => {
+        setUndoToast((curr) => (curr?.id === toastId ? null : curr))
+        toastTimerRef.current = null
+      }, 5000)
+    }
+  }
+
+  const handleUndoDelete = async () => {
+    if (!undoToast) return
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current)
+      toastTimerRef.current = null
+    }
+    const toRestore = undoToast.project
+    setUndoToast(null)
+    await restoreRawProjectToLibrary(toRestore)
+    onRefresh()
+  }
+
+  const dismissToast = () => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current)
+      toastTimerRef.current = null
+    }
+    setUndoToast(null)
+  }
+
+  return (
+    <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
+      {/* Header */}
+      <header className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--bg-panel)] px-6">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onBackToLanding}
+            className="flex items-center gap-2 rounded-lg py-1 pr-1.5 text-left transition-opacity hover:opacity-80"
+            title="Back to Hexel home"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 128 128"
+              fill="none"
+              className="h-6 w-6 shrink-0 text-[var(--text-primary)]"
+              aria-hidden="true"
+            >
+              <path
+                d="M64 10L111 37V91L64 118L17 91V37L64 10Z"
+                stroke="currentColor"
+                strokeWidth="10"
+                strokeLinejoin="round"
+              />
+              <rect x="41" y="38" width="13" height="52" rx="1.5" fill="currentColor" />
+              <rect x="74" y="38" width="13" height="52" rx="1.5" fill="currentColor" />
+              <rect x="54" y="57.5" width="20" height="13" fill="currentColor" />
+              <rect x="61" y="42" width="6" height="6" fill="currentColor" />
+            </svg>
+            <span className="text-base font-semibold tracking-tight">Hexel</span>
+          </button>
+          <span className="alpha-badge rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1.5 py-0.5 text-[9px] font-normal tracking-widest text-[var(--text-primary)] uppercase leading-none">
+            Alpha
+          </span>
+          <span className="text-[10px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
+            1.1.0
+          </span>
+          <span className="ml-1 rounded bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium tabular-nums text-[var(--text-secondary)]">
+            {projects.length} project{projects.length === 1 ? '' : 's'}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+          >
+            <FolderOpen className="h-3.5 w-3.5" />
+            <span>Import {PROJECT_EXTENSION}</span>
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={`${PROJECT_EXTENSION},application/json`}
+            className="hidden"
+            onChange={handleImport}
+          />
+
+          <button
+            type="button"
+            onClick={onOpenFeedback}
+            className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            title="Send feedback"
+            aria-label="Send feedback"
+          >
+            <MessageSquare className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect()
+              toggleTheme({
+                x: rect.left + rect.width / 2,
+                y: rect.top + rect.height / 2,
+              })
+            }}
+            className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            title={theme === 'dark' ? 'Switch to light mode (Alt+P)' : 'Switch to dark mode (Alt+P)'}
+            aria-label="Toggle theme"
+          >
+            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
+
+          {user && user.provider === 'google' ? (
+            <button
+              type="button"
+              onClick={() => setProfileOpen(true)}
+              className="hidden h-9 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] py-1 pr-3 pl-1.5 transition-colors hover:bg-[var(--bg-hover)] sm:inline-flex"
+              title="View Hexel profile"
+            >
+              {user.photoURL && !avatarFailed ? (
+                <img
+                  src={user.photoURL}
+                  alt={user.name}
+                  referrerPolicy="no-referrer"
+                  onError={() => setAvatarFailed(true)}
+                  className="h-6 w-6 rounded-full object-cover"
+                />
+              ) : (
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-white">
+                  {user.name.slice(0, 1).toUpperCase()}
+                </span>
+              )}
+              <span className="max-w-28 truncate text-xs font-medium text-[var(--text-primary)]">
+                {user.name}
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenAuth}
+              className="hidden h-9 items-center rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] sm:inline-flex"
+            >
+              Sign in
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onCreateNew}
+            className="flex h-9 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 text-xs font-semibold text-white transition-colors hover:bg-[var(--accent-hover)] active:scale-[0.98]"
+          >
+            <Plus className="h-4 w-4" />
+            <span>New</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Gallery body */}
+      <main className="flex-1 overflow-y-auto px-6 py-8">
+        <div className="mx-auto max-w-6xl">
+          <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-baseline gap-3">
+              <h1 className="text-lg font-semibold tracking-tight text-[var(--text-primary)]">
+                Recent projects
+              </h1>
+              <span className="text-xs text-[var(--text-muted)]">
+                {user && user.provider === 'google'
+                  ? 'Synced to your Google account'
+                  : 'Saved automatically in your browser'}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Filter pills */}
+              <div className="flex items-center gap-0.5 rounded-lg bg-[var(--bg-panel)] p-0.5 border border-[var(--border)]">
+                {(
+                  [
+                    { id: 'all' as FilterMode, label: 'All', count: counts.all },
+                    { id: 'pixel' as FilterMode, label: 'Pixel Art', count: counts.pixel },
+                    { id: 'drawing' as FilterMode, label: 'Drawing', count: counts.drawing },
+                    ...(isSignedIn && counts.local > 0
+                      ? [{ id: 'local' as FilterMode, label: 'Local', count: counts.local }]
+                      : []),
+                  ]
+                ).map((item) => {
+                  const active = filterMode === item.id
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setFilterMode(item.id)}
+                      className={`flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors ${
+                        active
+                          ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      <span>{item.label}</span>
+                      <span className="text-[10px] tabular-nums opacity-70">{item.count}</span>
+                    </button>
+                  )
+                })}
+              </div>
+
+              {/* Search input */}
+              <div className="relative flex items-center">
+                <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search projects…"
+                  className="h-8 w-52 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] pr-7 pl-8 text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:border-[var(--accent)]"
+                  aria-label="Search projects"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-1.5 flex h-5 w-5 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                    aria-label="Clear search"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {isSignedIn && counts.local > 0 && !loading && (
+            <div className="mb-5 flex flex-col gap-2.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)]">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                  <HardDrive className="h-3.5 w-3.5" />
+                </span>
+                <span>
+                  <span className="font-semibold tabular-nums text-[var(--text-primary)]">
+                    {counts.local} local project{counts.local === 1 ? '' : 's'}
+                  </span>{' '}
+                  found on this browser. Save {counts.local === 1 ? 'it' : 'them'} to your account to keep {counts.local === 1 ? 'it' : 'them'} synced across devices.
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                {filterMode !== 'local' && (
+                  <button
+                    type="button"
+                    onClick={() => setFilterMode('local')}
+                    className="h-8 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                  >
+                    Filter local
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={syncingAll}
+                  onClick={() => void handleSyncAll()}
+                  className="flex h-8 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 text-xs font-semibold text-white transition-colors hover:bg-[var(--accent-hover)] disabled:opacity-60"
+                >
+                  <CloudUpload className="h-3.5 w-3.5" />
+                  <span>{syncingAll ? 'Saving…' : 'Save all to account'}</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {loading ? (
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="h-56 animate-pulse rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]"
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+              {/* Create new card */}
+              <button
+                type="button"
+                onClick={onCreateNew}
+                style={{ animationDelay: '40ms' }}
+                className="animate-card-stagger-in group flex h-56 flex-col items-center justify-center gap-2.5 rounded-xl border-2 border-dashed border-[var(--border-strong)] bg-[var(--bg-panel)]/50 p-4 text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent)]/8 hover:text-[var(--text-primary)]"
+              >
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--bg-surface)] transition-colors group-hover:bg-[var(--accent)] group-hover:text-white">
+                  <Plus className="h-5 w-5" />
+                </div>
+                <div className="text-sm font-semibold">Create new</div>
+                <div className="text-[11px] text-[var(--text-muted)]">
+                  Pixel Art or Drawing
+                </div>
+              </button>
+
+              {filteredProjects.map((project, index) => {
+                const isDrawing = project.studioMode === 'drawing'
+                const paperColor =
+                  PAPER_PRESETS.find((p) => p.id === project.paperStyle)?.color ?? '#faf6ee'
+
+                return (
+                  <div
+                    key={project.id}
+                    onClick={() => onOpenProject(project.id)}
+                    onDoubleClick={(e) => {
+                      e.stopPropagation()
+                      setEditingId(project.id)
+                    }}
+                    style={{ animationDelay: `${Math.min((index + 1) * 45 + 40, 400)}ms` }}
+                    className="animate-card-stagger-in group flex h-56 cursor-pointer flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] transition-colors hover:border-[var(--accent)]/70"
+                  >
+                    <div
+                      className={`relative flex flex-1 items-center justify-center overflow-hidden p-3 ${
+                        isDrawing ? '' : 'checkerboard'
+                      }`}
+                      style={isDrawing ? { backgroundColor: paperColor } : undefined}
+                    >
+                      {project.thumbnail ? (
+                        <img
+                          src={project.thumbnail}
+                          alt={project.name}
+                          className="max-h-full max-w-full object-contain"
+                          style={{ imageRendering: isDrawing ? 'auto' : 'pixelated' }}
+                        />
+                      ) : (
+                        <span className="text-xs text-[var(--text-muted)]">Empty</span>
+                      )}
+
+                      <div className="absolute top-2 left-2 flex items-center gap-1">
+                        <span className="rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                          {isDrawing ? 'Drawing' : 'Pixel Art'}
+                        </span>
+                        {isSignedIn && project.source === 'local' && (
+                          <span
+                            className="inline-flex items-center gap-1 rounded-md border border-white/20 bg-black/70 px-1.5 py-0.5 text-[10px] font-medium text-white/90"
+                            title="Only saved in this browser"
+                          >
+                            <HardDrive className="h-2.5 w-2.5" />
+                            Local
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+                        {isSignedIn && project.source === 'local' && (
+                          <button
+                            type="button"
+                            disabled={syncingId === project.id || syncingAll}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              void handleSyncSingle(project.id)
+                            }}
+                            className="flex h-7 w-7 items-center justify-center rounded-md bg-black/65 text-white/90 hover:bg-[var(--accent)] hover:text-white disabled:opacity-50"
+                            title={`Save ${project.name} to account`}
+                            aria-label={`Save ${project.name} to account`}
+                          >
+                            <CloudUpload className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setEditingId(project.id)
+                          }}
+                          className="flex h-7 w-7 items-center justify-center rounded-md bg-black/65 text-white/90 hover:bg-[var(--accent)] hover:text-white"
+                          title={`Rename ${project.name}`}
+                          aria-label={`Rename ${project.name}`}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setPendingDelete(project)
+                          }}
+                          className="flex h-7 w-7 items-center justify-center rounded-md bg-black/65 text-white/90 hover:bg-[#ef4444] hover:text-white"
+                          title={`Delete ${project.name}`}
+                          aria-label={`Delete ${project.name}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="border-t border-[var(--border)] px-3 py-2.5">
+                      {editingId === project.id ? (
+                        <input
+                          autoFocus
+                          type="text"
+                          defaultValue={project.name}
+                          onClick={(e) => e.stopPropagation()}
+                          onBlur={async (e) => {
+                            const next = e.target.value.trim() || project.name
+                            setEditingId(null)
+                            if (next !== project.name) {
+                              await renameProjectInLibrary(project.id, next)
+                              onRefresh()
+                            }
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              ;(e.target as HTMLInputElement).blur()
+                            } else if (e.key === 'Escape') {
+                              setEditingId(null)
+                            }
+                          }}
+                          className="h-6 w-full rounded border border-[var(--accent)] bg-[var(--bg-surface)] px-1.5 text-xs font-medium text-[var(--text-primary)] outline-none"
+                        />
+                      ) : (
+                        <div className="truncate text-sm font-medium text-[var(--text-primary)]">
+                          {project.name}
+                        </div>
+                      )}
+                      <div className="mt-0.5 flex items-center justify-between text-[11px] tabular-nums text-[var(--text-muted)]">
+                        <span>
+                          {project.width}×{project.height} · {project.frameCount}f
+                        </span>
+                        <span>{formatRelativeTime(project.updatedAt)}</span>
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+
+              {filteredProjects.length === 0 && projects.length > 0 && (
+                <div className="col-span-full flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border)] py-12 text-center">
+                  <p className="text-sm font-medium text-[var(--text-primary)]">
+                    No matching projects
+                  </p>
+                  <p className="mt-1 text-xs text-[var(--text-muted)]">
+                    Try another search term or switch the filter back to All.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('')
+                      setFilterMode('all')
+                    }}
+                    className="mt-3 h-8 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                  >
+                    Clear filters
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </main>
+
+      <ProfileModal
+        open={profileOpen}
+        user={user}
+        projects={projects}
+        onClose={() => setProfileOpen(false)}
+        onSignOut={onSignOut}
+        onNameUpdated={onNameUpdated}
+      />
+
+      {/* Styled delete confirmation modal */}
+      {pendingDelete && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          onClick={() => setPendingDelete(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                  Delete project?
+                </h2>
+                <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                  <span className="font-semibold text-[var(--text-primary)]">
+                    &ldquo;{pendingDelete.name}&rdquo;
+                  </span>{' '}
+                  will be removed from your gallery. You can undo right after deleting.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingDelete(null)}
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                aria-label="Cancel delete"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingDelete(null)}
+                className="h-9 rounded-lg border border-[var(--border)] px-3.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmDelete()}
+                className="flex h-9 items-center gap-1.5 rounded-lg bg-[#ef4444] px-4 text-xs font-semibold text-white hover:bg-[#dc2626]"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Undo delete toast with countdown fuse */}
+      {undoToast && (
+        <div
+          key={undoToast.id}
+          role="status"
+          className="fixed bottom-5 left-1/2 z-50 w-[min(92vw,360px)] -translate-x-1/2 overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-2xl"
+        >
+          <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+            <span className="truncate text-xs text-[var(--text-primary)]">
+              Deleted <span className="font-semibold">&ldquo;{undoToast.name}&rdquo;</span>
+            </span>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void handleUndoDelete()}
+                className="flex h-7 items-center gap-1 rounded-md bg-[var(--accent)] px-2.5 text-xs font-semibold text-white hover:bg-[var(--accent-hover)]"
+              >
+                <Undo2 className="h-3 w-3" />
+                Undo
+              </button>
+              <button
+                type="button"
+                onClick={dismissToast}
+                className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                aria-label="Dismiss notification"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+          {/* Countdown fuse bar */}
+          <div className="h-1 w-full bg-[var(--bg-surface)]">
+            <div className="animate-fuse h-full w-full bg-[var(--accent)]" />
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

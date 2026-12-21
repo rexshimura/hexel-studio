@@ -1,0 +1,792 @@
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { onAuthStateChanged, signOut } from 'firebase/auth'
+import { ImagePlus, Loader2 } from 'lucide-react'
+import { AuthModal, type UserProfile } from '@/components/AuthModal'
+import { syncUserProjectCount, upsertUserProfile } from '@/io/adminAndFeedback'
+import { auth } from '@/lib/firebase'
+import { navigateTo, parseRoute } from '@/router'
+import { LandingPage } from '@/components/LandingPage'
+import { importImageToNewLayer, importPastedImageAsLayer } from '@/io/importImage'
+import {
+  listProjectsFromLibrary,
+  loadProjectFromLibrary,
+  openProjectFile,
+  PROJECT_EXTENSION,
+  saveCurrentProjectToLibrary,
+  saveProject,
+  saveProjectAs,
+} from '@/io/projectPersistence'
+import { useEditorStore } from '@/store/useEditorStore'
+import type { ProjectSummary } from '@/types'
+
+const AdminPage = lazy(() =>
+  import('@/components/AdminPage').then((m) => ({ default: m.AdminPage }))
+)
+const HomeScreen = lazy(() =>
+  import('@/components/HomeScreen').then((m) => ({ default: m.HomeScreen }))
+)
+const TopBar = lazy(() =>
+  import('@/components/TopBar').then((m) => ({ default: m.TopBar }))
+)
+const LeftToolbar = lazy(() =>
+  import('@/components/LeftToolbar').then((m) => ({ default: m.LeftToolbar }))
+)
+const RightPanel = lazy(() =>
+  import('@/components/RightPanel').then((m) => ({ default: m.RightPanel }))
+)
+const LayersPanel = lazy(() =>
+  import('@/components/LayersPanel').then((m) => ({ default: m.LayersPanel }))
+)
+const Viewport = lazy(() =>
+  import('@/components/Viewport').then((m) => ({ default: m.Viewport }))
+)
+const Timeline = lazy(() =>
+  import('@/components/Timeline').then((m) => ({ default: m.Timeline }))
+)
+const ExportModal = lazy(() =>
+  import('@/components/ExportModal').then((m) => ({ default: m.ExportModal }))
+)
+const NewCanvasModal = lazy(() =>
+  import('@/components/NewCanvasModal').then((m) => ({ default: m.NewCanvasModal }))
+)
+const CanvasSettingsModal = lazy(() =>
+  import('@/components/CanvasSettingsModal').then((m) => ({ default: m.CanvasSettingsModal }))
+)
+const ShortcutsModal = lazy(() =>
+  import('@/components/ShortcutsModal').then((m) => ({ default: m.ShortcutsModal }))
+)
+const ProfileModal = lazy(() =>
+  import('@/components/ProfileModal').then((m) => ({ default: m.ProfileModal }))
+)
+const FeedbackModal = lazy(() =>
+  import('@/components/FeedbackModal').then((m) => ({ default: m.FeedbackModal }))
+)
+
+function RouteFallback() {
+  return (
+    <div className="flex h-screen w-screen items-center justify-center bg-[var(--bg-app)] text-[var(--text-muted)]">
+      <div className="flex items-center gap-2 text-xs font-medium">
+        <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
+        <span>Loading Hexel…</span>
+      </div>
+    </div>
+  )
+}
+
+export default function App() {
+  const panelSide = useEditorStore((s) => s.panelSide)
+  const initialRoute = parseRoute()
+  const [view, setView] = useState<'landing' | 'home' | 'editor' | 'admin'>(() =>
+    initialRoute.name === 'projects'
+      ? 'home'
+      : initialRoute.name === 'editor'
+        ? 'editor'
+        : initialRoute.name === 'admin'
+          ? 'admin'
+          : 'landing'
+  )
+  const [projects, setProjects] = useState<ProjectSummary[]>([])
+  const [loadingProjects, setLoadingProjects] = useState(true)
+  const [accessDeniedProject, setAccessDeniedProject] = useState(false)
+  const [authReady, setAuthReady] = useState(!auth)
+  const [draggingFile, setDraggingFile] = useState(false)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const [canvasSettingsOpen, setCanvasSettingsOpen] = useState(false)
+  const [editorProfileOpen, setEditorProfileOpen] = useState(false)
+  const [feedbackOpen, setFeedbackOpen] = useState(false)
+  const [pasteNotice, setPasteNotice] = useState(false)
+  const [authModal, setAuthModal] = useState<{
+    open: boolean
+    mode: 'signin' | 'signup'
+    reason?: string | null
+    afterAuth?: 'export' | 'projects'
+  }>({
+    open: false,
+    mode: 'signin',
+    reason: null,
+  })
+  const [user, setUser] = useState<UserProfile | null>(null)
+
+  const requestExport = useCallback(() => {
+    if (user && user.provider === 'google') {
+      useEditorStore.getState().setExportOpen(true)
+      return
+    }
+    setAuthModal({
+      open: true,
+      mode: 'signin',
+      reason:
+        'Create a free account or sign in with Google to export your GIFs, sprite sheets, and PNGs.',
+      afterAuth: 'export',
+    })
+  }, [user])
+
+  const refreshProjects = useCallback(async () => {
+    try {
+      const list = await listProjectsFromLibrary()
+      setProjects(list)
+      if (auth?.currentUser) {
+        const cloudCount = list.filter((p) => p.source === 'cloud').length
+        void syncUserProjectCount(cloudCount)
+      }
+    } catch {
+      setProjects([])
+    } finally {
+      setLoadingProjects(false)
+    }
+  }, [])
+
+  const goLanding = useCallback((replace = false) => {
+    setAccessDeniedProject(false)
+    navigateTo({ name: 'landing' }, replace)
+    setView('landing')
+  }, [])
+
+  const goProjects = useCallback((replace = false) => {
+    setAccessDeniedProject(false)
+    navigateTo({ name: 'projects' }, replace)
+    setView('home')
+  }, [])
+
+  const goEditor = useCallback((projectId: string, replace = false) => {
+    setAccessDeniedProject(false)
+    navigateTo({ name: 'editor', projectId }, replace)
+    setView('editor')
+  }, [])
+
+  // Load saved project library on startup and sync on Firebase auth changes
+  useEffect(() => {
+    if (!auth) {
+      setAuthReady(true)
+      void refreshProjects()
+      return
+    }
+    const unsub = onAuthStateChanged(auth, (fbUser) => {
+      if (fbUser) {
+        const profile: UserProfile = {
+          uid: fbUser.uid,
+          name: fbUser.displayName || fbUser.email || 'Creator',
+          email: fbUser.email || '',
+          photoURL: fbUser.photoURL,
+          provider: 'google',
+        }
+        setUser(profile)
+        void upsertUserProfile({
+          uid: profile.uid,
+          name: profile.name,
+          email: profile.email,
+          photoURL: profile.photoURL,
+        })
+      } else {
+        setUser(null)
+      }
+      setAuthReady(true)
+      void refreshProjects()
+    })
+    return () => unsub()
+  }, [refreshProjects])
+
+  // Sync URL → view on initial load (once auth resolves) and browser Back/Forward
+  useEffect(() => {
+    if (!authReady) return
+    const syncFromUrl = async () => {
+      const route = parseRoute()
+      if (route.name === 'landing') {
+        setAccessDeniedProject(false)
+        setView('landing')
+        return
+      }
+      if (route.name === 'projects') {
+        setAccessDeniedProject(false)
+        setView('home')
+        return
+      }
+      if (route.name === 'admin') {
+        setAccessDeniedProject(false)
+        setView('admin')
+        return
+      }
+      const ok = await loadProjectFromLibrary(route.projectId).catch(() => false)
+      if (ok) {
+        setAccessDeniedProject(false)
+        setView('editor')
+      } else {
+        setAccessDeniedProject(true)
+        setView('editor')
+      }
+    }
+
+    if (parseRoute().name === 'editor') {
+      void syncFromUrl()
+    }
+
+    const onPopState = () => {
+      void syncFromUrl()
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [authReady])
+
+  const handleNameUpdated = useCallback((nextName: string) => {
+    setUser((prev) => {
+      if (!prev) return prev
+      const updated = { ...prev, name: nextName }
+      if (prev.provider === 'google' && auth?.currentUser) {
+        void upsertUserProfile({
+          uid: prev.uid,
+          name: nextName,
+          email: prev.email,
+          photoURL: prev.photoURL,
+        })
+      }
+      return updated
+    })
+  }, [])
+
+  const handleSignOut = async () => {
+    if (auth) {
+      await signOut(auth).catch(() => {})
+    }
+    setUser(null)
+    if (view === 'editor') {
+      goProjects(true)
+    }
+    void refreshProjects()
+  }
+
+  // Paste copied image directly as a new (pixelized in Pixel Art mode) layer
+  useEffect(() => {
+    if (view !== 'editor') return
+    const onPaste = async (e: ClipboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
+        return
+      }
+      const items = e.clipboardData?.items
+      if (!items) return
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith('image/')) {
+          const file = item.getAsFile()
+          if (!file) continue
+          e.preventDefault()
+          await importPastedImageAsLayer(file)
+          setPasteNotice(true)
+          window.setTimeout(() => setPasteNotice(false), 2000)
+          break
+        }
+      }
+    }
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+  }, [view, requestExport])
+
+  // Auto-save active project while editing (debounced)
+  useEffect(() => {
+    if (view !== 'editor') return
+    let saveTimer: number | null = null
+
+    const unsubscribe = useEditorStore.subscribe((state, prev) => {
+      const changed =
+        state.renderTick !== prev.renderTick ||
+        state.frames !== prev.frames ||
+        state.width !== prev.width ||
+        state.height !== prev.height ||
+        state.fps !== prev.fps ||
+        state.palette !== prev.palette ||
+        state.activeFrameId !== prev.activeFrameId ||
+        state.activeLayerId !== prev.activeLayerId ||
+        state.projectName !== prev.projectName ||
+        state.paperStyle !== prev.paperStyle
+
+      if (!changed) return
+
+      if (saveTimer !== null) window.clearTimeout(saveTimer)
+      saveTimer = window.setTimeout(() => {
+        void saveCurrentProjectToLibrary().catch(() => {})
+      }, 450)
+    })
+
+    return () => {
+      unsubscribe()
+      if (saveTimer !== null) window.clearTimeout(saveTimer)
+    }
+  }, [view, requestExport])
+
+  // Global keyboard shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
+        return
+      }
+
+      const store = useEditorStore.getState()
+      const mod = e.ctrlKey || e.metaKey
+
+      // Theme toggle works on both Home and Editor
+      if (e.altKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault()
+        store.toggleTheme()
+        return
+      }
+      if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+        e.preventDefault()
+        setShortcutsOpen((v) => !v)
+        return
+      }
+
+      if (view !== 'editor') return
+
+      if (mod && e.key.toLowerCase() === 'z') {
+        e.preventDefault()
+        if (e.shiftKey) store.redo()
+        else store.undo()
+        return
+      }
+      if (mod && e.key.toLowerCase() === 'y') {
+        e.preventDefault()
+        store.redo()
+        return
+      }
+      if (mod && e.key.toLowerCase() === 'd') {
+        e.preventDefault()
+        store.duplicateFrame(store.activeFrameId)
+        return
+      }
+      if (mod && e.key.toLowerCase() === 's') {
+        e.preventDefault()
+        if (e.shiftKey) void saveProjectAs()
+        else void saveProject()
+        return
+      }
+      if (mod && e.shiftKey && e.key.toLowerCase() === 'e') {
+        e.preventDefault()
+        requestExport()
+        return
+      }
+      if (mod && e.key.toLowerCase() === 'g') {
+        e.preventDefault()
+        store.groupSelectedLayers()
+        return
+      }
+
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault()
+        store.stepFrame(-1)
+        return
+      }
+      if (e.key === 'ArrowRight') {
+        e.preventDefault()
+        store.stepFrame(1)
+        return
+      }
+      if (e.key === 'Backspace') {
+        e.preventDefault()
+        store.deleteFrame(store.activeFrameId)
+        return
+      }
+
+      // Drawing mode has dedicated pen hotkeys 1–8
+      if (store.studioMode === 'drawing') {
+        switch (e.key.toLowerCase()) {
+          case '1':
+            store.setPenType('ballpoint')
+            store.setTool('pencil')
+            return
+          case '2':
+            store.setPenType('brushpen')
+            store.setTool('pencil')
+            return
+          case '3':
+            store.setPenType('marker')
+            store.setTool('pencil')
+            return
+          case '4':
+            store.setPenType('highlighter')
+            store.setTool('pencil')
+            return
+          case '5':
+            store.setPenType('pencil')
+            store.setTool('pencil')
+            return
+          case '6':
+          case 'e':
+            store.setTool('eraser')
+            return
+          case '7':
+          case 'i':
+            store.setTool('eyedropper')
+            return
+          case '8':
+          case 'v':
+            store.setTool('move')
+            return
+          case '9':
+          case 's':
+            store.setTool('select')
+            return
+        }
+      }
+
+      // Pixel Art mode hotkeys 1–9
+      switch (e.key.toLowerCase()) {
+        case '1':
+        case 'b':
+          store.setTool('pencil')
+          break
+        case '2':
+        case 'e':
+          store.setTool('eraser')
+          break
+        case '3':
+          store.setTool('bucket')
+          break
+        case '4':
+        case 'i':
+          store.setTool('eyedropper')
+          break
+        case '5':
+        case 'l':
+          store.setTool('line')
+          break
+        case '6':
+        case 'r':
+          store.setTool('rect')
+          break
+        case '7':
+        case 'o':
+          store.setTool('ellipse')
+          break
+        case '8':
+        case 'v':
+          store.setTool('move')
+          break
+        case '9':
+        case 's':
+          store.setTool('select')
+          break
+        case 'g':
+          if (store.studioMode === 'pixel') store.setShowGrid(!store.showGrid)
+          break
+        case 'z':
+          store.setOnionSkin(!store.onionSkin)
+          break
+        case '[':
+          store.setBrushSize(store.brushSize - 1)
+          break
+        case ']':
+          store.setBrushSize(store.brushSize + 1)
+          break
+        case 'enter':
+          if (!store.exportOpen && !store.newCanvasOpen && store.frames.length > 1) {
+            store.setIsPlaying(!store.isPlaying)
+          }
+          break
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [view, requestExport])
+
+  const handleOpenProject = async (id: string) => {
+    const ok = await loadProjectFromLibrary(id)
+    if (ok) {
+      goEditor(id)
+    }
+  }
+
+  const handleBackHome = async () => {
+    await saveCurrentProjectToLibrary().catch(() => {})
+    await refreshProjects()
+    goProjects()
+  }
+
+  const handleDragOver = (e: React.DragEvent) => {
+    if (view !== 'editor') return
+    if (Array.from(e.dataTransfer.types).includes('Files')) {
+      e.preventDefault()
+      setDraggingFile(true)
+    }
+  }
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    if (e.currentTarget === e.target) {
+      setDraggingFile(false)
+    }
+  }
+
+  const handleDrop = async (e: React.DragEvent) => {
+    if (view !== 'editor') return
+    e.preventDefault()
+    setDraggingFile(false)
+    const files = Array.from(e.dataTransfer.files)
+    for (const file of files) {
+      if (file.name.toLowerCase().endsWith(PROJECT_EXTENSION)) {
+        try {
+          await openProjectFile(file)
+        } catch {
+          // Invalid project file
+        }
+      } else if (file.type.startsWith('image/')) {
+        await importImageToNewLayer(file)
+      }
+    }
+  }
+
+  if (view === 'admin') {
+    return (
+      <div key="admin">
+        <Suspense fallback={<RouteFallback />}>
+          <AdminPage
+            user={user}
+            onBackHome={() => goLanding()}
+            onRequestGoogleSignIn={() =>
+              setAuthModal({ open: true, mode: 'signin', reason: null })
+            }
+          />
+        </Suspense>
+        <AuthModal
+          open={authModal.open}
+          initialMode={authModal.mode}
+          reason={authModal.reason}
+          onClose={() => setAuthModal((prev) => ({ ...prev, open: false, reason: null }))}
+          onAuthenticated={(profile) => {
+            setUser(profile)
+            setAuthModal((prev) => ({ ...prev, open: false, reason: null }))
+          }}
+        />
+      </div>
+    )
+  }
+
+  if (view === 'landing') {
+    return (
+      <div key="landing">
+        <LandingPage
+          user={user}
+          onEnterStudio={() => goProjects()}
+          onOpenAuth={(mode) => setAuthModal({ open: true, mode, reason: null })}
+          onOpenProfile={() => setEditorProfileOpen(true)}
+          onOpenFeedback={() => setFeedbackOpen(true)}
+        />
+        <Suspense fallback={null}>
+          {feedbackOpen && (
+            <FeedbackModal
+              open={feedbackOpen}
+              user={user}
+              onClose={() => setFeedbackOpen(false)}
+            />
+          )}
+          {editorProfileOpen && (
+            <ProfileModal
+              open={editorProfileOpen}
+              user={user}
+              projects={projects}
+              onClose={() => setEditorProfileOpen(false)}
+              onSignOut={() => void handleSignOut()}
+              onNameUpdated={handleNameUpdated}
+            />
+          )}
+          {shortcutsOpen && (
+            <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+          )}
+        </Suspense>
+        <AuthModal
+          open={authModal.open}
+          initialMode={authModal.mode}
+          onClose={() => setAuthModal((prev) => ({ ...prev, open: false }))}
+          onAuthenticated={() => goProjects()}
+        />
+      </div>
+    )
+  }
+
+  if (view === 'home') {
+    return (
+      <div key="home">
+        <Suspense fallback={<RouteFallback />}>
+          <HomeScreen
+            projects={projects}
+            loading={loadingProjects}
+            user={user}
+            onOpenProject={(id) => void handleOpenProject(id)}
+            onCreateNew={() => useEditorStore.getState().setNewCanvasOpen(true)}
+            onRefresh={() => void refreshProjects()}
+            onBackToLanding={() => goLanding()}
+            onOpenAuth={() => setAuthModal({ open: true, mode: 'signin' })}
+            onSignOut={() => void handleSignOut()}
+            onNameUpdated={handleNameUpdated}
+            onOpenFeedback={() => setFeedbackOpen(true)}
+            onImportedProject={() => {
+              void refreshProjects()
+              goEditor(useEditorStore.getState().projectId)
+            }}
+          />
+          {feedbackOpen && (
+            <FeedbackModal
+              open={feedbackOpen}
+              user={user}
+              onClose={() => setFeedbackOpen(false)}
+            />
+          )}
+          <NewCanvasModal
+            onCreated={() => {
+              void refreshProjects()
+              goEditor(useEditorStore.getState().projectId)
+            }}
+          />
+          {shortcutsOpen && (
+            <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+          )}
+        </Suspense>
+        <AuthModal
+          open={authModal.open}
+          initialMode={authModal.mode}
+          onClose={() => setAuthModal((prev) => ({ ...prev, open: false }))}
+          onAuthenticated={() => goProjects()}
+        />
+      </div>
+    )
+  }
+
+  if (accessDeniedProject) {
+    return (
+      <div className="flex h-screen w-screen flex-col items-center justify-center bg-[var(--bg-app)] p-6 text-center text-[var(--text-primary)]">
+        <div className="max-w-sm rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-6 shadow-xl">
+          <h1 className="text-base font-semibold">Project unavailable</h1>
+          <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+            This project either does not exist or belongs to a different Hexel account. Projects
+            are private to their owner by default.
+          </p>
+          <button
+            type="button"
+            onClick={() => goProjects()}
+            className="mt-5 h-9 rounded-lg bg-[var(--accent)] px-4 text-xs font-semibold text-white hover:bg-[var(--accent-hover)]"
+          >
+            Back to Projects
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div
+      key="editor"
+      className="relative flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]"
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      <Suspense fallback={<RouteFallback />}>
+        <TopBar
+          user={user}
+          onBackHome={() => void handleBackHome()}
+          onOpenShortcuts={() => setShortcutsOpen(true)}
+          onOpenCanvasSettings={() => setCanvasSettingsOpen(true)}
+          onRequestExport={requestExport}
+          onOpenProfile={() => setEditorProfileOpen(true)}
+          onOpenFeedback={() => setFeedbackOpen(true)}
+          onOpenAuth={() => setAuthModal({ open: true, mode: 'signin', reason: null })}
+        />
+
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          <LeftToolbar />
+          {panelSide === 'left' && (
+            <>
+              <RightPanel />
+              <LayersPanel />
+            </>
+          )}
+          <Viewport />
+          {panelSide === 'right' && (
+            <>
+              <RightPanel />
+              <LayersPanel />
+            </>
+          )}
+        </div>
+
+        <Timeline />
+
+        <ExportModal />
+        {feedbackOpen && (
+          <FeedbackModal
+            open={feedbackOpen}
+            user={user}
+            onClose={() => setFeedbackOpen(false)}
+          />
+        )}
+        {editorProfileOpen && (
+          <ProfileModal
+            open={editorProfileOpen}
+            user={user}
+            projects={projects}
+            onClose={() => setEditorProfileOpen(false)}
+            onSignOut={() => void handleSignOut()}
+            onNameUpdated={handleNameUpdated}
+          />
+        )}
+        {canvasSettingsOpen && (
+          <CanvasSettingsModal
+            open={canvasSettingsOpen}
+            onClose={() => setCanvasSettingsOpen(false)}
+          />
+        )}
+        {shortcutsOpen && (
+          <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+        )}
+        <NewCanvasModal
+          onCreated={() => {
+            void refreshProjects()
+            goEditor(useEditorStore.getState().projectId)
+          }}
+        />
+      </Suspense>
+      <AuthModal
+        open={authModal.open}
+        initialMode={authModal.mode}
+        reason={authModal.reason}
+        onClose={() => setAuthModal((prev) => ({ ...prev, open: false, reason: null, afterAuth: undefined }))}
+        onAuthenticated={async (profile) => {
+          setUser(profile)
+          if (authModal.afterAuth === 'export' && profile.provider === 'google') {
+            await saveCurrentProjectToLibrary().catch(() => {})
+            useEditorStore.getState().setExportOpen(true)
+          }
+          setAuthModal((prev) => ({ ...prev, open: false, reason: null, afterAuth: undefined }))
+        }}
+      />
+
+      {pasteNotice && (
+        <div
+          role="status"
+          className="pointer-events-none fixed top-15 left-1/2 z-50 -translate-x-1/2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-panel)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] shadow-xl"
+        >
+          Pasted image as new layer
+        </div>
+      )}
+
+      {draggingFile && (
+        <div className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center bg-black/65">
+          <div className="flex flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-[var(--accent)] bg-[var(--bg-panel)] px-8 py-6">
+            <ImagePlus className="h-8 w-8 text-[var(--accent)]" />
+            <p className="text-sm font-semibold text-[var(--text-primary)]">
+              Drop image or project file
+            </p>
+            <p className="text-xs text-[var(--text-secondary)]">
+              PNG, JPG, WebP, GIF, or .spritestudio
+            </p>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

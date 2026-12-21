@@ -1,0 +1,1655 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  Check,
+  Copy,
+  FlipHorizontal2,
+  FlipVertical2,
+  Grid3X3,
+  Layers,
+  LocateFixed,
+  MousePointer2,
+  Plus,
+  RotateCcw,
+  RotateCw,
+  Trash2,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react'
+import { spriteEngine } from '@/engine/spriteEngine'
+import { useEditorStore } from '@/store/useEditorStore'
+import { PAPER_PRESETS, type SelectionRect } from '@/types'
+import { applyToneToCanvas } from '@/utils/toneAdjust'
+
+export function Viewport() {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const previewCanvasRef = useRef<HTMLCanvasElement>(null)
+
+  const width = useEditorStore((s) => s.width)
+  const height = useEditorStore((s) => s.height)
+  const projectId = useEditorStore((s) => s.projectId)
+  const frames = useEditorStore((s) => s.frames)
+  const activeFrameId = useEditorStore((s) => s.activeFrameId)
+  const activeLayerId = useEditorStore((s) => s.activeLayerId)
+  const tool = useEditorStore((s) => s.tool)
+  const studioMode = useEditorStore((s) => s.studioMode)
+  const penType = useEditorStore((s) => s.penType)
+  const paperStyle = useEditorStore((s) => s.paperStyle)
+  const color = useEditorStore((s) => s.color)
+  const brushSize = useEditorStore((s) => s.brushSize)
+  const brushOpacity = useEditorStore((s) => s.brushOpacity)
+  const brushMode = useEditorStore((s) => s.brushMode)
+  const eraserMode = useEditorStore((s) => s.eraserMode)
+  const shapeFilled = useEditorStore((s) => s.shapeFilled)
+  const rightClickErase = useEditorStore((s) => s.rightClickErase)
+  const zoom = useEditorStore((s) => s.zoom)
+  const panX = useEditorStore((s) => s.panX)
+  const panY = useEditorStore((s) => s.panY)
+  const showGrid = useEditorStore((s) => s.showGrid)
+  const onionSkin = useEditorStore((s) => s.onionSkin)
+  const renderTick = useEditorStore((s) => s.renderTick)
+  const cursorPos = useEditorStore((s) => s.cursorPos)
+
+  const setZoom = useEditorStore((s) => s.setZoom)
+  const setPan = useEditorStore((s) => s.setPan)
+  const resetView = useEditorStore((s) => s.resetView)
+  const setColor = useEditorStore((s) => s.setColor)
+  const addPaletteColor = useEditorStore((s) => s.addPaletteColor)
+  const addLayer = useEditorStore((s) => s.addLayer)
+  const setTool = useEditorStore((s) => s.setTool)
+  const setBrushSize = useEditorStore((s) => s.setBrushSize)
+  const setOnionSkin = useEditorStore((s) => s.setOnionSkin)
+  const setShowGrid = useEditorStore((s) => s.setShowGrid)
+  const addFrame = useEditorStore((s) => s.addFrame)
+  const duplicateFrame = useEditorStore((s) => s.duplicateFrame)
+  const deleteFrame = useEditorStore((s) => s.deleteFrame)
+  const flipActiveLayer = useEditorStore((s) => s.flipActiveLayer)
+  const clearActiveLayer = useEditorStore((s) => s.clearActiveLayer)
+  const setCursorPos = useEditorStore((s) => s.setCursorPos)
+  const bumpRender = useEditorStore((s) => s.bumpRender)
+  const syncHistoryFlags = useEditorStore((s) => s.syncHistoryFlags)
+
+  const [isPanning, setIsPanning] = useState(false)
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null)
+  const [selection, setSelection] = useState<SelectionRect | null>(null)
+  const [applyToAllFrames, setApplyToAllFrames] = useState(false)
+  const [rotationDeg, setRotationDeg] = useState(0)
+  const [spotlightActive, setSpotlightActive] = useState(false)
+
+  const selectionTone = useEditorStore((s) => s.selectionTone)
+  const setSelectionActive = useEditorStore((s) => s.setSelectionActive)
+  const resetSelectionTone = useEditorStore((s) => s.resetSelectionTone)
+  const [brushClientPos, setBrushClientPos] = useState<{ x: number; y: number } | null>(null)
+  const [showSizeBadge, setShowSizeBadge] = useState(false)
+  const sizeBadgeTimerRef = useRef<number | null>(null)
+  const floatingRef = useRef<{
+    canvas: HTMLCanvasElement
+    sourceCanvas: HTMLCanvasElement
+    originRect: SelectionRect
+    layerId: string
+    layerIndex: number
+    beforeSnapshot: ImageData
+  } | null>(null)
+
+  const spaceDownRef = useRef(false)
+
+  type ResizeCorner = 'nw' | 'ne' | 'sw' | 'se'
+
+  const interactionRef = useRef<{
+    active: boolean
+    mode:
+      | 'draw'
+      | 'shape'
+      | 'move'
+      | 'pan'
+      | 'select-create'
+      | 'select-drag'
+      | 'select-resize'
+      | 'select-rotate'
+      | null
+    resizeCorner?: ResizeCorner | null
+    resizeStartRect?: SelectionRect | null
+    rotateCenterX?: number
+    rotateCenterY?: number
+    rotateStartAngle?: number
+    rotateBaseDeg?: number
+    startX: number
+    startY: number
+    lastX: number
+    lastY: number
+    panStartX: number
+    panStartY: number
+    selStartX: number
+    selStartY: number
+    snapshot: ImageData | null
+    groupSnapshots: Map<string, ImageData> | null
+    groupLayerIds: string[]
+    layerId: string | null
+    erase: boolean
+    lastTime: number
+  }>({
+    active: false,
+    mode: null,
+    resizeCorner: null,
+    resizeStartRect: null,
+    startX: 0,
+    startY: 0,
+    lastX: 0,
+    lastY: 0,
+    panStartX: 0,
+    panStartY: 0,
+    selStartX: 0,
+    selStartY: 0,
+    snapshot: null,
+    groupSnapshots: null,
+    groupLayerIds: [],
+    layerId: null,
+    erase: false,
+    lastTime: 0,
+  })
+
+  const activeFrameIndex = frames.findIndex((f) => f.id === activeFrameId)
+  const activeFrame = frames[activeFrameIndex] ?? frames[0]
+  const activeLayer = activeFrame?.layers.find((l) => l.id === activeLayerId)
+
+  const clearPreview = useCallback(() => {
+    const pCanvas = previewCanvasRef.current
+    if (!pCanvas) return
+    pCanvas.getContext('2d')!.clearRect(0, 0, pCanvas.width, pCanvas.height)
+  }, [])
+
+  const drawFloatingPreview = useCallback(
+    (rect: SelectionRect | null) => {
+      const pCanvas = previewCanvasRef.current
+      if (!pCanvas) return
+      if (pCanvas.width !== width || pCanvas.height !== height) {
+        pCanvas.width = width
+        pCanvas.height = height
+      }
+      const pCtx = pCanvas.getContext('2d')!
+      pCtx.clearRect(0, 0, width, height)
+      if (floatingRef.current && rect) {
+        pCtx.imageSmoothingEnabled = studioMode === 'drawing'
+        pCtx.drawImage(floatingRef.current.canvas, Math.round(rect.x), Math.round(rect.y))
+      }
+    },
+    [width, height, studioMode]
+  )
+
+  // Sync live 6-slider adjustments from RightPanel onto floating selection
+  useEffect(() => {
+    const fl = floatingRef.current
+    if (!fl || !selection) return
+    fl.canvas = applyToneToCanvas(fl.sourceCanvas, selectionTone)
+    drawFloatingPreview(selection)
+  }, [selectionTone, selection, drawFloatingPreview])
+
+  // Report floating selection presence to LayersPanel
+  useEffect(() => {
+    setSelectionActive(Boolean(floatingRef.current && selection))
+    return () => {
+      setSelectionActive(false)
+    }
+  }, [selection, setSelectionActive])
+
+  const commitFloatingSelection = useCallback(() => {
+    const fl = floatingRef.current
+    if (!fl || !selection) {
+      floatingRef.current = null
+      setSelection(null)
+      setRotationDeg(0)
+      resetSelectionTone()
+      setSelectionActive(false)
+      clearPreview()
+      return
+    }
+    spriteEngine.stampCanvasToLayer(fl.layerId, fl.canvas, selection.x, selection.y)
+    spriteEngine.pushHistory(fl.layerId, fl.beforeSnapshot)
+
+    // Optionally apply the exact same selection resize/move/color adjust to all other frames
+    if (applyToAllFrames && frames.length > 1) {
+      const origin = fl.originRect
+      frames.forEach((frame) => {
+        if (frame.id === activeFrameId) return
+        const targetLayer = frame.layers[fl.layerIndex] ?? frame.layers[0]
+        if (!targetLayer || targetLayer.locked) return
+        const before = spriteEngine.snapshotLayer(targetLayer.id)
+        const cut = spriteEngine.cutSelection(targetLayer.id, origin)
+        const transformed = document.createElement('canvas')
+        transformed.width = Math.max(1, Math.round(selection.w))
+        transformed.height = Math.max(1, Math.round(selection.h))
+        const tCtx = transformed.getContext('2d')!
+        tCtx.imageSmoothingEnabled = studioMode === 'drawing'
+        tCtx.drawImage(cut, 0, 0, transformed.width, transformed.height)
+        const adjusted = applyToneToCanvas(transformed, selectionTone)
+        spriteEngine.stampCanvasToLayer(targetLayer.id, adjusted, selection.x, selection.y)
+        spriteEngine.pushHistory(targetLayer.id, before)
+      })
+    }
+
+    floatingRef.current = null
+    setSelection(null)
+    setRotationDeg(0)
+    resetSelectionTone()
+    setSelectionActive(false)
+    clearPreview()
+    syncHistoryFlags()
+    bumpRender()
+  }, [
+    selection,
+    applyToAllFrames,
+    frames,
+    activeFrameId,
+    studioMode,
+    selectionTone,
+    resetSelectionTone,
+    setSelectionActive,
+    clearPreview,
+    syncHistoryFlags,
+    bumpRender,
+  ])
+
+  const deleteFloatingSelection = useCallback(() => {
+    const fl = floatingRef.current
+    if (fl) {
+      spriteEngine.pushHistory(fl.layerId, fl.beforeSnapshot)
+      floatingRef.current = null
+      syncHistoryFlags()
+      bumpRender()
+    }
+    setSelection(null)
+    resetSelectionTone()
+    setSelectionActive(false)
+    clearPreview()
+  }, [clearPreview, syncHistoryFlags, bumpRender, resetSelectionTone, setSelectionActive])
+
+  const liftSelectionToNewLayer = useCallback(() => {
+    const fl = floatingRef.current
+    if (!fl || !selection) return
+    spriteEngine.pushHistory(fl.layerId, fl.beforeSnapshot)
+    const newLayerId = addLayer('Selection')
+    spriteEngine.stampCanvasToLayer(newLayerId, fl.canvas, selection.x, selection.y)
+    floatingRef.current = null
+    setSelection(null)
+    setRotationDeg(0)
+    resetSelectionTone()
+    setSelectionActive(false)
+    clearPreview()
+    syncHistoryFlags()
+    bumpRender()
+  }, [selection, addLayer, clearPreview, syncHistoryFlags, bumpRender, resetSelectionTone, setSelectionActive])
+
+  // Commit floating selection when switching tool/frame
+  useEffect(() => {
+    if (tool !== 'select' && floatingRef.current) {
+      commitFloatingSelection()
+    } else if (tool !== 'select' && selection) {
+      setSelection(null)
+    }
+  }, [tool, activeFrameId])
+
+  // Escape commits, Delete removes active floating selection
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
+        return
+      }
+      if (e.code === 'Space') spaceDownRef.current = true
+      if (e.key.toLowerCase() === 'f' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        setSpotlightActive(true)
+      }
+      if (e.key === 'Escape' && contextMenu) {
+        e.preventDefault()
+        setContextMenu(null)
+        return
+      }
+      if (e.key === 'Escape' && selection) {
+        e.preventDefault()
+        commitFloatingSelection()
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && floatingRef.current && selection) {
+        e.preventDefault()
+        e.stopPropagation()
+        deleteFloatingSelection()
+      }
+    }
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') {
+        spaceDownRef.current = false
+        setIsPanning(false)
+      }
+      if (e.key.toLowerCase() === 'f') {
+        setSpotlightActive(false)
+      }
+    }
+    const onWindowBlur = () => {
+      spaceDownRef.current = false
+      setIsPanning(false)
+      setSpotlightActive(false)
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', onWindowBlur)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', onWindowBlur)
+    }
+  }, [selection, contextMenu, commitFloatingSelection, deleteFloatingSelection])
+
+  // Paint composited canvas (onion skin + active frame layers)
+  const redrawMainCanvas = useCallback(() => {
+    const canvas = canvasRef.current
+    if (!canvas || !activeFrame) return
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width
+      canvas.height = height
+    }
+    const ctx = canvas.getContext('2d')!
+    ctx.clearRect(0, 0, width, height)
+
+    if (onionSkin && frames.length > 1) {
+      const prevFrame = frames[activeFrameIndex - 1]
+      const nextFrame = frames[activeFrameIndex + 1]
+      if (prevFrame) {
+        spriteEngine.compositeOnionSkin(ctx, prevFrame, '#ef4444', 0.28)
+      }
+      if (nextFrame) {
+        spriteEngine.compositeOnionSkin(ctx, nextFrame, '#38bdf8', 0.22)
+      }
+    }
+
+    spriteEngine.compositeLayers(ctx, activeFrame.layers)
+
+    // Hold F: spotlight pixels matching active color, dim everything else
+    if (spotlightActive) {
+      const clean = color.replace('#', '')
+      const full =
+        clean.length === 3
+          ? clean
+              .split('')
+              .map((c) => c + c)
+              .join('')
+          : clean.padEnd(6, '0').slice(0, 6)
+      const tr = parseInt(full.slice(0, 2), 16)
+      const tg = parseInt(full.slice(2, 4), 16)
+      const tb = parseInt(full.slice(4, 6), 16)
+
+      const img = ctx.getImageData(0, 0, width, height)
+      const d = img.data
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] === 0) continue
+        const match =
+          Math.abs(d[i] - tr) <= 6 &&
+          Math.abs(d[i + 1] - tg) <= 6 &&
+          Math.abs(d[i + 2] - tb) <= 6
+        if (!match) {
+          d[i + 3] = Math.round(d[i + 3] * 0.12)
+        }
+      }
+      ctx.putImageData(img, 0, 0)
+    }
+  }, [activeFrame, activeFrameIndex, frames, width, height, onionSkin, spotlightActive, color])
+
+  const rotateFloatingSelection = useCallback(
+    (direction: 'cw' | 'ccw') => {
+      if (!selection || !activeLayer) return
+
+      // Lift selection first if not already lifted
+      if (!floatingRef.current) {
+        const before = spriteEngine.snapshotLayer(activeLayer.id)
+        const lifted = spriteEngine.cutSelection(activeLayer.id, selection)
+        const layerIndex = Math.max(0, activeFrame?.layers.findIndex((l) => l.id === activeLayer.id) ?? 0)
+        floatingRef.current = {
+          canvas: lifted,
+          sourceCanvas: lifted,
+          originRect: { ...selection },
+          layerId: activeLayer.id,
+          layerIndex,
+          beforeSnapshot: before,
+        }
+        redrawMainCanvas()
+      }
+
+      const fl = floatingRef.current
+      if (!fl) return
+
+      const rotateCanvas = (src: HTMLCanvasElement) => {
+        const out = document.createElement('canvas')
+        out.width = src.height
+        out.height = src.width
+        const rCtx = out.getContext('2d')!
+        rCtx.imageSmoothingEnabled = false
+        rCtx.save()
+        if (direction === 'cw') {
+          rCtx.translate(out.width, 0)
+          rCtx.rotate(Math.PI / 2)
+        } else {
+          rCtx.translate(0, out.height)
+          rCtx.rotate(-Math.PI / 2)
+        }
+        rCtx.drawImage(src, 0, 0)
+        rCtx.restore()
+        return out
+      }
+
+      const rotated = rotateCanvas(fl.canvas)
+      fl.canvas = rotated
+      fl.sourceCanvas = rotateCanvas(fl.sourceCanvas)
+
+      // Keep rotation centered around the previous selection center
+      const cx = selection.x + selection.w / 2
+      const cy = selection.y + selection.h / 2
+      const nextRect: SelectionRect = {
+        x: Math.round(cx - rotated.width / 2),
+        y: Math.round(cy - rotated.height / 2),
+        w: rotated.width,
+        h: rotated.height,
+      }
+      setSelection(nextRect)
+      drawFloatingPreview(nextRect)
+    },
+    [selection, activeLayer, redrawMainCanvas, drawFloatingPreview]
+  )
+
+  useEffect(() => {
+    redrawMainCanvas()
+  }, [redrawMainCanvas, renderTick])
+
+  useEffect(() => {
+    if (floatingRef.current && selection) {
+      drawFloatingPreview(selection)
+    }
+  }, [selection, drawFloatingPreview])
+
+  const getCanvasPoint = (e: React.PointerEvent): { x: number; y: number } => {
+    const canvas = canvasRef.current!
+    const rect = canvas.getBoundingClientRect()
+    const rawX = ((e.clientX - rect.left) / rect.width) * width
+    const rawY = ((e.clientY - rect.top) / rect.height) * height
+    if (studioMode === 'pixel') {
+      return { x: Math.floor(rawX) + 0.5, y: Math.floor(rawY) + 0.5 }
+    }
+    return { x: rawX, y: rawY }
+  }
+
+  const startFreeRotate = (e: React.PointerEvent) => {
+    if (!selection || !activeLayer || activeLayer.locked) return
+    e.stopPropagation()
+    e.preventDefault()
+
+    if (!floatingRef.current) {
+      const before = spriteEngine.snapshotLayer(activeLayer.id)
+      const lifted = spriteEngine.cutSelection(activeLayer.id, selection)
+      const layerIndex = Math.max(0, activeFrame?.layers.findIndex((l) => l.id === activeLayer.id) ?? 0)
+      floatingRef.current = {
+        canvas: lifted,
+        sourceCanvas: lifted,
+        originRect: { ...selection },
+        layerId: activeLayer.id,
+        layerIndex,
+        beforeSnapshot: before,
+      }
+      redrawMainCanvas()
+      drawFloatingPreview(selection)
+    }
+
+    containerRef.current?.setPointerCapture(e.pointerId)
+    const pt = getCanvasPoint(e)
+    const cx = selection.x + selection.w / 2
+    const cy = selection.y + selection.h / 2
+    const startAngle = Math.atan2(pt.y - cy, pt.x - cx)
+
+    interactionRef.current = {
+      active: true,
+      mode: 'select-rotate',
+      rotateCenterX: cx,
+      rotateCenterY: cy,
+      rotateStartAngle: startAngle,
+      rotateBaseDeg: rotationDeg,
+      startX: pt.x,
+      startY: pt.y,
+      lastX: pt.x,
+      lastY: pt.y,
+      panStartX: panX,
+      panStartY: panY,
+      selStartX: selection.x,
+      selStartY: selection.y,
+      snapshot: null,
+      groupSnapshots: null,
+      groupLayerIds: [],
+      layerId: activeLayer.id,
+      erase: false,
+      lastTime: 0,
+    }
+  }
+
+  const startCornerResize = (e: React.PointerEvent, corner: ResizeCorner) => {
+    if (!selection || !activeLayer || activeLayer.locked) return
+    e.stopPropagation()
+    e.preventDefault()
+
+    // Lift pixels first if not lifted yet
+    if (!floatingRef.current) {
+      const before = spriteEngine.snapshotLayer(activeLayer.id)
+      const lifted = spriteEngine.cutSelection(activeLayer.id, selection)
+      const layerIndex = Math.max(0, activeFrame?.layers.findIndex((l) => l.id === activeLayer.id) ?? 0)
+      floatingRef.current = {
+        canvas: lifted,
+        sourceCanvas: lifted,
+        originRect: { ...selection },
+        layerId: activeLayer.id,
+        layerIndex,
+        beforeSnapshot: before,
+      }
+      redrawMainCanvas()
+      drawFloatingPreview(selection)
+    }
+
+    containerRef.current?.setPointerCapture(e.pointerId)
+    const pt = getCanvasPoint(e)
+    interactionRef.current = {
+      active: true,
+      mode: 'select-resize',
+      resizeCorner: corner,
+      resizeStartRect: { ...selection },
+      startX: pt.x,
+      startY: pt.y,
+      lastX: pt.x,
+      lastY: pt.y,
+      panStartX: panX,
+      panStartY: panY,
+      selStartX: selection.x,
+      selStartY: selection.y,
+      snapshot: null,
+      groupSnapshots: null,
+      groupLayerIds: [],
+      layerId: activeLayer.id,
+      erase: false,
+      lastTime: 0,
+    }
+  }
+
+  const isInsideSelection = (pt: { x: number; y: number }, sel: SelectionRect) =>
+    pt.x >= sel.x && pt.x <= sel.x + sel.w && pt.y >= sel.y && pt.y <= sel.y + sel.h
+
+  const handlePointerDown = (e: React.PointerEvent) => {
+    if (!activeFrame || !activeLayer) return
+
+    if (e.button === 1 || spaceDownRef.current) {
+      e.preventDefault()
+      ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+      setIsPanning(true)
+      interactionRef.current = {
+        active: true,
+        mode: 'pan',
+        startX: e.clientX,
+        startY: e.clientY,
+        lastX: e.clientX,
+        lastY: e.clientY,
+        panStartX: panX,
+        panStartY: panY,
+        selStartX: 0,
+        selStartY: 0,
+        snapshot: null,
+        groupSnapshots: null,
+        groupLayerIds: [],
+        layerId: null,
+        erase: false,
+        lastTime: 0,
+      }
+      return
+    }
+
+    if (e.button === 2 && e.altKey) {
+      e.preventDefault()
+      setContextMenu({ x: e.clientX, y: e.clientY })
+      return
+    }
+
+    if (contextMenu) {
+      setContextMenu(null)
+    }
+
+    const isRightErase = e.button === 2 && rightClickErase
+    if (e.button !== 0 && !isRightErase) return
+
+    const pt = getCanvasPoint(e)
+
+    if (isRightErase) {
+      if (activeLayer.locked) return
+      e.preventDefault()
+      ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+      const before = spriteEngine.snapshotLayer(activeLayer.id)
+      spriteEngine.drawStrokeSegment(
+        activeLayer.id,
+        pt.x,
+        pt.y,
+        pt.x,
+        pt.y,
+        brushSize,
+        color,
+        brushMode,
+        true,
+        eraserMode
+      )
+      interactionRef.current = {
+        active: true,
+        mode: 'draw',
+        startX: pt.x,
+        startY: pt.y,
+        lastX: pt.x,
+        lastY: pt.y,
+        panStartX: panX,
+        panStartY: panY,
+        selStartX: 0,
+        selStartY: 0,
+        snapshot: before,
+        groupSnapshots: null,
+        groupLayerIds: [],
+        layerId: activeLayer.id,
+        erase: true,
+        lastTime: performance.now(),
+      }
+      redrawMainCanvas()
+      return
+    }
+
+    if (tool === 'eyedropper') {
+      const sampled = spriteEngine.sampleColor(activeFrame.layers, pt.x, pt.y)
+      if (sampled) {
+        setColor(sampled)
+        addPaletteColor(sampled)
+      }
+      return
+    }
+
+    if (activeLayer.locked) return
+
+    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+
+    if (tool === 'select') {
+      if (selection && isInsideSelection(pt, selection)) {
+        // Lift pixels on first drag if not lifted yet
+        if (!floatingRef.current) {
+          const before = spriteEngine.snapshotLayer(activeLayer.id)
+          const floatingCanvas = spriteEngine.cutSelection(activeLayer.id, selection)
+          const layerIndex = Math.max(0, activeFrame.layers.findIndex((l) => l.id === activeLayer.id))
+          floatingRef.current = {
+            canvas: floatingCanvas,
+            sourceCanvas: floatingCanvas,
+            originRect: { ...selection },
+            layerId: activeLayer.id,
+            layerIndex,
+            beforeSnapshot: before,
+          }
+          redrawMainCanvas()
+          drawFloatingPreview(selection)
+        }
+        interactionRef.current = {
+          active: true,
+          mode: 'select-drag',
+          startX: pt.x,
+          startY: pt.y,
+          lastX: pt.x,
+          lastY: pt.y,
+          panStartX: panX,
+          panStartY: panY,
+          selStartX: selection.x,
+          selStartY: selection.y,
+          snapshot: null,
+          groupSnapshots: null,
+          groupLayerIds: [],
+          layerId: activeLayer.id,
+          erase: false,
+          lastTime: 0,
+        }
+        return
+      }
+
+      // Clicking outside an existing floating selection commits it first
+      if (floatingRef.current) {
+        commitFloatingSelection()
+      }
+      setSelection({ x: Math.floor(pt.x), y: Math.floor(pt.y), w: 1, h: 1 })
+      interactionRef.current = {
+        active: true,
+        mode: 'select-create',
+        startX: pt.x,
+        startY: pt.y,
+        lastX: pt.x,
+        lastY: pt.y,
+        panStartX: panX,
+        panStartY: panY,
+        selStartX: 0,
+        selStartY: 0,
+        snapshot: null,
+        groupSnapshots: null,
+        groupLayerIds: [],
+        layerId: activeLayer.id,
+        erase: false,
+        lastTime: 0,
+      }
+      return
+    }
+
+    if (tool === 'bucket') {
+      const before = spriteEngine.snapshotLayer(activeLayer.id)
+      const changed = spriteEngine.floodFill(activeLayer.id, pt.x, pt.y, color)
+      if (changed) {
+        spriteEngine.pushHistory(activeLayer.id, before)
+        syncHistoryFlags()
+        bumpRender()
+      }
+      return
+    }
+
+    if (tool === 'pencil' || tool === 'eraser') {
+      const before = spriteEngine.snapshotLayer(activeLayer.id)
+      const isErase = tool === 'eraser'
+      if (studioMode === 'drawing' && !isErase) {
+        spriteEngine.drawPenSegment(activeLayer.id, pt.x, pt.y, pt.x, pt.y, brushSize, color, penType, 1, brushOpacity)
+      } else {
+        spriteEngine.drawStrokeSegment(
+          activeLayer.id,
+          pt.x,
+          pt.y,
+          pt.x,
+          pt.y,
+          brushSize,
+          color,
+          brushMode,
+          isErase,
+          eraserMode,
+          brushOpacity
+        )
+      }
+      interactionRef.current = {
+        active: true,
+        mode: 'draw',
+        startX: pt.x,
+        startY: pt.y,
+        lastX: pt.x,
+        lastY: pt.y,
+        panStartX: panX,
+        panStartY: panY,
+        selStartX: 0,
+        selStartY: 0,
+        snapshot: before,
+        groupSnapshots: null,
+        groupLayerIds: [],
+        layerId: activeLayer.id,
+        erase: isErase,
+        lastTime: performance.now(),
+      }
+      redrawMainCanvas()
+      return
+    }
+
+    if (tool === 'line' || tool === 'rect' || tool === 'ellipse') {
+      const before = spriteEngine.snapshotLayer(activeLayer.id)
+      interactionRef.current = {
+        active: true,
+        mode: 'shape',
+        startX: pt.x,
+        startY: pt.y,
+        lastX: pt.x,
+        lastY: pt.y,
+        panStartX: panX,
+        panStartY: panY,
+        selStartX: 0,
+        selStartY: 0,
+        snapshot: before,
+        groupSnapshots: null,
+        groupLayerIds: [],
+        layerId: activeLayer.id,
+        erase: false,
+        lastTime: performance.now(),
+      }
+      return
+    }
+
+    if (tool === 'move') {
+      // If active layer belongs to a group, move the whole group together!
+      const groupIds = activeLayer.groupId
+        ? activeFrame.layers
+            .filter((l) => l.groupId === activeLayer.groupId && !l.locked)
+            .map((l) => l.id)
+        : [activeLayer.id]
+      const snaps = new Map<string, ImageData>()
+      groupIds.forEach((id) => snaps.set(id, spriteEngine.snapshotLayer(id)))
+
+      interactionRef.current = {
+        active: true,
+        mode: 'move',
+        startX: pt.x,
+        startY: pt.y,
+        lastX: pt.x,
+        lastY: pt.y,
+        panStartX: panX,
+        panStartY: panY,
+        selStartX: 0,
+        selStartY: 0,
+        snapshot: snaps.get(activeLayer.id) ?? null,
+        groupSnapshots: snaps,
+        groupLayerIds: groupIds,
+        layerId: activeLayer.id,
+        erase: false,
+        lastTime: performance.now(),
+      }
+    }
+  }
+
+  const handlePointerMove = (e: React.PointerEvent) => {
+    const pt = getCanvasPoint(e)
+    const ix = Math.floor(pt.x)
+    const iy = Math.floor(pt.y)
+    if (ix >= 0 && iy >= 0 && ix < width && iy < height) {
+      setCursorPos({ x: ix, y: iy })
+      setBrushClientPos({ x: e.clientX, y: e.clientY })
+    } else {
+      setCursorPos(null)
+      setBrushClientPos(null)
+    }
+
+    const st = interactionRef.current
+    if (!st.active) return
+
+    if (st.mode === 'pan') {
+      setPan(st.panStartX + (e.clientX - st.startX), st.panStartY + (e.clientY - st.startY))
+      return
+    }
+
+    if (st.mode === 'select-create') {
+      const x = Math.max(0, Math.min(st.startX, pt.x))
+      const y = Math.max(0, Math.min(st.startY, pt.y))
+      const right = Math.min(width, Math.max(st.startX, pt.x))
+      const bottom = Math.min(height, Math.max(st.startY, pt.y))
+      setSelection({
+        x: Math.floor(x),
+        y: Math.floor(y),
+        w: Math.max(1, Math.ceil(right - x)),
+        h: Math.max(1, Math.ceil(bottom - y)),
+      })
+      return
+    }
+
+    if (st.mode === 'select-drag') {
+      const dx = Math.round(pt.x - st.startX)
+      const dy = Math.round(pt.y - st.startY)
+      setSelection((prev) =>
+        prev
+          ? {
+              ...prev,
+              x: st.selStartX + dx,
+              y: st.selStartY + dy,
+            }
+          : prev
+      )
+      return
+    }
+
+    if (st.mode === 'select-rotate' && floatingRef.current) {
+      const cx = st.rotateCenterX ?? 0
+      const cy = st.rotateCenterY ?? 0
+      const currAngle = Math.atan2(pt.y - cy, pt.x - cx)
+      let deg = (st.rotateBaseDeg ?? 0) + ((currAngle - (st.rotateStartAngle ?? 0)) * 180) / Math.PI
+      if (e.shiftKey) {
+        deg = Math.round(deg / 15) * 15
+      }
+      const rad = (deg * Math.PI) / 180
+      const src = floatingRef.current.sourceCanvas
+      const cos = Math.abs(Math.cos(rad))
+      const sin = Math.abs(Math.sin(rad))
+      const rotW = Math.max(1, Math.ceil(src.width * cos + src.height * sin))
+      const rotH = Math.max(1, Math.ceil(src.width * sin + src.height * cos))
+
+      const out = document.createElement('canvas')
+      out.width = rotW
+      out.height = rotH
+      const oCtx = out.getContext('2d')!
+      oCtx.imageSmoothingEnabled = studioMode === 'drawing'
+      oCtx.save()
+      oCtx.translate(rotW / 2, rotH / 2)
+      oCtx.rotate(rad)
+      oCtx.drawImage(src, -src.width / 2, -src.height / 2)
+      oCtx.restore()
+
+      floatingRef.current.canvas = out
+      const nextRect: SelectionRect = {
+        x: Math.round(cx - rotW / 2),
+        y: Math.round(cy - rotH / 2),
+        w: rotW,
+        h: rotH,
+      }
+      setRotationDeg(Math.round(deg))
+      setSelection(nextRect)
+      drawFloatingPreview(nextRect)
+      return
+    }
+
+    if (st.mode === 'select-resize' && st.resizeCorner && st.resizeStartRect && floatingRef.current) {
+      const sr = st.resizeStartRect
+      let left = sr.x
+      let top = sr.y
+      let right = sr.x + sr.w
+      let bottom = sr.y + sr.h
+
+      const px = Math.round(pt.x)
+      const py = Math.round(pt.y)
+
+      if (st.resizeCorner.includes('w')) left = Math.min(right - 1, px)
+      if (st.resizeCorner.includes('e')) right = Math.max(left + 1, px)
+      if (st.resizeCorner.includes('n')) top = Math.min(bottom - 1, py)
+      if (st.resizeCorner.includes('s')) bottom = Math.max(top + 1, py)
+
+      let nextW = Math.max(1, right - left)
+      let nextH = Math.max(1, bottom - top)
+
+      // Shift locks aspect ratio cleanly
+      if (e.shiftKey && sr.w > 0 && sr.h > 0) {
+        const aspect = sr.w / sr.h
+        const scale = Math.max(nextW / sr.w, nextH / sr.h)
+        nextW = Math.max(1, Math.round(sr.w * scale))
+        nextH = Math.max(1, Math.round(nextW / aspect))
+
+        if (st.resizeCorner.includes('w')) left = right - nextW
+        if (st.resizeCorner.includes('n')) top = bottom - nextH
+      }
+
+      const scaled = document.createElement('canvas')
+      scaled.width = nextW
+      scaled.height = nextH
+      const sCtx = scaled.getContext('2d')!
+      sCtx.imageSmoothingEnabled = studioMode === 'drawing'
+      sCtx.drawImage(floatingRef.current.sourceCanvas, 0, 0, nextW, nextH)
+      floatingRef.current.canvas = scaled
+
+      const nextRect: SelectionRect = { x: left, y: top, w: nextW, h: nextH }
+      setSelection(nextRect)
+      drawFloatingPreview(nextRect)
+      return
+    }
+
+    if (st.mode === 'draw' && st.layerId) {
+      const now = performance.now()
+      const dt = Math.max(8, now - st.lastTime)
+      const dist = Math.hypot(pt.x - st.lastX, pt.y - st.lastY)
+      const velocity = dist / dt
+      const speedFactor = 1.35 - Math.min(0.95, velocity * 0.75)
+
+      if (studioMode === 'drawing' && !st.erase) {
+        spriteEngine.drawPenSegment(
+          st.layerId,
+          st.lastX,
+          st.lastY,
+          pt.x,
+          pt.y,
+          brushSize,
+          color,
+          penType,
+          speedFactor,
+          brushOpacity
+        )
+      } else {
+        spriteEngine.drawStrokeSegment(
+          st.layerId,
+          st.lastX,
+          st.lastY,
+          pt.x,
+          pt.y,
+          brushSize,
+          color,
+          brushMode,
+          st.erase,
+          eraserMode,
+          brushOpacity
+        )
+      }
+      st.lastX = pt.x
+      st.lastY = pt.y
+      st.lastTime = now
+      redrawMainCanvas()
+      return
+    }
+
+    if (st.mode === 'shape') {
+      st.lastX = pt.x
+      st.lastY = pt.y
+      const pCanvas = previewCanvasRef.current
+      if (!pCanvas) return
+      if (pCanvas.width !== width || pCanvas.height !== height) {
+        pCanvas.width = width
+        pCanvas.height = height
+      }
+      const pCtx = pCanvas.getContext('2d')!
+      pCtx.clearRect(0, 0, width, height)
+      if (tool === 'line') {
+        spriteEngine.drawLineToCtx(pCtx, st.startX, st.startY, pt.x, pt.y, brushSize, color, brushMode)
+      } else if (tool === 'rect') {
+        spriteEngine.drawRectToCtx(pCtx, st.startX, st.startY, pt.x, pt.y, brushSize, color, shapeFilled)
+      } else if (tool === 'ellipse') {
+        spriteEngine.drawEllipseToCtx(pCtx, st.startX, st.startY, pt.x, pt.y, brushSize, color, shapeFilled)
+      }
+      return
+    }
+
+    if (st.mode === 'move' && st.groupSnapshots && st.groupLayerIds.length > 0) {
+      const dx = Math.round(pt.x - st.startX)
+      const dy = Math.round(pt.y - st.startY)
+      spriteEngine.offsetMultipleLayers(st.groupLayerIds, st.groupSnapshots, dx, dy)
+      redrawMainCanvas()
+    }
+  }
+
+  const handlePointerUp = (e: React.PointerEvent) => {
+    const st = interactionRef.current
+    if (!st.active) return
+
+    if ((e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) {
+      ;(e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId)
+    }
+
+    if (st.mode === 'pan') {
+      setIsPanning(false)
+    } else if (st.mode === 'select-rotate' && floatingRef.current) {
+      // Lock the rotated result so subsequent resizes keep the rotation
+      floatingRef.current.sourceCanvas = floatingRef.current.canvas
+      setRotationDeg(0)
+    } else if (st.mode === 'select-resize' && floatingRef.current) {
+      // Lock the resized result so subsequent rotates keep the new size
+      floatingRef.current.sourceCanvas = floatingRef.current.canvas
+    } else if (st.mode === 'select-create') {
+      setSelection((prev) => (prev && prev.w >= 2 && prev.h >= 2 ? prev : null))
+    } else if (st.mode === 'draw' && st.layerId && st.snapshot) {
+      spriteEngine.pushHistory(st.layerId, st.snapshot)
+      syncHistoryFlags()
+      bumpRender()
+    } else if (st.mode === 'shape' && st.layerId && st.snapshot) {
+      const ctx = spriteEngine.getContext(st.layerId)
+      if (tool === 'line') {
+        spriteEngine.drawLineToCtx(ctx, st.startX, st.startY, st.lastX, st.lastY, brushSize, color, brushMode)
+      } else if (tool === 'rect') {
+        spriteEngine.drawRectToCtx(ctx, st.startX, st.startY, st.lastX, st.lastY, brushSize, color, shapeFilled)
+      } else if (tool === 'ellipse') {
+        spriteEngine.drawEllipseToCtx(ctx, st.startX, st.startY, st.lastX, st.lastY, brushSize, color, shapeFilled)
+      }
+      clearPreview()
+      spriteEngine.pushHistory(st.layerId, st.snapshot)
+      syncHistoryFlags()
+      bumpRender()
+    } else if (st.mode === 'move' && st.groupSnapshots && st.groupLayerIds.length > 0) {
+      st.groupLayerIds.forEach((id) => {
+        const snap = st.groupSnapshots?.get(id)
+        if (snap) spriteEngine.pushHistory(id, snap)
+      })
+      syncHistoryFlags()
+      bumpRender()
+    }
+
+    interactionRef.current = {
+      active: false,
+      mode: null,
+      resizeCorner: null,
+      resizeStartRect: null,
+      startX: 0,
+      startY: 0,
+      lastX: 0,
+      lastY: 0,
+      panStartX: 0,
+      panStartY: 0,
+      selStartX: 0,
+      selStartY: 0,
+      snapshot: null,
+      groupSnapshots: null,
+      groupLayerIds: [],
+      layerId: null,
+      erase: false,
+      lastTime: 0,
+    }
+  }
+
+  const handleWheel = (e: React.WheelEvent) => {
+    e.preventDefault()
+
+    // Alt + Scroll adjusts brush size instead of zooming
+    if (e.altKey) {
+      const step = e.deltaY < 0 ? 1 : -1
+      setBrushSize(brushSize + step)
+      setBrushClientPos({ x: e.clientX, y: e.clientY })
+      setShowSizeBadge(true)
+      if (sizeBadgeTimerRef.current !== null) {
+        window.clearTimeout(sizeBadgeTimerRef.current)
+      }
+      sizeBadgeTimerRef.current = window.setTimeout(() => {
+        setShowSizeBadge(false)
+        sizeBadgeTimerRef.current = null
+      }, 900)
+      return
+    }
+
+    const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15
+    const nextZoom = Math.round(zoom * factor * 10) / 10
+    setZoom(nextZoom)
+  }
+
+  const displayW = Math.round(width * zoom)
+  const displayH = Math.round(height * zoom)
+  const isDrawing = studioMode === 'drawing'
+  const showPixelGrid = !isDrawing && showGrid && zoom >= 6
+  const paperColor =
+    PAPER_PRESETS.find((p) => p.id === paperStyle)?.color ?? '#faf6ee'
+
+  const showBrushPreview =
+    !isPanning &&
+    !contextMenu &&
+    brushClientPos !== null &&
+    (tool === 'pencil' || tool === 'eraser')
+
+  const previewDiameter = Math.max(
+    4,
+    (tool === 'eraser' && eraserMode === 'soft' ? brushSize * 1.6 : brushSize) * zoom
+  )
+
+  const cursorClass = isPanning
+    ? 'cursor-grabbing'
+    : showBrushPreview
+      ? 'cursor-none'
+      : tool === 'move'
+        ? 'cursor-move'
+        : tool === 'select'
+          ? 'cursor-default'
+          : 'cursor-crosshair'
+
+  return (
+    <main
+      ref={containerRef}
+      onWheel={handleWheel}
+      onMouseDown={(e) => {
+        if (e.button === 1) e.preventDefault()
+      }}
+      onAuxClick={(e) => {
+        if (e.button === 1) e.preventDefault()
+      }}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerLeave={() => {
+        setCursorPos(null)
+        setBrushClientPos(null)
+      }}
+      onContextMenu={(e) => {
+        if (rightClickErase || e.altKey) e.preventDefault()
+      }}
+      className={`relative flex flex-1 items-center justify-center overflow-hidden bg-[var(--bg-app)] select-none touch-none ${cursorClass}`}
+    >
+      {/* Outer wrapper owns exact size + pan transform (shrink-0 prevents distortion at high zoom) */}
+      <div
+        className="relative shrink-0"
+        style={{
+          flex: '0 0 auto',
+          width: displayW,
+          height: displayH,
+          transform: `translate(${panX}px, ${panY}px)`,
+        }}
+      >
+        {/* Inner wrapper owns entrance animation + paper/checkerboard surface */}
+        <div
+          key={`${projectId}-${studioMode}`}
+          className={`relative h-full w-full ${
+            isDrawing
+              ? 'animate-paper-slide-in rounded-sm'
+              : 'animate-pixel-canvas-in checkerboard'
+          }`}
+          style={{
+            backgroundColor: isDrawing ? paperColor : undefined,
+            boxShadow: isDrawing
+              ? '0 10px 30px rgba(0,0,0,0.22), 0 0 0 1px var(--canvas-ring)'
+              : '0 0 0 1px var(--canvas-ring)',
+          }}
+        >
+          <canvas
+            ref={canvasRef}
+            width={width}
+            height={height}
+            className="block h-full w-full"
+            style={{ imageRendering: isDrawing ? 'auto' : 'pixelated' }}
+          />
+          <canvas
+            ref={previewCanvasRef}
+            width={width}
+            height={height}
+            className="pointer-events-none absolute inset-0 h-full w-full"
+            style={{ imageRendering: isDrawing ? 'auto' : 'pixelated' }}
+          />
+          {showPixelGrid && (
+            <div
+              className="animate-pixel-grid-sweep pointer-events-none absolute inset-0"
+              style={{
+                backgroundImage:
+                  'linear-gradient(to right, var(--grid-line) 1px, transparent 1px), linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px)',
+                backgroundSize: `${displayW / width}px ${displayH / height}px`,
+              }}
+            />
+          )}
+
+          {/* Pixel-exact snapped brush reticle for Pixel Art mode */}
+          {showBrushPreview && !isDrawing && brushMode === 'pixel' && cursorPos && !(tool === 'eraser' && eraserMode === 'soft') && (
+            <div
+              className="pointer-events-none absolute"
+              style={{
+                left: (cursorPos.x - Math.floor(brushSize / 2)) * (displayW / width),
+                top: (cursorPos.y - Math.floor(brushSize / 2)) * (displayH / height),
+                width: brushSize * (displayW / width),
+                height: brushSize * (displayH / height),
+                border:
+                  tool === 'eraser'
+                    ? '1.5px solid rgba(239,68,68,0.95)'
+                    : '1.5px solid #ffffff',
+                boxShadow: 'inset 0 0 0 1px rgba(0,0,0,0.45), 0 0 0 1px rgba(0,0,0,0.45)',
+              }}
+            >
+              {showSizeBadge && (
+                <span className="absolute -top-6 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-black/80 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white shadow">
+                  {brushSize}px
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Active selection bounding box + floating X/Y + action bar */}
+        {selection && (
+          <div
+            className="pointer-events-none absolute border border-dashed border-[var(--accent)] bg-[var(--accent)]/6"
+            style={{
+              left: selection.x * zoom,
+              top: selection.y * zoom,
+              width: selection.w * zoom,
+              height: selection.h * zoom,
+            }}
+          >
+            {/* Free-angle rotation handle above selection top center */}
+            <div className="pointer-events-none absolute -top-10 left-1/2 flex -translate-x-1/2 flex-col items-center">
+              <button
+                type="button"
+                onPointerDown={startFreeRotate}
+                title="Drag to rotate freely (hold Shift to snap 15°)"
+                aria-label="Rotate selection freely"
+                className="pointer-events-auto flex h-4 w-4 cursor-grab items-center justify-center rounded-full border border-[var(--accent)] bg-white shadow active:cursor-grabbing"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
+              </button>
+              <span className="h-6 w-px bg-[var(--accent)]" />
+            </div>
+
+            {/* X / Y / Size / Angle coordinate badge */}
+            <div className="pointer-events-none absolute -top-7 left-0 rounded bg-[#ef4444] px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white shadow">
+              X {selection.x} · Y {selection.y} · {selection.w}×{selection.h}
+              {rotationDeg !== 0 ? ` · ${rotationDeg}°` : ''}
+            </div>
+
+            {/* Interactive corner resize handles (hold Shift to lock aspect ratio) */}
+            <button
+              type="button"
+              onPointerDown={(e) => startCornerResize(e, 'nw')}
+              title="Drag to resize (hold Shift to keep aspect ratio)"
+              aria-label="Resize top-left corner"
+              className="pointer-events-auto absolute -top-1.5 -left-1.5 h-3 w-3 cursor-nwse-resize rounded-sm border border-[var(--accent)] bg-white shadow"
+            />
+            <button
+              type="button"
+              onPointerDown={(e) => startCornerResize(e, 'ne')}
+              title="Drag to resize (hold Shift to keep aspect ratio)"
+              aria-label="Resize top-right corner"
+              className="pointer-events-auto absolute -top-1.5 -right-1.5 h-3 w-3 cursor-nesw-resize rounded-sm border border-[var(--accent)] bg-white shadow"
+            />
+            <button
+              type="button"
+              onPointerDown={(e) => startCornerResize(e, 'sw')}
+              title="Drag to resize (hold Shift to keep aspect ratio)"
+              aria-label="Resize bottom-left corner"
+              className="pointer-events-auto absolute -bottom-1.5 -left-1.5 h-3 w-3 cursor-nesw-resize rounded-sm border border-[var(--accent)] bg-white shadow"
+            />
+            <button
+              type="button"
+              onPointerDown={(e) => startCornerResize(e, 'se')}
+              title="Drag to resize (hold Shift to keep aspect ratio)"
+              aria-label="Resize bottom-right corner"
+              className="pointer-events-auto absolute -bottom-1.5 -right-1.5 h-3 w-3 cursor-nwse-resize rounded-sm border border-[var(--accent)] bg-white shadow"
+            />
+
+            {/* Action bar above selection */}
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="pointer-events-auto absolute -top-9 right-0 flex items-center gap-0.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-panel)] p-0.5 shadow-lg"
+            >
+              <button
+                type="button"
+                onClick={() => rotateFloatingSelection('ccw')}
+                className="flex h-6 w-6 items-center justify-center rounded text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                title="Rotate 90° counter-clockwise"
+                aria-label="Rotate left 90 degrees"
+              >
+                <RotateCcw className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => rotateFloatingSelection('cw')}
+                className="flex h-6 w-6 items-center justify-center rounded text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                title="Rotate 90° clockwise"
+                aria-label="Rotate right 90 degrees"
+              >
+                <RotateCw className="h-3 w-3" />
+              </button>
+              {frames.length > 1 && (
+                <label
+                  className="flex h-6 cursor-pointer items-center gap-1 rounded px-1.5 text-[10px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                  title="When checked, applying this selection resize/move also updates the same area on all other frames"
+                >
+                  <input
+                    type="checkbox"
+                    checked={applyToAllFrames}
+                    onChange={(e) => setApplyToAllFrames(e.target.checked)}
+                    className="h-3 w-3 rounded accent-[var(--accent)]"
+                  />
+                  <span>All Frames</span>
+                </label>
+              )}
+              {floatingRef.current && (
+                <button
+                  type="button"
+                  onClick={liftSelectionToNewLayer}
+                  className="flex h-6 items-center gap-1 rounded px-1.5 text-[10px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                  title="Move selection into its own layer"
+                >
+                  <Layers className="h-3 w-3" />
+                  <span>New Layer</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={commitFloatingSelection}
+                className="flex h-6 w-6 items-center justify-center rounded text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                title="Apply selection (Esc)"
+              >
+                <Check className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={deleteFloatingSelection}
+                className="flex h-6 w-6 items-center justify-center rounded text-[#ef4444] hover:bg-[#ef4444]/15"
+                title="Delete selected area (Backspace)"
+              >
+                <Trash2 className="h-3 w-3" />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Bottom status overlay */}
+      <div className="pointer-events-none absolute bottom-3 left-3 flex items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 py-1 text-[11px] font-medium tabular-nums text-[var(--text-secondary)]">
+        <span>{cursorPos ? `${cursorPos.x}, ${cursorPos.y}` : '— , —'}</span>
+        <span className="h-3 w-px bg-[var(--border)]" />
+        <span>{Math.round(zoom * 100)}%</span>
+        <span className="h-3 w-px bg-[var(--border)]" />
+        <span className="text-[var(--text-muted)]">Middle-drag or Space + Drag to pan</span>
+      </div>
+
+      <div className="absolute right-3 bottom-3 flex items-center gap-0.5 rounded-md border border-[var(--border)] bg-[var(--bg-panel)]/95 p-0.5">
+        <button
+          type="button"
+          onClick={() => setZoom(Math.max(0.5, Math.round(zoom * 0.75 * 10) / 10))}
+          className="flex h-7 w-7 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          title="Zoom out"
+          aria-label="Zoom out"
+        >
+          <ZoomOut className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={resetView}
+          className="flex h-7 w-7 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          title="Reset view"
+          aria-label="Reset view"
+        >
+          <LocateFixed className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => setZoom(Math.min(48, Math.round(zoom * 1.35 * 10) / 10))}
+          className="flex h-7 w-7 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          title="Zoom in"
+          aria-label="Zoom in"
+        >
+          <ZoomIn className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      {/* Live round brush reticle for Smooth / Drawing / Soft Eraser */}
+      {showBrushPreview &&
+        brushClientPos &&
+        (isDrawing || brushMode === 'smooth' || (tool === 'eraser' && eraserMode === 'soft')) && (
+          <div
+            className="pointer-events-none fixed z-40 -translate-x-1/2 -translate-y-1/2 rounded-full"
+            style={{
+              left: brushClientPos.x,
+              top: brushClientPos.y,
+              width: previewDiameter,
+              height: previewDiameter,
+              border:
+                tool === 'eraser'
+                  ? eraserMode === 'soft'
+                    ? '1.5px dashed rgba(255,255,255,0.9)'
+                    : '1.5px solid rgba(239,68,68,0.95)'
+                  : `1.5px solid ${color}`,
+              boxShadow: '0 0 0 1px rgba(0,0,0,0.45)',
+            }}
+          >
+            {showSizeBadge && (
+              <span className="absolute -top-6 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-black/80 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white shadow">
+                {brushSize}px
+              </span>
+            )}
+          </div>
+        )}
+
+      {/* Alt + Right-Click Quick Context Menu */}
+      {contextMenu && (
+        <div
+          className="fixed inset-0 z-50"
+          onPointerDown={(e) => {
+            e.stopPropagation()
+            setContextMenu(null)
+          }}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            setContextMenu(null)
+          }}
+        >
+          <div
+            role="menu"
+            onPointerDown={(e) => e.stopPropagation()}
+            style={{
+              left: Math.min(contextMenu.x, window.innerWidth - 220),
+              top: Math.min(contextMenu.y, window.innerHeight - 320),
+            }}
+            className="fixed w-52 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-1 shadow-2xl"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setTool('select')
+                setContextMenu(null)
+              }}
+              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            >
+              <span className="flex items-center gap-2">
+                <MousePointer2 className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                Select Pixels
+              </span>
+              <span className="text-[10px] text-[var(--text-muted)]">9</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                duplicateFrame(activeFrameId)
+                setContextMenu(null)
+              }}
+              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            >
+              <span className="flex items-center gap-2">
+                <Copy className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                Duplicate Frame
+              </span>
+              <span className="text-[10px] text-[var(--text-muted)]">Ctrl+D</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                addFrame()
+                setContextMenu(null)
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            >
+              <Plus className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+              Add Blank Frame
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                addLayer()
+                setContextMenu(null)
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            >
+              <Layers className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+              New Layer
+            </button>
+
+            <div className="my-1 h-px bg-[var(--border)]" />
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                flipActiveLayer('horizontal')
+                setContextMenu(null)
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            >
+              <FlipHorizontal2 className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+              Flip Horizontal
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                flipActiveLayer('vertical')
+                setContextMenu(null)
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            >
+              <FlipVertical2 className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+              Flip Vertical
+            </button>
+
+            <div className="my-1 h-px bg-[var(--border)]" />
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOnionSkin(!onionSkin)
+                setContextMenu(null)
+              }}
+              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            >
+              <span className="flex items-center gap-2">
+                <Layers className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                {onionSkin ? 'Hide Onion Skin' : 'Show Onion Skin'}
+              </span>
+              <span className="text-[10px] text-[var(--text-muted)]">Z</span>
+            </button>
+
+            {studioMode === 'pixel' && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setShowGrid(!showGrid)
+                  setContextMenu(null)
+                }}
+                className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+              >
+                <span className="flex items-center gap-2">
+                  <Grid3X3 className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                  {showGrid ? 'Hide Grid' : 'Show Grid'}
+                </span>
+                <span className="text-[10px] text-[var(--text-muted)]">G</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                resetView()
+                setContextMenu(null)
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            >
+              <LocateFixed className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+              Reset View
+            </button>
+
+            <div className="my-1 h-px bg-[var(--border)]" />
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                clearActiveLayer()
+                setContextMenu(null)
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            >
+              <Trash2 className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+              Clear Layer
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              disabled={frames.length <= 1}
+              onClick={() => {
+                deleteFrame(activeFrameId)
+                setContextMenu(null)
+              }}
+              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs text-[#ef4444] hover:bg-[#ef4444]/12 disabled:opacity-35 disabled:hover:bg-transparent"
+            >
+              <span className="flex items-center gap-2">
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete Frame
+              </span>
+              <span className="text-[10px] opacity-80">Backspace</span>
+            </button>
+          </div>
+        </div>
+      )}
+    </main>
+  )
+}

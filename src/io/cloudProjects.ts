@@ -1,0 +1,100 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  updateDoc,
+} from 'firebase/firestore'
+import { auth, db } from '@/lib/firebase'
+import type { ProjectFileData } from '@/io/projectPersistence'
+import type { ProjectSummary } from '@/types'
+
+function getCurrentUid(): string | null {
+  return auth?.currentUser?.uid ?? null
+}
+
+function userProjectsCol(uid: string) {
+  if (!db) throw new Error('Firestore is not initialized')
+  return collection(db, 'users', uid, 'projects')
+}
+
+function userProjectDoc(uid: string, projectId: string) {
+  if (!db) throw new Error('Firestore is not initialized')
+  return doc(db, 'users', uid, 'projects', projectId)
+}
+
+export function isCloudSyncActive(): boolean {
+  return Boolean(db && getCurrentUid())
+}
+
+export async function saveProjectToCloud(data: ProjectFileData): Promise<void> {
+  const uid = getCurrentUid()
+  if (!uid || !db || !data.id) return
+  const payload = {
+    format: 'sprite-studio',
+    version: 1,
+    id: data.id,
+    name: (data.name?.trim() || 'Untitled').slice(0, 120),
+    studioMode: data.studioMode === 'drawing' ? 'drawing' : 'pixel',
+    paperStyle: data.paperStyle || 'warm',
+    width: Math.max(8, Math.min(1280, Math.round(data.width))),
+    height: Math.max(8, Math.min(1280, Math.round(data.height))),
+    fps: Math.max(1, Math.min(30, Math.round(data.fps))),
+    palette: data.palette,
+    activeFrameId: data.activeFrameId,
+    activeLayerId: data.activeLayerId,
+    frames: data.frames,
+    layerPngs: data.layerPngs,
+    thumbnail: data.thumbnail || '',
+    updatedAt: Date.now(),
+  }
+  await setDoc(userProjectDoc(uid, data.id), payload)
+}
+
+export async function listProjectsFromCloud(): Promise<ProjectSummary[]> {
+  const uid = getCurrentUid()
+  if (!uid || !db) return []
+  const snap = await getDocs(userProjectsCol(uid))
+  const list: ProjectSummary[] = []
+  snap.forEach((docSnap) => {
+    const p = docSnap.data() as ProjectFileData
+    if (!p || !Array.isArray(p.frames)) return
+    list.push({
+      id: p.id || docSnap.id,
+      name: p.name || (p.studioMode === 'drawing' ? 'Untitled Drawing' : 'Untitled Sprite'),
+      studioMode: p.studioMode === 'drawing' ? 'drawing' : 'pixel',
+      paperStyle: p.paperStyle || 'warm',
+      width: p.width,
+      height: p.height,
+      frameCount: p.frames.length,
+      thumbnail: p.thumbnail || '',
+      updatedAt: p.updatedAt || 0,
+    })
+  })
+  return list.sort((a, b) => b.updatedAt - a.updatedAt)
+}
+
+export async function getProjectFromCloud(projectId: string): Promise<ProjectFileData | null> {
+  const uid = getCurrentUid()
+  if (!uid || !db) return null
+  const snap = await getDoc(userProjectDoc(uid, projectId))
+  if (!snap.exists()) return null
+  return snap.data() as ProjectFileData
+}
+
+export async function deleteProjectFromCloud(projectId: string): Promise<void> {
+  const uid = getCurrentUid()
+  if (!uid || !db) return
+  await deleteDoc(userProjectDoc(uid, projectId))
+}
+
+export async function renameProjectInCloud(projectId: string, name: string): Promise<void> {
+  const uid = getCurrentUid()
+  if (!uid || !db) return
+  await updateDoc(userProjectDoc(uid, projectId), {
+    name: (name.trim() || 'Untitled').slice(0, 120),
+    updatedAt: Date.now(),
+  })
+}

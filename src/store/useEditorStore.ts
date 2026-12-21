@@ -1,0 +1,819 @@
+import { create } from 'zustand'
+import { spriteEngine } from '@/engine/spriteEngine'
+import { getInitialTheme, transitionThemeWave, type ThemeMode } from '@/theme'
+import { DEFAULT_TONE, type ToneSettings } from '@/utils/toneAdjust'
+import {
+  DEFAULT_PALETTE,
+  PEN_PRESETS,
+  type BlendMode,
+  type BrushMode,
+  type EraserMode,
+  type FrameMeta,
+  type LayerMeta,
+  type PaperStyle,
+  type PenType,
+  type StudioMode,
+  type ToolId,
+} from '@/types'
+
+let uidCounter = 1
+const uid = (prefix: string) => `${prefix}_${Date.now().toString(36)}_${uidCounter++}`
+
+function makeLayer(name: string): LayerMeta {
+  const id = uid('layer')
+  spriteEngine.ensureLayer(id)
+  return {
+    id,
+    name,
+    visible: true,
+    opacity: 1,
+    blendMode: 'source-over',
+    locked: false,
+  }
+}
+
+function makeFrame(layerName = 'Layer 1'): FrameMeta {
+  return {
+    id: uid('frame'),
+    layers: [makeLayer(layerName)],
+  }
+}
+
+function computeInitialZoom(width: number, height: number): number {
+  const maxDim = Math.max(width, height)
+  if (maxDim <= 16) return 24
+  if (maxDim <= 32) return 14
+  if (maxDim <= 64) return 8
+  if (maxDim <= 128) return 4
+  if (maxDim <= 256) return 2
+  return 1
+}
+
+export type SaveStatus = 'idle' | 'saving' | 'saved' | 'local' | 'error'
+
+export interface EditorState {
+  width: number
+  height: number
+  projectId: string
+  projectName: string
+  frames: FrameMeta[]
+  activeFrameId: string
+  activeLayerId: string
+  selectedLayerIds: string[]
+
+  tool: ToolId
+  studioMode: StudioMode
+  penType: PenType
+  paperStyle: PaperStyle
+  color: string
+  palette: string[]
+  savedPalette: string[]
+  brushSize: number
+  brushOpacity: number // 0.05..1
+  brushMode: BrushMode
+  eraserMode: EraserMode
+  shapeFilled: boolean
+  rightClickErase: boolean
+  snapToGrid: boolean
+
+  zoom: number
+  panX: number
+  panY: number
+  showGrid: boolean
+  onionSkin: boolean
+  fps: number
+  isPlaying: boolean
+
+  renderTick: number
+  canUndo: boolean
+  canRedo: boolean
+  cursorPos: { x: number; y: number } | null
+
+  exportOpen: boolean
+  newCanvasOpen: boolean
+  theme: ThemeMode
+  panelSide: 'left' | 'right'
+  saveStatus: SaveStatus
+  saveError: string | null
+  selectionActive: boolean
+  selectionTone: ToneSettings
+
+  bumpRender: () => void
+  syncHistoryFlags: () => void
+  setSaveStatus: (status: SaveStatus, error?: string | null) => void
+  setSelectionActive: (active: boolean) => void
+  setSelectionTone: (patch: Partial<ToneSettings>) => void
+  resetSelectionTone: () => void
+  toggleTheme: (origin?: { x: number; y: number }) => void
+  togglePanelSide: () => void
+
+  setTool: (tool: ToolId) => void
+  setStudioMode: (mode: StudioMode) => void
+  setPenType: (pen: PenType) => void
+  setPaperStyle: (paper: PaperStyle) => void
+  setColor: (color: string) => void
+  addPaletteColor: (color: string) => void
+  removePaletteColor: (color: string) => void
+  addSavedPaletteColor: (color: string) => void
+  removeSavedPaletteColor: (color: string) => void
+  setBrushSize: (size: number) => void
+  setBrushOpacity: (opacity: number) => void
+  setBrushMode: (mode: BrushMode) => void
+  setEraserMode: (mode: EraserMode) => void
+  setShapeFilled: (filled: boolean) => void
+  setRightClickErase: (enabled: boolean) => void
+  setSnapToGrid: (enabled: boolean) => void
+  setZoom: (zoom: number) => void
+  setPan: (x: number, y: number) => void
+  resetView: () => void
+  setShowGrid: (show: boolean) => void
+  setOnionSkin: (show: boolean) => void
+  setFps: (fps: number) => void
+  setIsPlaying: (playing: boolean) => void
+  setCursorPos: (pos: { x: number; y: number } | null) => void
+  setExportOpen: (open: boolean) => void
+  setNewCanvasOpen: (open: boolean) => void
+
+  newDocument: (
+    width: number,
+    height: number,
+    options?: {
+      id?: string
+      name?: string
+      studioMode?: StudioMode
+      paperStyle?: PaperStyle
+    }
+  ) => void
+  setProjectName: (name: string) => void
+  resizeDocument: (
+    width: number,
+    height: number,
+    scaleContent?: boolean,
+    applyToAllFrames?: boolean
+  ) => void
+
+  // Frames
+  selectFrame: (frameId: string) => void
+  addFrame: () => void
+  duplicateFrame: (frameId: string) => void
+  deleteFrame: (frameId: string) => void
+  moveFrame: (fromIndex: number, toIndex: number) => void
+  stepFrame: (delta: number) => void
+
+  // Layers
+  selectLayer: (layerId: string, multi?: boolean) => void
+  groupSelectedLayers: () => void
+  ungroupLayerGroup: (groupId: string) => void
+  toggleGroupVisibility: (groupId: string) => void
+  addLayer: (name?: string) => string
+  duplicateLayer: (layerId: string) => void
+  deleteLayer: (layerId: string) => void
+  toggleLayerVisibility: (layerId: string) => void
+  toggleLayerLock: (layerId: string) => void
+  setLayerOpacity: (layerId: string, opacity: number) => void
+  setLayerBlendMode: (layerId: string, blendMode: BlendMode) => void
+  renameLayer: (layerId: string, name: string) => void
+  moveLayerOrder: (layerId: string, direction: 'up' | 'down') => void
+  clearActiveLayer: () => void
+  removeActiveLayerBg: (tolerance?: number) => boolean
+  flipActiveLayer: (direction: 'horizontal' | 'vertical') => void
+
+  // History
+  undo: () => void
+  redo: () => void
+}
+
+const initialFrame = makeFrame('Layer 1')
+const initialLayerId = initialFrame.layers[0].id
+
+function getInitialSavedPalette(): string[] {
+  try {
+    const raw = localStorage.getItem('hexel-saved-palette')
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed)) {
+        return parsed.filter((c): c is string => typeof c === 'string')
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return []
+}
+
+function getInitialPanelSide(): 'left' | 'right' {
+  try {
+    const saved = localStorage.getItem('hexel-panel-side')
+    if (saved === 'left' || saved === 'right') return saved
+  } catch {
+    // Ignore storage errors
+  }
+  return 'right'
+}
+
+export const useEditorStore = create<EditorState>((set, get) => ({
+  width: 64,
+  height: 64,
+  projectId: uid('proj'),
+  projectName: 'Untitled Sprite',
+  frames: [initialFrame],
+  activeFrameId: initialFrame.id,
+  activeLayerId: initialLayerId,
+  selectedLayerIds: [initialLayerId],
+
+  tool: 'pencil',
+  studioMode: 'pixel',
+  penType: 'ballpoint',
+  paperStyle: 'warm',
+  color: '#3b82f6',
+  palette: DEFAULT_PALETTE,
+  savedPalette: getInitialSavedPalette(),
+  brushSize: 2,
+  brushOpacity: 1,
+  brushMode: 'pixel',
+  eraserMode: 'solid',
+  shapeFilled: false,
+  rightClickErase: true,
+  snapToGrid: true,
+
+  zoom: computeInitialZoom(64, 64),
+  panX: 0,
+  panY: 0,
+  showGrid: true,
+  onionSkin: false,
+  fps: 8,
+  isPlaying: false,
+
+  renderTick: 0,
+  canUndo: false,
+  canRedo: false,
+  cursorPos: null,
+
+  exportOpen: false,
+  newCanvasOpen: false,
+  theme: getInitialTheme(),
+  panelSide: getInitialPanelSide(),
+  saveStatus: 'idle',
+  saveError: null,
+  selectionActive: false,
+  selectionTone: { ...DEFAULT_TONE },
+
+  bumpRender: () => set((s) => ({ renderTick: s.renderTick + 1 })),
+  syncHistoryFlags: () =>
+    set({
+      canUndo: spriteEngine.canUndo(),
+      canRedo: spriteEngine.canRedo(),
+    }),
+  setSaveStatus: (status, error = null) =>
+    set({ saveStatus: status, saveError: error }),
+  setSelectionActive: (active) => set({ selectionActive: active }),
+  setSelectionTone: (patch) =>
+    set((s) => {
+      const next = { ...s.selectionTone, ...patch }
+      return {
+        selectionTone: {
+          exposure: Math.max(-100, Math.min(100, Math.round(next.exposure))),
+          brightness: Math.max(0, Math.min(200, Math.round(next.brightness))),
+          contrast: Math.max(0, Math.min(200, Math.round(next.contrast))),
+          saturation: Math.max(0, Math.min(200, Math.round(next.saturation))),
+          vibrance: Math.max(-100, Math.min(100, Math.round(next.vibrance))),
+        },
+      }
+    }),
+  resetSelectionTone: () => set({ selectionTone: { ...DEFAULT_TONE } }),
+  toggleTheme: (origin) => {
+    const next: ThemeMode = get().theme === 'dark' ? 'light' : 'dark'
+    transitionThemeWave(next, origin)
+    set({ theme: next })
+  },
+  togglePanelSide: () =>
+    set((s) => {
+      const next = s.panelSide === 'right' ? 'left' : 'right'
+      try {
+        localStorage.setItem('hexel-panel-side', next)
+      } catch {
+        // Ignore storage errors
+      }
+      return { panelSide: next }
+    }),
+
+  setTool: (tool) => set({ tool }),
+  setStudioMode: (studioMode) =>
+    set((s) => ({
+      studioMode,
+      brushMode: studioMode === 'drawing' ? 'smooth' : 'pixel',
+      showGrid: studioMode === 'drawing' ? false : s.showGrid,
+    })),
+  setPenType: (penType) => {
+    const preset = PEN_PRESETS.find((p) => p.id === penType)
+    set({
+      penType,
+      ...(preset ? { brushSize: preset.defaultSize } : {}),
+    })
+  },
+  setPaperStyle: (paperStyle) => set({ paperStyle }),
+  setColor: (color) => set({ color }),
+  addPaletteColor: (color) =>
+    set((s) => {
+      const lower = color.toLowerCase()
+      if (s.palette.some((c) => c.toLowerCase() === lower)) return s
+      return { palette: [...s.palette.slice(-31), color] }
+    }),
+  removePaletteColor: (color) =>
+    set((s) => {
+      const lower = color.toLowerCase()
+      return { palette: s.palette.filter((c) => c.toLowerCase() !== lower) }
+    }),
+  addSavedPaletteColor: (color) =>
+    set((s) => {
+      const normalized = color.trim().toLowerCase()
+      if (!/^#[0-9a-f]{3,6}$/.test(normalized)) return s
+      if (s.savedPalette.some((c) => c.toLowerCase() === normalized)) return s
+      const next = [...s.savedPalette.slice(-23), normalized]
+      try {
+        localStorage.setItem('hexel-saved-palette', JSON.stringify(next))
+      } catch {
+        // Ignore storage errors
+      }
+      return { savedPalette: next }
+    }),
+  removeSavedPaletteColor: (color) =>
+    set((s) => {
+      const lower = color.toLowerCase()
+      const next = s.savedPalette.filter((c) => c.toLowerCase() !== lower)
+      try {
+        localStorage.setItem('hexel-saved-palette', JSON.stringify(next))
+      } catch {
+        // Ignore storage errors
+      }
+      return { savedPalette: next }
+    }),
+  setBrushSize: (brushSize) => set({ brushSize: Math.max(1, Math.min(64, Math.round(brushSize))) }),
+  setBrushOpacity: (brushOpacity) => set({ brushOpacity: Math.max(0.05, Math.min(1, brushOpacity)) }),
+  setBrushMode: (brushMode) => set({ brushMode }),
+  setEraserMode: (eraserMode) => set({ eraserMode }),
+  setShapeFilled: (shapeFilled) => set({ shapeFilled }),
+  setRightClickErase: (rightClickErase) => set({ rightClickErase }),
+  setSnapToGrid: (snapToGrid) => set({ snapToGrid }),
+  setZoom: (zoom) => set({ zoom: Math.max(0.5, Math.min(48, zoom)) }),
+  setPan: (panX, panY) => set({ panX, panY }),
+  resetView: () => {
+    const { width, height } = get()
+    set({ zoom: computeInitialZoom(width, height), panX: 0, panY: 0 })
+  },
+  setShowGrid: (showGrid) => set({ showGrid }),
+  setOnionSkin: (onionSkin) => set({ onionSkin }),
+  setFps: (fps) => set({ fps: Math.max(1, Math.min(30, Math.round(fps))) }),
+  setIsPlaying: (isPlaying) => set({ isPlaying }),
+  setCursorPos: (cursorPos) => set({ cursorPos }),
+  setExportOpen: (exportOpen) => set({ exportOpen, isPlaying: exportOpen ? false : get().isPlaying }),
+  setNewCanvasOpen: (newCanvasOpen) => set({ newCanvasOpen }),
+
+  setProjectName: (projectName) => set({ projectName }),
+
+  newDocument: (width, height, options) => {
+    const w = Math.max(8, Math.min(1280, Math.round(width)))
+    const h = Math.max(8, Math.min(1280, Math.round(height)))
+    const studioMode: StudioMode = options?.studioMode ?? get().studioMode
+    const paperStyle: PaperStyle = options?.paperStyle ?? get().paperStyle
+    spriteEngine.reset(w, h)
+    const frame = makeFrame('Layer 1')
+    set({
+      width: w,
+      height: h,
+      projectId: options?.id ?? uid('proj'),
+      projectName: options?.name?.trim() || (studioMode === 'drawing' ? 'Untitled Drawing' : 'Untitled Sprite'),
+      studioMode,
+      paperStyle,
+      tool: 'pencil',
+      brushMode: studioMode === 'drawing' ? 'smooth' : 'pixel',
+      brushSize: studioMode === 'drawing' ? 3 : 2,
+      penType: 'ballpoint',
+      showGrid: studioMode === 'pixel',
+      frames: [frame],
+      activeFrameId: frame.id,
+      activeLayerId: frame.layers[0].id,
+      zoom: computeInitialZoom(w, h),
+      panX: 0,
+      panY: 0,
+      isPlaying: false,
+      canUndo: false,
+      canRedo: false,
+      renderTick: get().renderTick + 1,
+    })
+  },
+
+  resizeDocument: (width, height, scaleContent = false, applyToAllFrames = true) => {
+    const w = Math.max(8, Math.min(1280, Math.round(width)))
+    const h = Math.max(8, Math.min(1280, Math.round(height)))
+    let onlyScaleLayerIds: Set<string> | undefined
+    if (scaleContent && !applyToAllFrames) {
+      const activeFrame = get().frames.find((f) => f.id === get().activeFrameId)
+      if (activeFrame) {
+        onlyScaleLayerIds = new Set(activeFrame.layers.map((l) => l.id))
+      }
+    }
+    spriteEngine.resizeDocument(w, h, scaleContent, onlyScaleLayerIds)
+    set((s) => ({
+      width: w,
+      height: h,
+      zoom: computeInitialZoom(w, h),
+      panX: 0,
+      panY: 0,
+      canUndo: false,
+      canRedo: false,
+      renderTick: s.renderTick + 1,
+    }))
+  },
+
+  selectFrame: (frameId) => {
+    const frame = get().frames.find((f) => f.id === frameId)
+    if (!frame) return
+    set((s) => {
+      const currentLayerIdx = s.frames
+        .find((f) => f.id === s.activeFrameId)
+        ?.layers.findIndex((l) => l.id === s.activeLayerId)
+      const nextLayer =
+        currentLayerIdx !== undefined && currentLayerIdx >= 0 && frame.layers[currentLayerIdx]
+          ? frame.layers[currentLayerIdx]
+          : frame.layers[0]
+      return {
+        activeFrameId: frame.id,
+        activeLayerId: nextLayer ? nextLayer.id : s.activeLayerId,
+      }
+    })
+  },
+
+  addFrame: () => {
+    const frame = makeFrame('Layer 1')
+    set((s) => ({
+      frames: [...s.frames, frame],
+      activeFrameId: frame.id,
+      activeLayerId: frame.layers[0].id,
+      renderTick: s.renderTick + 1,
+    }))
+  },
+
+  duplicateFrame: (frameId) => {
+    const { frames } = get()
+    const idx = frames.findIndex((f) => f.id === frameId)
+    if (idx === -1) return
+    const src = frames[idx]
+    const clonedLayers: LayerMeta[] = src.layers.map((layer) => {
+      const newId = uid('layer')
+      spriteEngine.cloneLayer(layer.id, newId)
+      return { ...layer, id: newId }
+    })
+    const clonedFrame: FrameMeta = {
+      id: uid('frame'),
+      layers: clonedLayers,
+    }
+    const nextFrames = [...frames.slice(0, idx + 1), clonedFrame, ...frames.slice(idx + 1)]
+    set((s) => ({
+      frames: nextFrames,
+      activeFrameId: clonedFrame.id,
+      activeLayerId: clonedLayers[0]?.id ?? s.activeLayerId,
+      renderTick: s.renderTick + 1,
+    }))
+  },
+
+  deleteFrame: (frameId) => {
+    const { frames, activeFrameId } = get()
+    if (frames.length <= 1) return
+    const idx = frames.findIndex((f) => f.id === frameId)
+    if (idx === -1) return
+    const removed = frames[idx]
+    removed.layers.forEach((l) => spriteEngine.deleteLayer(l.id))
+    const nextFrames = frames.filter((f) => f.id !== frameId)
+    const fallback = nextFrames[Math.min(idx, nextFrames.length - 1)]
+    set((s) => ({
+      frames: nextFrames,
+      activeFrameId: activeFrameId === frameId ? fallback.id : activeFrameId,
+      activeLayerId: activeFrameId === frameId ? fallback.layers[0].id : s.activeLayerId,
+      isPlaying: nextFrames.length <= 1 ? false : s.isPlaying,
+      canUndo: spriteEngine.canUndo(),
+      canRedo: spriteEngine.canRedo(),
+      renderTick: s.renderTick + 1,
+    }))
+  },
+
+  moveFrame: (fromIndex, toIndex) => {
+    set((s) => {
+      if (
+        fromIndex === toIndex ||
+        fromIndex < 0 ||
+        toIndex < 0 ||
+        fromIndex >= s.frames.length ||
+        toIndex >= s.frames.length
+      ) {
+        return s
+      }
+      const next = [...s.frames]
+      const [item] = next.splice(fromIndex, 1)
+      next.splice(toIndex, 0, item)
+      return { frames: next, renderTick: s.renderTick + 1 }
+    })
+  },
+
+  stepFrame: (delta) => {
+    const { frames, activeFrameId, selectFrame } = get()
+    if (frames.length <= 1) return
+    const idx = frames.findIndex((f) => f.id === activeFrameId)
+    const nextIdx = (idx + delta + frames.length) % frames.length
+    selectFrame(frames[nextIdx].id)
+  },
+
+  selectLayer: (layerId, multi = false) =>
+    set((s) => {
+      if (!multi) {
+        return { activeLayerId: layerId, selectedLayerIds: [layerId] }
+      }
+      const exists = s.selectedLayerIds.includes(layerId)
+      const next = exists
+        ? s.selectedLayerIds.length > 1
+          ? s.selectedLayerIds.filter((id) => id !== layerId)
+          : s.selectedLayerIds
+        : [...s.selectedLayerIds, layerId]
+      return {
+        activeLayerId: layerId,
+        selectedLayerIds: next,
+      }
+    }),
+
+  groupSelectedLayers: () =>
+    set((s) => {
+      const frame = s.frames.find((f) => f.id === s.activeFrameId)
+      if (!frame || s.selectedLayerIds.length < 2) return s
+      const existingGroups = new Set(
+        frame.layers.map((l) => l.groupName).filter((n): n is string => Boolean(n))
+      )
+      let num = 1
+      while (existingGroups.has(`Group ${num}`)) num++
+      const groupId = uid('group')
+      const groupName = `Group ${num}`
+      const selected = new Set(s.selectedLayerIds)
+      return {
+        frames: s.frames.map((f) =>
+          f.id === s.activeFrameId
+            ? {
+                ...f,
+                layers: f.layers.map((l) =>
+                  selected.has(l.id) ? { ...l, groupId, groupName } : l
+                ),
+              }
+            : f
+        ),
+        renderTick: s.renderTick + 1,
+      }
+    }),
+
+  ungroupLayerGroup: (groupId) =>
+    set((s) => ({
+      frames: s.frames.map((f) =>
+        f.id === s.activeFrameId
+          ? {
+              ...f,
+              layers: f.layers.map((l) =>
+                l.groupId === groupId ? { ...l, groupId: undefined, groupName: undefined } : l
+              ),
+            }
+          : f
+      ),
+      renderTick: s.renderTick + 1,
+    })),
+
+  toggleGroupVisibility: (groupId) =>
+    set((s) => {
+      const frame = s.frames.find((f) => f.id === s.activeFrameId)
+      if (!frame) return s
+      const members = frame.layers.filter((l) => l.groupId === groupId)
+      const shouldShow = members.some((l) => !l.visible)
+      return {
+        frames: s.frames.map((f) =>
+          f.id === s.activeFrameId
+            ? {
+                ...f,
+                layers: f.layers.map((l) =>
+                  l.groupId === groupId ? { ...l, visible: shouldShow } : l
+                ),
+              }
+            : f
+        ),
+        renderTick: s.renderTick + 1,
+      }
+    }),
+
+  addLayer: (name) => {
+    const { frames, activeFrameId } = get()
+    const frame = frames.find((f) => f.id === activeFrameId)
+    const nextNum = (frame?.layers.length ?? 0) + 1
+    const layer = makeLayer(name ?? `Layer ${nextNum}`)
+    set((s) => ({
+      frames: s.frames.map((f) =>
+        f.id === s.activeFrameId ? { ...f, layers: [layer, ...f.layers] } : f
+      ),
+      activeLayerId: layer.id,
+      renderTick: s.renderTick + 1,
+    }))
+    return layer.id
+  },
+
+  duplicateLayer: (layerId) => {
+    set((s) => {
+      const nextFrames = s.frames.map((f) => {
+        if (f.id !== s.activeFrameId) return f
+        const idx = f.layers.findIndex((l) => l.id === layerId)
+        if (idx === -1) return f
+        const src = f.layers[idx]
+        const newId = uid('layer')
+        spriteEngine.cloneLayer(src.id, newId)
+        const clone: LayerMeta = { ...src, id: newId, name: `${src.name} copy` }
+        const nextLayers = [...f.layers.slice(0, idx), clone, ...f.layers.slice(idx)]
+        return { ...f, layers: nextLayers }
+      })
+      return { frames: nextFrames, renderTick: s.renderTick + 1 }
+    })
+  },
+
+  deleteLayer: (layerId) => {
+    set((s) => {
+      const frame = s.frames.find((f) => f.id === s.activeFrameId)
+      if (!frame || frame.layers.length <= 1) return s
+      const idx = frame.layers.findIndex((l) => l.id === layerId)
+      if (idx === -1) return s
+      spriteEngine.deleteLayer(layerId)
+      const nextLayers = frame.layers.filter((l) => l.id !== layerId)
+      const fallback = nextLayers[Math.min(idx, nextLayers.length - 1)]
+      return {
+        frames: s.frames.map((f) => (f.id === frame.id ? { ...f, layers: nextLayers } : f)),
+        activeLayerId: s.activeLayerId === layerId ? fallback.id : s.activeLayerId,
+        canUndo: spriteEngine.canUndo(),
+        canRedo: spriteEngine.canRedo(),
+        renderTick: s.renderTick + 1,
+      }
+    })
+  },
+
+  toggleLayerVisibility: (layerId) =>
+    set((s) => ({
+      frames: s.frames.map((f) =>
+        f.id === s.activeFrameId
+          ? {
+              ...f,
+              layers: f.layers.map((l) => (l.id === layerId ? { ...l, visible: !l.visible } : l)),
+            }
+          : f
+      ),
+      renderTick: s.renderTick + 1,
+    })),
+
+  toggleLayerLock: (layerId) =>
+    set((s) => ({
+      frames: s.frames.map((f) =>
+        f.id === s.activeFrameId
+          ? {
+              ...f,
+              layers: f.layers.map((l) => (l.id === layerId ? { ...l, locked: !l.locked } : l)),
+            }
+          : f
+      ),
+    })),
+
+  setLayerOpacity: (layerId, opacity) =>
+    set((s) => ({
+      frames: s.frames.map((f) =>
+        f.id === s.activeFrameId
+          ? {
+              ...f,
+              layers: f.layers.map((l) =>
+                l.id === layerId ? { ...l, opacity: Math.max(0, Math.min(1, opacity)) } : l
+              ),
+            }
+          : f
+      ),
+      renderTick: s.renderTick + 1,
+    })),
+
+  setLayerBlendMode: (layerId, blendMode) =>
+    set((s) => ({
+      frames: s.frames.map((f) =>
+        f.id === s.activeFrameId
+          ? {
+              ...f,
+              layers: f.layers.map((l) => (l.id === layerId ? { ...l, blendMode } : l)),
+            }
+          : f
+      ),
+      renderTick: s.renderTick + 1,
+    })),
+
+  renameLayer: (layerId, name) =>
+    set((s) => ({
+      frames: s.frames.map((f) =>
+        f.id === s.activeFrameId
+          ? {
+              ...f,
+              layers: f.layers.map((l) => (l.id === layerId ? { ...l, name } : l)),
+            }
+          : f
+      ),
+    })),
+
+  moveLayerOrder: (layerId, direction) =>
+    set((s) => ({
+      frames: s.frames.map((f) => {
+        if (f.id !== s.activeFrameId) return f
+        const idx = f.layers.findIndex((l) => l.id === layerId)
+        if (idx === -1) return f
+        const target = direction === 'up' ? idx - 1 : idx + 1
+        if (target < 0 || target >= f.layers.length) return f
+        const next = [...f.layers]
+        const [item] = next.splice(idx, 1)
+        next.splice(target, 0, item)
+        return { ...f, layers: next }
+      }),
+      renderTick: s.renderTick + 1,
+    })),
+
+  clearActiveLayer: () => {
+    const { activeLayerId } = get()
+    const before = spriteEngine.snapshotLayer(activeLayerId)
+    spriteEngine.clearLayer(activeLayerId)
+    spriteEngine.pushHistory(activeLayerId, before)
+    set((s) => ({
+      canUndo: spriteEngine.canUndo(),
+      canRedo: spriteEngine.canRedo(),
+      renderTick: s.renderTick + 1,
+    }))
+  },
+
+  removeActiveLayerBg: (tolerance = 40) => {
+    const { activeLayerId } = get()
+    const before = spriteEngine.snapshotLayer(activeLayerId)
+    const changed = spriteEngine.removeLayerBackground(activeLayerId, tolerance)
+    if (!changed) return false
+    spriteEngine.pushHistory(activeLayerId, before)
+    set((s) => ({
+      canUndo: spriteEngine.canUndo(),
+      canRedo: spriteEngine.canRedo(),
+      renderTick: s.renderTick + 1,
+    }))
+    return true
+  },
+
+  flipActiveLayer: (direction) => {
+    const { activeLayerId } = get()
+    const before = spriteEngine.snapshotLayer(activeLayerId)
+    spriteEngine.flipLayer(activeLayerId, direction)
+    spriteEngine.pushHistory(activeLayerId, before)
+    set((s) => ({
+      canUndo: spriteEngine.canUndo(),
+      canRedo: spriteEngine.canRedo(),
+      renderTick: s.renderTick + 1,
+    }))
+  },
+
+  undo: () => {
+    const changedLayerId = spriteEngine.undo()
+    if (!changedLayerId) return
+    set((s) => {
+      const ownerFrame = s.frames.find((f) =>
+        f.layers.some((l) => l.id === changedLayerId)
+      )
+      return {
+        ...(ownerFrame
+          ? {
+              activeFrameId: ownerFrame.id,
+              activeLayerId: changedLayerId,
+              selectedLayerIds: [changedLayerId],
+            }
+          : {}),
+        canUndo: spriteEngine.canUndo(),
+        canRedo: spriteEngine.canRedo(),
+        renderTick: s.renderTick + 1,
+      }
+    })
+  },
+
+  redo: () => {
+    const changedLayerId = spriteEngine.redo()
+    if (!changedLayerId) return
+    set((s) => {
+      const ownerFrame = s.frames.find((f) =>
+        f.layers.some((l) => l.id === changedLayerId)
+      )
+      return {
+        ...(ownerFrame
+          ? {
+              activeFrameId: ownerFrame.id,
+              activeLayerId: changedLayerId,
+              selectedLayerIds: [changedLayerId],
+            }
+          : {}),
+        canUndo: spriteEngine.canUndo(),
+        canRedo: spriteEngine.canRedo(),
+        renderTick: s.renderTick + 1,
+      }
+    })
+  },
+}))
