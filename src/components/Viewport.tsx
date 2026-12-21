@@ -93,7 +93,7 @@ export function Viewport() {
 
   const spaceDownRef = useRef(false)
 
-  type ResizeCorner = 'nw' | 'ne' | 'sw' | 'se'
+  type ResizeCorner = 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'e' | 'w'
 
   const interactionRef = useRef<{
     active: boolean
@@ -170,19 +170,38 @@ export function Viewport() {
       pCtx.clearRect(0, 0, width, height)
       if (floatingRef.current && rect) {
         pCtx.imageSmoothingEnabled = studioMode === 'drawing'
-        pCtx.drawImage(floatingRef.current.canvas, Math.round(rect.x), Math.round(rect.y))
+        pCtx.drawImage(
+          floatingRef.current.canvas,
+          Math.round(rect.x),
+          Math.round(rect.y),
+          Math.max(1, Math.round(rect.w)),
+          Math.max(1, Math.round(rect.h))
+        )
       }
     },
     [width, height, studioMode]
   )
 
   // Sync live 6-slider adjustments from RightPanel onto floating selection
+  // (never clobber an active resize drag back to unresized sourceCanvas dimensions!)
   useEffect(() => {
     const fl = floatingRef.current
     if (!fl || !selection) return
-    fl.canvas = applyToneToCanvas(fl.sourceCanvas, selectionTone)
+    const targetW = Math.max(1, Math.round(selection.w))
+    const targetH = Math.max(1, Math.round(selection.h))
+    let base = fl.sourceCanvas
+    if (base.width !== targetW || base.height !== targetH) {
+      const scaled = document.createElement('canvas')
+      scaled.width = targetW
+      scaled.height = targetH
+      const sCtx = scaled.getContext('2d')!
+      sCtx.imageSmoothingEnabled = studioMode === 'drawing'
+      sCtx.drawImage(base, 0, 0, targetW, targetH)
+      base = scaled
+    }
+    fl.canvas = applyToneToCanvas(base, selectionTone)
     drawFloatingPreview(selection)
-  }, [selectionTone, selection, drawFloatingPreview])
+  }, [selectionTone, selection, studioMode, drawFloatingPreview])
 
   // Report floating selection presence to LayersPanel
   useEffect(() => {
@@ -950,8 +969,8 @@ export function Viewport() {
       let nextW = Math.max(1, right - left)
       let nextH = Math.max(1, bottom - top)
 
-      // Shift locks aspect ratio cleanly
-      if (e.shiftKey && sr.w > 0 && sr.h > 0) {
+      // Shift locks aspect ratio cleanly on corner handles
+      if (e.shiftKey && st.resizeCorner.length === 2 && sr.w > 0 && sr.h > 0) {
         const aspect = sr.w / sr.h
         const scale = Math.max(nextW / sr.w, nextH / sr.h)
         nextW = Math.max(1, Math.round(sr.w * scale))
@@ -1320,7 +1339,37 @@ export function Viewport() {
               onPointerDown={(e) => startCornerResize(e, 'se')}
               title="Drag to resize (hold Shift to keep aspect ratio)"
               aria-label="Resize bottom-right corner"
-              className="pointer-events-auto absolute -bottom-1.5 -right-1.5 h-3 w-3 cursor-nwse-resize rounded-sm border border-[var(--accent)] bg-white shadow"
+              className="pointer-events-auto absolute -right-1.5 -bottom-1.5 h-3 w-3 cursor-nwse-resize rounded-sm border border-[var(--accent)] bg-white shadow"
+            />
+
+            {/* Edge stretch handles (horizontal / vertical) */}
+            <button
+              type="button"
+              onPointerDown={(e) => startCornerResize(e, 'n')}
+              title="Drag to stretch height"
+              aria-label="Resize top edge"
+              className="pointer-events-auto absolute -top-1 left-1/2 h-2 w-5 -translate-x-1/2 cursor-ns-resize rounded-full border border-[var(--accent)] bg-white shadow"
+            />
+            <button
+              type="button"
+              onPointerDown={(e) => startCornerResize(e, 's')}
+              title="Drag to stretch height"
+              aria-label="Resize bottom edge"
+              className="pointer-events-auto absolute -bottom-1 left-1/2 h-2 w-5 -translate-x-1/2 cursor-ns-resize rounded-full border border-[var(--accent)] bg-white shadow"
+            />
+            <button
+              type="button"
+              onPointerDown={(e) => startCornerResize(e, 'w')}
+              title="Drag to stretch width"
+              aria-label="Resize left edge"
+              className="pointer-events-auto absolute top-1/2 -left-1 h-5 w-2 -translate-y-1/2 cursor-ew-resize rounded-full border border-[var(--accent)] bg-white shadow"
+            />
+            <button
+              type="button"
+              onPointerDown={(e) => startCornerResize(e, 'e')}
+              title="Drag to stretch width"
+              aria-label="Resize right edge"
+              className="pointer-events-auto absolute top-1/2 -right-1 h-5 w-2 -translate-y-1/2 cursor-ew-resize rounded-full border border-[var(--accent)] bg-white shadow"
             />
 
             {/* Action bar above selection */}
