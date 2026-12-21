@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Check,
   FolderKanban,
   Globe,
   Link2,
   Maximize2,
+  MessageSquare,
   Moon,
+  Palette,
   Pencil,
   Sun,
   UserCheck,
@@ -16,8 +18,11 @@ import {
 import { updateProfile } from 'firebase/auth'
 import { AnimatedPostPreview } from '@/components/AnimatedPostPreview'
 import type { UserProfile } from '@/components/AuthModal'
+import { CustomizeProfileModal } from '@/components/CustomizeProfileModal'
+import { HexTokenBadge } from '@/components/HexTokenBadge'
 import { NotificationsBell } from '@/components/NotificationsBell'
 import { PostComments } from '@/components/PostComments'
+import { ProfileBackground } from '@/components/ProfileBackground'
 import PulseHeart from '@/components/PulseHeart'
 import {
   COMMUNITY_MODE_LABELS,
@@ -34,12 +39,49 @@ import {
   listFollowing,
   unfollowUser,
   updatePublicProfileBio,
+  updatePublicProfileCosmetics,
   upsertPublicProfile,
   type FollowEntry,
   type PublicProfile,
 } from '@/io/notificationsAndProfiles'
 import { auth } from '@/lib/firebase'
 import { useEditorStore } from '@/store/useEditorStore'
+import {
+  DEFAULT_PROFILE_BANNER,
+  PROFILE_BANNER_MAP,
+  getBorderOverlayStyle,
+  useBorderConfig,
+} from '@/utils/profileCosmetics'
+
+function AnimatedCount({ value, duration = 650 }: { value: number; duration?: number }) {
+  const [display, setDisplay] = useState(0)
+  const prevRef = useRef(0)
+
+  useEffect(() => {
+    const start = prevRef.current
+    const end = value
+    if (start === end) return
+    const startTime = performance.now()
+    let rafId = 0
+
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - startTime) / duration)
+      const eased = 1 - Math.pow(1 - t, 3)
+      const current = Math.round(start + (end - start) * eased)
+      setDisplay(current)
+      if (t < 1) {
+        rafId = requestAnimationFrame(tick)
+      } else {
+        prevRef.current = end
+      }
+    }
+
+    rafId = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(rafId)
+  }, [value, duration])
+
+  return <>{display.toLocaleString()}</>
+}
 
 interface UserProfilePageProps {
   profileUid: string
@@ -51,6 +93,8 @@ interface UserProfilePageProps {
   onNameUpdated: (nextName: string) => void
   onOpenProfile: (uid: string) => void
   onOpenPostFromNotif: (postId: string) => void
+  onOpenFeedback?: () => void
+  onOpenTokens?: () => void
 }
 
 export function UserProfilePage({
@@ -63,6 +107,8 @@ export function UserProfilePage({
   onNameUpdated,
   onOpenProfile,
   onOpenPostFromNotif,
+  onOpenFeedback,
+  onOpenTokens,
 }: UserProfilePageProps) {
   const theme = useEditorStore((s) => s.theme)
   const toggleTheme = useEditorStore((s) => s.toggleTheme)
@@ -94,6 +140,10 @@ export function UserProfilePage({
   const [busyFollowUid, setBusyFollowUid] = useState<string | null>(null)
   const [followHovered, setFollowHovered] = useState(false)
   const [listModal, setListModal] = useState<'followers' | 'following' | null>(null)
+  const [customizeOpen, setCustomizeOpen] = useState(false)
+  const [bannerLoaded, setBannerLoaded] = useState(false)
+  const bannerImgRef = useRef<HTMLImageElement | null>(null)
+  const { borderMap, transforms: borderTransforms } = useBorderConfig()
 
   const isOwnProfile = Boolean(user && user.provider === 'google' && user.uid === profileUid)
   const isSignedIn = Boolean(user && user.provider === 'google')
@@ -176,6 +226,16 @@ export function UserProfilePage({
   const badges = publicProfile?.badges ?? []
   const hasAlphaBadge = badges.includes('alpha')
   const hasDeveloperBadge = badges.includes('developer')
+  const activeBorderDef = !loading ? borderMap.get(publicProfile?.border || '') : undefined
+  const activeBannerDef = PROFILE_BANNER_MAP.get(publicProfile?.banner || '') ?? DEFAULT_PROFILE_BANNER
+
+  useEffect(() => {
+    if (!loading && bannerImgRef.current?.complete && bannerImgRef.current.naturalWidth > 0) {
+      setBannerLoaded(true)
+    } else {
+      setBannerLoaded(false)
+    }
+  }, [activeBannerDef.src, loading])
 
   const totalHearts = useMemo(
     () => posts.reduce((sum, p) => sum + p.likeCount, 0),
@@ -220,6 +280,10 @@ export function UserProfilePage({
               photoURL: user.photoURL || '',
               bio: '',
               badges: [],
+              border: '',
+              banner: '',
+              bannerColor: '',
+              background: '',
               updatedAt: Date.now(),
             }
       )
@@ -252,6 +316,10 @@ export function UserProfilePage({
               photoURL: user.photoURL || '',
               bio: clean,
               badges: [],
+              border: '',
+              banner: '',
+              bannerColor: '',
+              background: '',
               updatedAt: Date.now(),
             }
       )
@@ -259,6 +327,46 @@ export function UserProfilePage({
     } finally {
       setSavingBio(false)
     }
+  }
+
+  const handleSaveCosmetics = async (next: {
+    border: string
+    banner: string
+    bannerColor: string
+    background: string
+  }) => {
+    if (!user) return
+    await updatePublicProfileCosmetics({
+      uid: user.uid,
+      name: displayName,
+      photoURL: user.photoURL,
+      border: next.border,
+      banner: next.banner,
+      bannerColor: next.bannerColor,
+      background: next.background,
+    })
+    setPublicProfile((prev) =>
+      prev
+        ? {
+            ...prev,
+            border: next.border,
+            banner: next.banner,
+            bannerColor: next.bannerColor,
+            background: next.background,
+          }
+        : {
+            uid: user.uid,
+            name: displayName,
+            photoURL: user.photoURL || '',
+            bio: displayBio,
+            badges,
+            border: next.border,
+            banner: next.banner,
+            bannerColor: next.bannerColor,
+            background: next.background,
+            updatedAt: Date.now(),
+          }
+    )
   }
 
   const handleToggleFollow = async (target: { uid: string; name: string; photoURL?: string }) => {
@@ -382,9 +490,16 @@ export function UserProfilePage({
   const activeList = listModal === 'followers' ? followers : listModal === 'following' ? following : []
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
+    <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
+      {!loading && publicProfile?.background && (
+        <ProfileBackground
+          backgroundId={publicProfile.background}
+          scrimOpacity={0.42}
+          className="fixed inset-0 z-0"
+        />
+      )}
       {/* Header matching Projects & Community */}
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--bg-panel)] px-6">
+      <header className="relative z-10 flex h-14 shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--bg-panel)]/95 px-6 backdrop-blur-sm">
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -415,7 +530,7 @@ export function UserProfilePage({
             Alpha
           </span>
           <span className="text-[10px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
-            1.2.8
+            1.3.0
           </span>
 
           <div className="ml-2 flex items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-0.5">
@@ -439,6 +554,20 @@ export function UserProfilePage({
         </div>
 
         <div className="flex items-center gap-2">
+          {isSignedIn && user && (
+            <HexTokenBadge uid={user.uid} onClick={onOpenTokens} />
+          )}
+          {onOpenFeedback && (
+            <button
+              type="button"
+              onClick={onOpenFeedback}
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              title="Send feedback"
+              aria-label="Send feedback"
+            >
+              <MessageSquare className="h-4 w-4" />
+            </button>
+          )}
           {isSignedIn && user && (
             <NotificationsBell
               uid={user.uid}
@@ -469,26 +598,104 @@ export function UserProfilePage({
         </div>
       </header>
 
-      <main className="flex-1 overflow-y-auto px-6 py-8">
+      <main className="relative z-10 flex-1 overflow-y-auto px-6 py-8">
         <div className="mx-auto max-w-6xl">
-          {/* Facebook-style open profile header */}
-          <div className="mb-7 border-b border-[var(--border)] pb-6">
-            <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex min-w-0 flex-1 items-center gap-5">
-                {/* Ringed avatar */}
-                <div className="relative shrink-0">
+          {/* Profile header card (frosted surface keeps text razor-sharp over animated backgrounds) */}
+          <div
+            className={`mb-7 rounded-2xl border border-[var(--border)] backdrop-blur-md ${
+              !loading && publicProfile?.background
+                ? 'bg-[var(--bg-panel)]/90 shadow-lg'
+                : 'bg-[var(--bg-panel)]/75'
+            }`}
+          >
+            <div className="relative h-48 w-full overflow-hidden rounded-t-2xl bg-[var(--bg-surface)] sm:h-64 md:h-72">
+              {loading ? (
+                <div
+                  aria-label="Loading profile banner"
+                  className="h-full w-full animate-pulse bg-gradient-to-r from-[var(--bg-surface)] via-[var(--bg-hover)] to-[var(--bg-surface)]"
+                />
+              ) : (
+                <>
+                  {!bannerLoaded && (
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-0 animate-pulse bg-gradient-to-r from-[var(--bg-surface)] via-[var(--bg-hover)] to-[var(--bg-surface)]"
+                    />
+                  )}
+                  <img
+                    ref={bannerImgRef}
+                    src={activeBannerDef.src}
+                    alt={activeBannerDef.name}
+                    onLoad={() => setBannerLoaded(true)}
+                    className={`h-full w-full object-cover transition-opacity duration-300 ${
+                      bannerLoaded ? 'opacity-100' : 'opacity-0'
+                    }`}
+                  />
+                  {publicProfile?.bannerColor && (
+                    <>
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0"
+                        style={{
+                          backgroundColor: publicProfile.bannerColor,
+                          mixBlendMode: 'color',
+                          opacity: 0.85,
+                        }}
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0"
+                        style={{
+                          backgroundColor: publicProfile.bannerColor,
+                          mixBlendMode: 'multiply',
+                          opacity: 0.35,
+                        }}
+                      />
+                    </>
+                  )}
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/35 to-transparent" />
+                </>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-4 px-4 pb-5 pt-3 sm:flex-row sm:items-start sm:justify-between sm:px-6">
+              <div className="flex min-w-0 flex-1 items-start gap-5">
+                {/* Avatar with optional custom border frame (only avatar overlaps banner edge) */}
+                <div
+                  className={`relative h-24 w-24 shrink-0 sm:h-28 sm:w-28 ${
+                    activeBannerDef ? '-mt-8 sm:-mt-10' : ''
+                  }`}
+                >
                   {displayPhoto && !avatarFailed ? (
                     <img
                       src={displayPhoto}
                       alt={displayName}
                       referrerPolicy="no-referrer"
                       onError={() => setAvatarFailed(true)}
-                      className="h-24 w-24 rounded-full object-cover ring-2 ring-[var(--accent)]/40 ring-offset-2 ring-offset-[var(--bg-app)]"
+                      className={`h-full w-full rounded-full bg-[var(--bg-app)] object-cover ${
+                        activeBorderDef
+                          ? 'ring-2 ring-[var(--bg-app)]'
+                          : 'ring-2 ring-[var(--accent)]/40 ring-offset-2 ring-offset-[var(--bg-app)]'
+                      }`}
                     />
                   ) : (
-                    <span className="flex h-24 w-24 items-center justify-center rounded-full bg-[var(--accent)] text-3xl font-bold text-white ring-2 ring-[var(--accent)]/40 ring-offset-2 ring-offset-[var(--bg-app)]">
+                    <span
+                      className={`flex h-full w-full items-center justify-center rounded-full bg-[var(--accent)] text-4xl font-bold text-white ${
+                        activeBorderDef
+                          ? 'ring-2 ring-[var(--bg-app)]'
+                          : 'ring-2 ring-[var(--accent)]/40 ring-offset-2 ring-offset-[var(--bg-app)]'
+                      }`}
+                    >
                       {displayName.slice(0, 1).toUpperCase()}
                     </span>
+                  )}
+                  {activeBorderDef && (
+                    <img
+                      src={activeBorderDef.src}
+                      alt={`${activeBorderDef.name} border`}
+                      className="pointer-events-none absolute max-w-none select-none object-contain"
+                      style={getBorderOverlayStyle(activeBorderDef, borderTransforms)}
+                    />
                   )}
                 </div>
 
@@ -531,6 +738,13 @@ export function UserProfilePage({
                       <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
                         {displayName}
                       </h1>
+                      {loading ? (
+                        <div className="inline-flex items-center gap-1.5" aria-label="Loading badges">
+                          <span className="h-[18px] w-16 animate-pulse rounded bg-[var(--bg-surface)]" />
+                          <span className="h-[18px] w-12 animate-pulse rounded bg-[var(--bg-surface)]" />
+                        </div>
+                      ) : (
+                        <>
                       {hasDeveloperBadge && (
                         <div className="group/badge relative inline-flex">
                           <span
@@ -583,6 +797,8 @@ export function UserProfilePage({
                           </div>
                         </div>
                       )}
+                        </>
+                      )}
                       {isOwnProfile && (
                         <button
                           type="button"
@@ -609,14 +825,14 @@ export function UserProfilePage({
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-[var(--text-secondary)]">
                     <span className="tabular-nums">
                       <strong className="font-semibold text-[var(--text-primary)]">
-                        {posts.length}
+                        <AnimatedCount value={loading ? 0 : posts.length} />
                       </strong>{' '}
                       {posts.length === 1 ? 'post' : 'posts'}
                     </span>
                     <span className="text-[var(--text-muted)]">·</span>
                     <span className="tabular-nums">
                       <strong className="font-semibold text-[var(--text-primary)]">
-                        {totalHearts}
+                        <AnimatedCount value={loading ? 0 : totalHearts} />
                       </strong>{' '}
                       {totalHearts === 1 ? 'like' : 'likes'}
                     </span>
@@ -627,7 +843,7 @@ export function UserProfilePage({
                       className="tabular-nums transition-colors hover:text-[var(--text-primary)] hover:underline"
                     >
                       <strong className="font-semibold text-[var(--text-primary)]">
-                        {followers.length}
+                        <AnimatedCount value={loading ? 0 : followers.length} />
                       </strong>{' '}
                       {followers.length === 1 ? 'follower' : 'followers'}
                     </button>
@@ -638,7 +854,7 @@ export function UserProfilePage({
                       className="tabular-nums transition-colors hover:text-[var(--text-primary)] hover:underline"
                     >
                       <strong className="font-semibold text-[var(--text-primary)]">
-                        {following.length}
+                        <AnimatedCount value={loading ? 0 : following.length} />
                       </strong>{' '}
                       following
                     </button>
@@ -720,6 +936,16 @@ export function UserProfilePage({
 
               {/* Action buttons */}
               <div className="flex shrink-0 items-center gap-2">
+                {isOwnProfile && (
+                  <button
+                    type="button"
+                    onClick={() => setCustomizeOpen(true)}
+                    className="flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+                  >
+                    <Palette className="h-3.5 w-3.5 text-[var(--accent)]" />
+                    <span>Customize</span>
+                  </button>
+                )}
                 {!isOwnProfile && (
                   <button
                     type="button"
@@ -780,7 +1006,13 @@ export function UserProfilePage({
 
           {/* Filter pills */}
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+            <h2
+              className={`text-sm font-semibold text-[var(--text-primary)] ${
+                !loading && publicProfile?.background
+                  ? 'rounded-lg border border-[var(--border)] bg-[var(--bg-panel)]/90 px-3 py-1.5 backdrop-blur-md'
+                  : ''
+              }`}
+            >
               Published works
             </h2>
             <div className="flex items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] p-0.5">
@@ -1177,6 +1409,20 @@ export function UserProfilePage({
           </div>
         </div>
       )}
+      {/* Customize profile border, banner & background modal */}
+      <CustomizeProfileModal
+        open={customizeOpen}
+        userUid={user?.uid}
+        displayName={displayName}
+        photoURL={displayPhoto}
+        badges={badges}
+        currentBorder={publicProfile?.border || ''}
+        currentBanner={publicProfile?.banner || ''}
+        currentBannerColor={publicProfile?.bannerColor || ''}
+        currentBackground={publicProfile?.background || ''}
+        onClose={() => setCustomizeOpen(false)}
+        onSave={handleSaveCosmetics}
+      />
     </div>
   )
 }
