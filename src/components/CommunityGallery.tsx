@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Check,
+  ChevronDown,
   FolderKanban,
   Globe,
   Link2,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react'
 import { AnimatedPostPreview } from '@/components/AnimatedPostPreview'
 import type { UserProfile } from '@/components/AuthModal'
+import { HexTokenBadge } from '@/components/HexTokenBadge'
 import { NotificationsBell } from '@/components/NotificationsBell'
 import { PostComments } from '@/components/PostComments'
 import PulseHeart from '@/components/PulseHeart'
@@ -32,6 +34,7 @@ import {
 } from '@/io/communityPosts'
 import { getPublicProfilesMap, type PublicProfile } from '@/io/notificationsAndProfiles'
 import { useEditorStore } from '@/store/useEditorStore'
+import { getBorderOverlayStyle, useBorderConfig } from '@/utils/profileCosmetics'
 
 const ADMIN_EMAIL = 'mortpauljpm03@gmail.com'
 
@@ -57,6 +60,7 @@ interface CommunityGalleryProps {
   onOpenProfile: () => void
   onOpenUserProfile: (uid: string) => void
   onOpenFeedback: () => void
+  onOpenTokens?: () => void
   onCreateNew: () => void
 }
 
@@ -73,10 +77,12 @@ export function CommunityGallery({
   onOpenProfile,
   onOpenUserProfile,
   onOpenFeedback,
+  onOpenTokens,
   onCreateNew,
 }: CommunityGalleryProps) {
   const theme = useEditorStore((s) => s.theme)
   const toggleTheme = useEditorStore((s) => s.toggleTheme)
+  const { borderMap, transforms: borderTransforms } = useBorderConfig()
 
   const [posts, setPosts] = useState<CommunityPost[]>([])
   const [authorProfiles, setAuthorProfiles] = useState<Record<string, PublicProfile>>({})
@@ -118,7 +124,10 @@ export function CommunityGallery({
     try {
       const list = await listCommunityPosts()
       setPosts(list)
-      void getPublicProfilesMap(list.map((p) => p.authorUid)).then(setAuthorProfiles)
+      const profileUids = user?.uid
+        ? [...list.map((p) => p.authorUid), user.uid]
+        : list.map((p) => p.authorUid)
+      void getPublicProfilesMap(profileUids).then(setAuthorProfiles)
       if (user?.uid) {
         const liked = await loadLikedPostIds(
           list.map((p) => p.id),
@@ -316,7 +325,7 @@ export function CommunityGallery({
             Alpha
           </span>
           <span className="text-[10px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
-            1.2.8
+            1.3.0
           </span>
 
           {/* Projects | Community tab switcher */}
@@ -350,6 +359,10 @@ export function CommunityGallery({
           >
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
+
+          {isSignedIn && user && (
+            <HexTokenBadge uid={user.uid} onClick={onOpenTokens} />
+          )}
 
           <button
             type="button"
@@ -392,25 +405,45 @@ export function CommunityGallery({
             <button
               type="button"
               onClick={onOpenProfile}
-              className="hidden h-9 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] py-1 pr-3 pl-1.5 transition-colors hover:bg-[var(--bg-hover)] sm:inline-flex"
-              title="View Hexel profile"
+              className="hidden h-9 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] py-1 pr-2.5 pl-1.5 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] sm:inline-flex"
+              aria-haspopup="menu"
+              title="Open account menu"
             >
-              {user.photoURL && !headerAvatarFailed ? (
-                <img
-                  src={user.photoURL}
-                  alt={user.name}
-                  referrerPolicy="no-referrer"
-                  onError={() => setHeaderAvatarFailed(true)}
-                  className="h-6 w-6 rounded-full object-cover"
-                />
-              ) : (
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-white">
-                  {user.name.slice(0, 1).toUpperCase()}
-                </span>
-              )}
+              {(() => {
+                const myBorderId = authorProfiles[user.uid]?.border
+                const myBorder = myBorderId ? borderMap.get(myBorderId) : undefined
+                return (
+                  <span className={`relative flex shrink-0 items-center justify-center ${myBorder ? 'mx-0.5 h-5 w-5' : 'h-6 w-6'}`}>
+                    {user.photoURL && !headerAvatarFailed ? (
+                      <img
+                        src={user.photoURL}
+                        alt={user.name}
+                        referrerPolicy="no-referrer"
+                        onError={() => setHeaderAvatarFailed(true)}
+                        className="h-full w-full rounded-full object-cover"
+                      />
+                    ) : (
+                      <span className="flex h-full w-full items-center justify-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-white">
+                        {user.name.slice(0, 1).toUpperCase()}
+                      </span>
+                    )}
+                    {myBorder && (
+                      <img
+                        src={myBorder.src}
+                        alt=""
+                        aria-hidden="true"
+                        draggable={false}
+                        style={getBorderOverlayStyle(myBorder, borderTransforms)}
+                        className="pointer-events-none absolute max-w-none select-none"
+                      />
+                    )}
+                  </span>
+                )
+              })()}
               <span className="max-w-28 truncate text-xs font-medium text-[var(--text-primary)]">
                 {user.name}
               </span>
+              <ChevronDown className="h-3.5 w-3.5 text-[var(--text-muted)]" />
             </button>
           ) : (
             <button
@@ -560,6 +593,9 @@ export function CommunityGallery({
                 const authorProf = authorProfiles[post.authorUid]
                 const authorName = authorProf?.name || post.authorName
                 const authorPhoto = authorProf?.photoURL || post.authorPhotoURL
+                const authorBorder = authorProf?.border
+                  ? borderMap.get(authorProf.border)
+                  : undefined
                 const authorBadges = authorProf?.badges ?? []
                 const isDevAuthor = authorBadges.includes('developer')
                 const isAlphaAuthor = authorBadges.includes('alpha')
@@ -601,51 +637,11 @@ export function CommunityGallery({
                       )}
                     </div>
 
-                    <div className="border-t border-[var(--border)] p-3">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="truncate text-sm font-medium text-[var(--text-primary)]">
-                            {post.title}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              onOpenUserProfile(post.authorUid)
-                            }}
-                            className="mt-1 flex max-w-full items-center gap-1.5 rounded text-left transition-opacity hover:opacity-80"
-                            title={`View ${authorName}'s profile`}
-                          >
-                            {authorPhoto && !failedAvatars[post.id] ? (
-                              <img
-                                src={authorPhoto}
-                                alt={authorName}
-                                referrerPolicy="no-referrer"
-                                onError={() =>
-                                  setFailedAvatars((prev) => ({ ...prev, [post.id]: true }))
-                                }
-                                className="h-4 w-4 shrink-0 rounded-full object-cover"
-                              />
-                            ) : (
-                              <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[8px] font-bold text-white">
-                                {authorName.slice(0, 1).toUpperCase()}
-                              </span>
-                            )}
-                            <span className="truncate text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline">
-                              {authorName}
-                            </span>
-                            {isDevAuthor ? (
-                              <span className="dev-badge shrink-0 rounded border px-1 py-[1px] text-[7px] font-semibold tracking-wider uppercase leading-none">
-                                Dev
-                              </span>
-                            ) : isAlphaAuthor ? (
-                              <span className="alpha-badge shrink-0 rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1 py-[1px] text-[7px] font-medium tracking-wider text-[var(--text-primary)] uppercase leading-none">
-                                Alpha
-                              </span>
-                            ) : null}
-                          </button>
+                    <div className="border-t border-[var(--border)] px-3.5 py-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0 truncate text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
+                          {post.title}
                         </div>
-
                         <div
                           onClick={(e) => e.stopPropagation()}
                           className="shrink-0"
@@ -660,7 +656,7 @@ export function CommunityGallery({
                           <PulseHeart
                             liked={liked}
                             count={post.likeCount}
-                            size={16}
+                            size={15}
                             corner={10}
                             likedColor="#ff4d6d"
                             idleColor="var(--text-secondary)"
@@ -674,11 +670,72 @@ export function CommunityGallery({
                         </div>
                       </div>
 
-                      <div className="mt-2 flex items-center justify-between text-[10px] tabular-nums text-[var(--text-muted)]">
-                        <span>
-                          {post.width}×{post.height} · {post.frameCount}f
-                        </span>
-                        <span>{formatRelativeTime(post.createdAt)}</span>
+                      <div className="mt-2.5 flex items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            onOpenUserProfile(post.authorUid)
+                          }}
+                          className={`relative flex shrink-0 items-center justify-center rounded-full transition-opacity hover:opacity-85 ${
+                            authorBorder ? 'ml-0.5 mr-0.5 h-6 w-6' : 'h-6 w-6'
+                          }`}
+                          title={`View ${authorName}'s profile`}
+                        >
+                          {authorPhoto && !failedAvatars[post.id] ? (
+                            <img
+                              src={authorPhoto}
+                              alt={authorName}
+                              referrerPolicy="no-referrer"
+                              onError={() =>
+                                setFailedAvatars((prev) => ({ ...prev, [post.id]: true }))
+                              }
+                              className="h-full w-full rounded-full object-cover"
+                            />
+                          ) : (
+                            <span className="flex h-full w-full items-center justify-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-white">
+                              {authorName.slice(0, 1).toUpperCase()}
+                            </span>
+                          )}
+                          {authorBorder && (
+                            <img
+                              src={authorBorder.src}
+                              alt=""
+                              aria-hidden="true"
+                              draggable={false}
+                              style={getBorderOverlayStyle(authorBorder, borderTransforms)}
+                              className="pointer-events-none absolute max-w-none select-none"
+                            />
+                          )}
+                        </button>
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                onOpenUserProfile(post.authorUid)
+                              }}
+                              className="truncate text-[11px] font-medium leading-tight text-[var(--text-primary)] hover:underline"
+                              title={`View ${authorName}'s profile`}
+                            >
+                              {authorName}
+                            </button>
+                            {isDevAuthor ? (
+                              <span className="dev-badge shrink-0 rounded border px-1 py-[1px] text-[7px] font-semibold tracking-wider uppercase leading-none">
+                                Dev
+                              </span>
+                            ) : isAlphaAuthor ? (
+                              <span className="alpha-badge shrink-0 rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1 py-[1px] text-[7px] font-medium tracking-wider text-[var(--text-primary)] uppercase leading-none">
+                                Alpha
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="mt-0.5 truncate text-[10px] tabular-nums leading-tight text-[var(--text-muted)]">
+                            {post.width}×{post.height} · {post.frameCount}f · {formatRelativeTime(post.createdAt)}
+                          </div>
+                        </div>
                       </div>
                     </div>
                   </article>
@@ -850,6 +907,48 @@ export function CommunityGallery({
                             className="inline-flex items-center gap-1.5 hover:text-[var(--text-primary)] hover:underline"
                             title={`View ${authorProfiles[selectedPost.authorUid]?.name || selectedPost.authorName}'s profile`}
                           >
+                            {(() => {
+                              const prof = authorProfiles[selectedPost.authorUid]
+                              const photo = prof?.photoURL || selectedPost.authorPhotoURL
+                              const name = prof?.name || selectedPost.authorName
+                              const border = prof?.border ? borderMap.get(prof.border) : undefined
+                              return (
+                                <span
+                                  className={`relative flex shrink-0 items-center justify-center ${
+                                    border ? 'mx-1 h-5 w-5' : 'h-4 w-4'
+                                  }`}
+                                >
+                                  {photo && !failedAvatars[`modal-${selectedPost.id}`] ? (
+                                    <img
+                                      src={photo}
+                                      alt={name}
+                                      referrerPolicy="no-referrer"
+                                      onError={() =>
+                                        setFailedAvatars((prev) => ({
+                                          ...prev,
+                                          [`modal-${selectedPost.id}`]: true,
+                                        }))
+                                      }
+                                      className="h-full w-full rounded-full object-cover"
+                                    />
+                                  ) : (
+                                    <span className="flex h-full w-full items-center justify-center rounded-full bg-[var(--accent)] text-[8px] font-bold text-white">
+                                      {name.slice(0, 1).toUpperCase()}
+                                    </span>
+                                  )}
+                                  {border && (
+                                    <img
+                                      src={border.src}
+                                      alt=""
+                                      aria-hidden="true"
+                                      draggable={false}
+                                      style={getBorderOverlayStyle(border, borderTransforms)}
+                                      className="pointer-events-none absolute max-w-none select-none"
+                                    />
+                                  )}
+                                </span>
+                              )
+                            })()}
                             <span>
                               by {authorProfiles[selectedPost.authorUid]?.name || selectedPost.authorName}
                             </span>

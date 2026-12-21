@@ -21,7 +21,9 @@ import {
   updatePostCommentText,
   type PostComment,
 } from '@/io/communityPosts'
+import { getPublicProfilesMap, type PublicProfile } from '@/io/notificationsAndProfiles'
 import { CUSTOM_EMOJIS, renderCommentWithEmojis } from '@/utils/customEmojis'
+import { getBorderOverlayStyle, useBorderConfig } from '@/utils/profileCosmetics'
 
 const ADMIN_EMAIL = 'mortpauljpm03@gmail.com'
 
@@ -60,7 +62,9 @@ export function PostComments({
   const emojiPickerRef = useRef<HTMLDivElement>(null)
   const pendingDeleteTimerRef = useRef<number | null>(null)
   const [comments, setComments] = useState<PostComment[]>([])
+  const [authorProfiles, setAuthorProfiles] = useState<Record<string, PublicProfile>>({})
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set())
+  const { borderMap, transforms: borderTransforms } = useBorderConfig()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [text, setText] = useState('')
@@ -95,6 +99,12 @@ export function PostComments({
     try {
       const list = await listPostComments(postId)
       setComments(list)
+      const uids = user?.uid
+        ? [...list.map((c) => c.authorUid), user.uid]
+        : list.map((c) => c.authorUid)
+      if (uids.length > 0) {
+        void getPublicProfilesMap(uids).then(setAuthorProfiles)
+      }
       if (user?.uid && list.length > 0) {
         const liked = await loadLikedCommentIds(
           postId,
@@ -289,6 +299,10 @@ export function PostComments({
   const renderComment = (c: PostComment, isReply = false) => {
     const liked = likedIds.has(c.id)
     const isEditing = editingId === c.id
+    const authorProf = authorProfiles[c.authorUid]
+    const authorPhoto = authorProf?.photoURL || c.authorPhotoURL
+    const authorName = authorProf?.name || c.authorName
+    const authorBorder = authorProf?.border ? borderMap.get(authorProf.border) : undefined
     const canEdit = Boolean(isSignedIn && c.authorUid === user?.uid)
     const canDelete = Boolean(
       isSignedIn && (c.authorUid === user?.uid || postAuthorUid === user?.uid || isAdmin)
@@ -296,25 +310,35 @@ export function PostComments({
 
     return (
       <div key={c.id} className={isReply ? 'ml-7 mt-2.5 border-l border-[var(--border)] pl-3' : ''}>
-        <div className="group flex items-start gap-2">
+        <div className={`group flex items-start ${authorBorder ? 'gap-3' : 'gap-2'}`}>
           <button
             type="button"
             onClick={() => onOpenProfile?.(c.authorUid)}
-            className="mt-0.5 shrink-0"
-            title={`View ${c.authorName}'s profile`}
+            className={`relative shrink-0 ${authorBorder ? 'mx-1 mt-1.5 h-6 w-6' : 'mt-0.5 h-6 w-6'}`}
+            title={`View ${authorName}'s profile`}
           >
-            {c.authorPhotoURL && !failedAvatars[c.id] ? (
+            {authorPhoto && !failedAvatars[c.id] ? (
               <img
-                src={c.authorPhotoURL}
-                alt={c.authorName}
+                src={authorPhoto}
+                alt={authorName}
                 referrerPolicy="no-referrer"
                 onError={() => setFailedAvatars((prev) => ({ ...prev, [c.id]: true }))}
                 className="h-6 w-6 rounded-full object-cover"
               />
             ) : (
               <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-white">
-                {c.authorName.slice(0, 1).toUpperCase()}
+                {authorName.slice(0, 1).toUpperCase()}
               </span>
+            )}
+            {authorBorder && (
+              <img
+                src={authorBorder.src}
+                alt=""
+                aria-hidden="true"
+                draggable={false}
+                style={getBorderOverlayStyle(authorBorder, borderTransforms)}
+                className="pointer-events-none absolute max-w-none select-none"
+              />
             )}
           </button>
           <div className="min-w-0 flex-1">
@@ -325,7 +349,7 @@ export function PostComments({
                   onClick={() => onOpenProfile?.(c.authorUid)}
                   className="truncate text-[11px] font-semibold text-[var(--text-primary)] hover:underline"
                 >
-                  {c.authorName}
+                  {authorName}
                 </button>
                 <span className="text-[10px] tabular-nums text-[var(--text-muted)]">
                   {formatRelativeTime(c.createdAt)}

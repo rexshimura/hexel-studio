@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ChevronDown,
   CloudUpload,
   Copy,
   FolderKanban,
@@ -18,6 +19,7 @@ import {
   X,
 } from 'lucide-react'
 import type { UserProfile } from '@/components/AuthModal'
+import { HexTokenBadge } from '@/components/HexTokenBadge'
 import { NotificationsBell } from '@/components/NotificationsBell'
 import { ProfileModal } from '@/components/ProfileModal'
 import {
@@ -72,6 +74,7 @@ interface HomeScreenProps {
   onOpenUserProfile: (uid: string) => void
   onOpenPostFromNotif: (postId: string) => void
   onPublishProject: (project: ProjectSummary) => void
+  onOpenTokens?: () => void
 }
 
 export function HomeScreen({
@@ -91,6 +94,7 @@ export function HomeScreen({
   onOpenUserProfile,
   onOpenPostFromNotif,
   onPublishProject,
+  onOpenTokens,
 }: HomeScreenProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const toastTimerRef = useRef<number | null>(null)
@@ -272,7 +276,7 @@ export function HomeScreen({
             Alpha
           </span>
           <span className="text-[10px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
-            1.2.8
+            1.3.0
           </span>
 
           {/* Projects | Community tab switcher */}
@@ -311,6 +315,10 @@ export function HomeScreen({
             className="hidden"
             onChange={handleImport}
           />
+
+          {isSignedIn && user && (
+            <HexTokenBadge uid={user.uid} onClick={onOpenTokens} />
+          )}
 
           <button
             type="button"
@@ -359,8 +367,10 @@ export function HomeScreen({
                 })
                 setProfileOpen((v) => !v)
               }}
-              className="hidden h-9 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] py-1 pr-3 pl-1.5 transition-colors hover:bg-[var(--bg-hover)] sm:inline-flex"
-              title="View Hexel profile"
+              className="hidden h-9 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] py-1 pr-2.5 pl-1.5 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] sm:inline-flex"
+              aria-expanded={profileOpen}
+              aria-haspopup="menu"
+              title="Open account menu"
             >
               {user.photoURL && !avatarFailed ? (
                 <img
@@ -378,6 +388,11 @@ export function HomeScreen({
               <span className="max-w-28 truncate text-xs font-medium text-[var(--text-primary)]">
                 {user.name}
               </span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 text-[var(--text-muted)] transition-transform duration-150 ${
+                  profileOpen ? 'rotate-180 text-[var(--text-primary)]' : ''
+                }`}
+              />
             </button>
           ) : (
             <button
