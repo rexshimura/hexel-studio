@@ -461,6 +461,10 @@ const CHANGELOG_ITEMS = [
 ]
 
 export function ChangelogSection() {
+  const latest = CHANGELOG_ITEMS.slice(0, 2)
+  const older = CHANGELOG_ITEMS.slice(2)
+  const [openOlder, setOpenOlder] = useState<string | null>(null)
+
   return (
     <section className="border-t border-[var(--border)] py-16">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
@@ -473,8 +477,9 @@ export function ChangelogSection() {
           </h2>
         </div>
 
+        {/* First 2 latest versions shown open */}
         <div className="grid gap-4 md:grid-cols-2">
-          {CHANGELOG_ITEMS.map((entry) => (
+          {latest.map((entry) => (
             <div
               key={entry.version}
               className="rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-6"
@@ -483,7 +488,13 @@ export function ChangelogSection() {
                 <span className="text-sm font-semibold tabular-nums text-[var(--text-primary)]">
                   v{entry.version}
                 </span>
-                <span className="rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
+                <span
+                  className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                    entry.tag === 'Latest'
+                      ? 'border-[var(--accent)]/40 bg-[var(--accent)]/12 text-[var(--accent)]'
+                      : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                  }`}
+                >
                   {entry.tag}
                 </span>
               </div>
@@ -498,6 +509,70 @@ export function ChangelogSection() {
             </div>
           ))}
         </div>
+
+        {/* Older versions as smooth FAQ-style collapsible rows */}
+        {older.length > 0 && (
+          <div className="mt-4 space-y-2.5">
+            {older.map((entry) => {
+              const isOpen = openOlder === entry.version
+              return (
+                <div
+                  key={entry.version}
+                  className={`overflow-hidden rounded-xl border transition-colors duration-200 ${
+                    isOpen
+                      ? 'border-[var(--accent)]/50 bg-[var(--bg-panel)]'
+                      : 'border-[var(--border)] bg-[var(--bg-panel)] hover:border-[var(--border-strong)]'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setOpenOlder(isOpen ? null : entry.version)}
+                    aria-expanded={isOpen}
+                    className="flex w-full items-center justify-between gap-4 px-5 py-3.5 text-left"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-semibold tabular-nums text-[var(--text-primary)]">
+                        v{entry.version}
+                      </span>
+                      <span className="rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
+                        {entry.tag}
+                      </span>
+                      <span className="hidden text-xs text-[var(--text-muted)] sm:inline">
+                        · {entry.items.length} updates
+                      </span>
+                    </div>
+                    <span
+                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border transition-all duration-300 ${
+                        isOpen
+                          ? 'rotate-45 border-[var(--accent)]/40 bg-[var(--accent)]/12 text-[var(--accent)]'
+                          : 'rotate-0 border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                      }`}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </span>
+                  </button>
+
+                  <div
+                    className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out ${
+                      isOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+                    }`}
+                  >
+                    <div className="overflow-hidden">
+                      <ul className="space-y-2 border-t border-[var(--border)] px-5 py-4 text-xs leading-relaxed text-[var(--text-secondary)]">
+                        {entry.items.map((line) => (
+                          <li key={line} className="flex items-start gap-2">
+                            <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[var(--accent)]" />
+                            <span>{line}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
       </div>
     </section>
   )

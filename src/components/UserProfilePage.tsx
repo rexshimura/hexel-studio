@@ -4,6 +4,7 @@ import {
   FolderKanban,
   Globe,
   Link2,
+  Maximize2,
   Moon,
   Pencil,
   Sun,
@@ -76,6 +77,8 @@ export function UserProfilePage({
   const [loading, setLoading] = useState(true)
   const [modeFilter, setModeFilter] = useState<'all' | CommunityPostMode>('all')
   const [selectedPost, setSelectedPost] = useState<CommunityPost | null>(null)
+  const [expandedPost, setExpandedPost] = useState<CommunityPost | null>(null)
+  const [copiedPostLink, setCopiedPostLink] = useState(false)
   const [avatarFailed, setAvatarFailed] = useState(false)
   const [failedListAvatars, setFailedListAvatars] = useState<Record<string, boolean>>({})
   const [copiedLink, setCopiedLink] = useState(false)
@@ -142,16 +145,17 @@ export function UserProfilePage({
   }, [load])
 
   useEffect(() => {
-    if (!selectedPost && !listModal) return
+    if (!selectedPost && !listModal && !expandedPost) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (listModal) setListModal(null)
+        if (expandedPost) setExpandedPost(null)
+        else if (listModal) setListModal(null)
         else setSelectedPost(null)
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [selectedPost, listModal])
+  }, [selectedPost, listModal, expandedPost])
 
   const displayName =
     (isOwnProfile ? user?.name : publicProfile?.name) ||
@@ -1038,6 +1042,35 @@ export function UserProfilePage({
                 <span className="absolute top-3 left-3 rounded-md bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-white">
                   {COMMUNITY_MODE_LABELS[selectedPost.studioMode]}
                 </span>
+                <div className="absolute top-3 right-3 flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const shareUrl = `${window.location.origin}/community?post=${encodeURIComponent(selectedPost.id)}`
+                      void navigator.clipboard?.writeText(shareUrl)
+                      setCopiedPostLink(true)
+                      window.setTimeout(() => setCopiedPostLink(false), 1800)
+                    }}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg bg-black/65 text-white transition-colors hover:bg-black/85"
+                    title="Copy shareable post link"
+                    aria-label="Copy shareable post link"
+                  >
+                    {copiedPostLink ? (
+                      <Check className="h-3.5 w-3.5 text-[#4ade80]" />
+                    ) : (
+                      <Link2 className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setExpandedPost(selectedPost)}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg bg-black/65 text-white transition-colors hover:bg-black/85"
+                    title="View larger preview"
+                    aria-label="View larger preview"
+                  >
+                    <Maximize2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
 
               <div className="border-t border-[var(--border)] p-5">
@@ -1047,7 +1080,7 @@ export function UserProfilePage({
                       {selectedPost.title}
                     </h2>
                     <div className="mt-1 flex items-center gap-2 text-xs text-[var(--text-secondary)]">
-                      <span>by {selectedPost.authorName}</span>
+                      <span>by {displayName}</span>
                       <span className="text-[var(--border-strong)]">·</span>
                       <span className="tabular-nums">
                         {selectedPost.width}×{selectedPost.height} · {selectedPost.frameCount}f
@@ -1091,6 +1124,56 @@ export function UserProfilePage({
                 onClose={() => setSelectedPost(null)}
               />
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Fullscreen larger preview viewer */}
+      {expandedPost && (
+        <div
+          className="animate-modal-backdrop-in fixed inset-0 z-[60] flex flex-col items-center justify-center bg-black/90 p-6 backdrop-blur-sm"
+          onClick={() => setExpandedPost(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setExpandedPost(null)}
+            className="absolute top-4 right-4 flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 text-white transition-colors hover:bg-white/20"
+            aria-label="Close fullscreen preview"
+          >
+            <X className="h-5 w-5" />
+          </button>
+
+          <div
+            className="animate-modal-pop-in flex max-h-[84vh] w-full max-w-5xl items-center justify-center overflow-hidden rounded-2xl border border-white/15 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <AnimatedPostPreview
+              thumbnail={expandedPost.thumbnail}
+              frameThumbnails={expandedPost.frameThumbnails}
+              fps={expandedPost.fps}
+              animate={
+                expandedPost.studioMode === 'sprite' ||
+                expandedPost.studioMode === 'animation'
+              }
+              isDrawing={
+                expandedPost.studioMode === 'drawing' ||
+                expandedPost.studioMode === 'animation'
+              }
+              paperStyle={expandedPost.paperStyle}
+              alt={expandedPost.title}
+              className="h-[min(78vh,760px)] w-full p-4"
+            />
+          </div>
+
+          <div
+            className="mt-3 flex items-center gap-3 text-xs text-white/80"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span className="font-semibold text-white">{expandedPost.title}</span>
+            <span className="text-white/40">·</span>
+            <span className="tabular-nums">
+              {expandedPost.width}×{expandedPost.height} · {expandedPost.frameCount}f
+            </span>
           </div>
         </div>
       )}
