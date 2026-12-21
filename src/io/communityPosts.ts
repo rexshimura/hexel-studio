@@ -64,11 +64,11 @@ export async function extractProjectFramesForPublish(projectId: string): Promise
   }
 
   const maxFrames = Math.min(data.frames.length, 24)
-  const maxDim = 200
-  const scale = Math.min(maxDim / data.width, maxDim / data.height)
+  const isDrawing = data.studioMode === 'drawing'
+  const maxDim = isDrawing ? 800 : 480
+  const scale = Math.min(1, maxDim / data.width, maxDim / data.height)
   const w = Math.max(1, Math.round(data.width * scale))
   const h = Math.max(1, Math.round(data.height * scale))
-  const isDrawing = data.studioMode === 'drawing'
   const paperColor = PAPER_PRESETS.find((p) => p.id === data.paperStyle)?.color ?? '#faf6ee'
 
   const out: string[] = []
@@ -85,7 +85,9 @@ export async function extractProjectFramesForPublish(projectId: string): Promise
     }
     ctx.imageSmoothingEnabled = isDrawing
 
-    for (const layer of frame.layers) {
+    // Layers are stored top-to-bottom (index 0 is topmost), so composite bottom-to-top
+    for (let li = frame.layers.length - 1; li >= 0; li--) {
+      const layer = frame.layers[li]
       if (!layer.visible) continue
       const png = data.layerPngs[layer.id]
       if (!png) continue
@@ -99,8 +101,8 @@ export async function extractProjectFramesForPublish(projectId: string): Promise
     }
 
     const url = canvas.toDataURL('image/png')
-    // Stay comfortably under Firestore's 1 MiB document limit
-    if (approxTotalBytes + url.length > 620_000) break
+    // Stay safely under Firestore's 1 MiB document limit while keeping full quality
+    if (approxTotalBytes + url.length > 860_000) break
     approxTotalBytes += url.length
     out.push(url)
   }

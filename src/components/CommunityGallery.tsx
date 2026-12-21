@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   FolderKanban,
   Globe,
+  Maximize2,
   MessageSquare,
   Moon,
   Plus,
@@ -25,6 +26,7 @@ import {
   type CommunityPost,
   type CommunityPostMode,
 } from '@/io/communityPosts'
+import { getPublicProfilesMap, type PublicProfile } from '@/io/notificationsAndProfiles'
 import { useEditorStore } from '@/store/useEditorStore'
 
 const ADMIN_EMAIL = 'mortpauljpm03@gmail.com'
@@ -73,6 +75,7 @@ export function CommunityGallery({
   const toggleTheme = useEditorStore((s) => s.toggleTheme)
 
   const [posts, setPosts] = useState<CommunityPost[]>([])
+  const [authorProfiles, setAuthorProfiles] = useState<Record<string, PublicProfile>>({})
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -80,6 +83,7 @@ export function CommunityGallery({
   const [sortMode, setSortMode] = useState<SortMode>('newest')
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedPost, setSelectedPost] = useState<CommunityPost | null>(null)
+  const [expandedPost, setExpandedPost] = useState<CommunityPost | null>(null)
   const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({})
   const [headerAvatarFailed, setHeaderAvatarFailed] = useState(false)
   const [likingId, setLikingId] = useState<string | null>(null)
@@ -93,6 +97,7 @@ export function CommunityGallery({
     try {
       const list = await listCommunityPosts()
       setPosts(list)
+      void getPublicProfilesMap(list.map((p) => p.authorUid)).then(setAuthorProfiles)
       if (user?.uid) {
         const liked = await loadLikedPostIds(
           list.map((p) => p.id),
@@ -130,13 +135,16 @@ export function CommunityGallery({
   }, [initialPostId, loading, posts, onClearInitialPost])
 
   useEffect(() => {
-    if (!selectedPost) return
+    if (!selectedPost && !expandedPost) return
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSelectedPost(null)
+      if (e.key === 'Escape') {
+        if (expandedPost) setExpandedPost(null)
+        else setSelectedPost(null)
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [selectedPost])
+  }, [selectedPost, expandedPost])
 
   const filteredPosts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -491,6 +499,12 @@ export function CommunityGallery({
                 const canDelete = Boolean(
                   isSignedIn && (post.authorUid === user?.uid || isAdmin)
                 )
+                const authorProf = authorProfiles[post.authorUid]
+                const authorName = authorProf?.name || post.authorName
+                const authorPhoto = authorProf?.photoURL || post.authorPhotoURL
+                const authorBadges = authorProf?.badges ?? []
+                const isDevAuthor = authorBadges.includes('developer')
+                const isAlphaAuthor = authorBadges.includes('alpha')
 
                 return (
                   <article
@@ -542,12 +556,12 @@ export function CommunityGallery({
                               onOpenUserProfile(post.authorUid)
                             }}
                             className="mt-1 flex max-w-full items-center gap-1.5 rounded text-left transition-opacity hover:opacity-80"
-                            title={`View ${post.authorName}'s profile`}
+                            title={`View ${authorName}'s profile`}
                           >
-                            {post.authorPhotoURL && !failedAvatars[post.id] ? (
+                            {authorPhoto && !failedAvatars[post.id] ? (
                               <img
-                                src={post.authorPhotoURL}
-                                alt={post.authorName}
+                                src={authorPhoto}
+                                alt={authorName}
                                 referrerPolicy="no-referrer"
                                 onError={() =>
                                   setFailedAvatars((prev) => ({ ...prev, [post.id]: true }))
@@ -556,12 +570,21 @@ export function CommunityGallery({
                               />
                             ) : (
                               <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[8px] font-bold text-white">
-                                {post.authorName.slice(0, 1).toUpperCase()}
+                                {authorName.slice(0, 1).toUpperCase()}
                               </span>
                             )}
                             <span className="truncate text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline">
-                              {post.authorName}
+                              {authorName}
                             </span>
+                            {isDevAuthor ? (
+                              <span className="dev-badge shrink-0 rounded border px-1 py-[1px] text-[7px] font-semibold tracking-wider uppercase leading-none">
+                                Dev
+                              </span>
+                            ) : isAlphaAuthor ? (
+                              <span className="alpha-badge shrink-0 rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1 py-[1px] text-[7px] font-medium tracking-wider text-[var(--text-primary)] uppercase leading-none">
+                                Alpha
+                              </span>
+                            ) : null}
                           </button>
                         </div>
 
@@ -652,6 +675,15 @@ export function CommunityGallery({
                 <span className="absolute top-3 left-3 rounded-md bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-white">
                   {COMMUNITY_MODE_LABELS[selectedPost.studioMode]}
                 </span>
+                <button
+                  type="button"
+                  onClick={() => setExpandedPost(selectedPost)}
+                  className="absolute top-3 right-3 flex h-8 w-8 items-center justify-center rounded-lg bg-black/65 text-white transition-colors hover:bg-black/85"
+                  title="View larger preview"
+                  aria-label="View larger preview"
+                >
+                  <Maximize2 className="h-3.5 w-3.5" />
+                </button>
               </div>
 
               <div className="border-t border-[var(--border)] p-5">
@@ -668,10 +700,21 @@ export function CommunityGallery({
                           setSelectedPost(null)
                           onOpenUserProfile(uid)
                         }}
-                        className="hover:text-[var(--text-primary)] hover:underline"
-                        title={`View ${selectedPost.authorName}'s profile`}
+                        className="inline-flex items-center gap-1.5 hover:text-[var(--text-primary)] hover:underline"
+                        title={`View ${authorProfiles[selectedPost.authorUid]?.name || selectedPost.authorName}'s profile`}
                       >
-                        by {selectedPost.authorName}
+                        <span>
+                          by {authorProfiles[selectedPost.authorUid]?.name || selectedPost.authorName}
+                        </span>
+                        {authorProfiles[selectedPost.authorUid]?.badges?.includes('developer') ? (
+                          <span className="dev-badge rounded border px-1 py-[1px] text-[7px] font-semibold tracking-wider uppercase leading-none">
+                            Developer
+                          </span>
+                        ) : authorProfiles[selectedPost.authorUid]?.badges?.includes('alpha') ? (
+                          <span className="alpha-badge rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1 py-[1px] text-[7px] font-medium tracking-wider text-[var(--text-primary)] uppercase leading-none">
+                            Alpha
+                          </span>
+                        ) : null}
                       </button>
                       <span className="text-[var(--border-strong)]">·</span>
                       <span className="tabular-nums">
@@ -717,6 +760,56 @@ export function CommunityGallery({
                 onClose={() => setSelectedPost(null)}
               />
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Fullscreen high-visibility artwork viewer */}
+      {expandedPost && (
+        <div
+          className="animate-modal-backdrop-in fixed inset-0 z-[60] flex flex-col items-center justify-center bg-black/90 p-6 backdrop-blur-sm"
+          onClick={() => setExpandedPost(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setExpandedPost(null)}
+            className="absolute top-4 right-4 flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 text-white transition-colors hover:bg-white/20"
+            aria-label="Close fullscreen preview"
+          >
+            <X className="h-5 w-5" />
+          </button>
+
+          <div
+            className="animate-modal-pop-in flex max-h-[84vh] w-full max-w-5xl items-center justify-center overflow-hidden rounded-2xl border border-white/15 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <AnimatedPostPreview
+              thumbnail={expandedPost.thumbnail}
+              frameThumbnails={expandedPost.frameThumbnails}
+              fps={expandedPost.fps}
+              animate={
+                expandedPost.studioMode === 'sprite' ||
+                expandedPost.studioMode === 'animation'
+              }
+              isDrawing={
+                expandedPost.studioMode === 'drawing' ||
+                expandedPost.studioMode === 'animation'
+              }
+              paperStyle={expandedPost.paperStyle}
+              alt={expandedPost.title}
+              className="h-[min(78vh,760px)] w-full p-4"
+            />
+          </div>
+
+          <div
+            className="mt-3 flex items-center gap-3 text-xs text-white/80"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span className="font-semibold text-white">{expandedPost.title}</span>
+            <span className="text-white/40">·</span>
+            <span className="tabular-nums">
+              {expandedPost.width}×{expandedPost.height} · {expandedPost.frameCount}f
+            </span>
           </div>
         </div>
       )}

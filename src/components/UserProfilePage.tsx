@@ -524,7 +524,7 @@ export function UserProfilePage({
                         <div className="group/badge relative inline-flex">
                           <span
                             tabIndex={0}
-                            className="dev-badge cursor-default rounded border border-[#7f1d1d]/65 bg-[#450a0a]/60 px-1.5 py-0.5 text-[9px] font-semibold tracking-widest text-[#fca5a5] uppercase leading-none outline-none"
+                            className="dev-badge cursor-default rounded border px-1.5 py-0.5 text-[9px] font-semibold tracking-widest uppercase leading-none outline-none"
                           >
                             Developer
                           </span>
@@ -533,7 +533,7 @@ export function UserProfilePage({
                             className="pointer-events-none absolute top-full left-0 z-30 mt-2 w-56 origin-top-left scale-95 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-3 opacity-0 shadow-2xl transition-all duration-150 group-hover/badge:scale-100 group-hover/badge:opacity-100 group-focus-within/badge:scale-100 group-focus-within/badge:opacity-100"
                           >
                             <div className="flex items-center gap-2">
-                              <span className="dev-badge rounded border border-[#7f1d1d]/65 bg-[#450a0a]/60 px-1.5 py-0.5 text-[8px] font-semibold tracking-widest text-[#fca5a5] uppercase leading-none">
+                              <span className="dev-badge rounded border px-1.5 py-0.5 text-[8px] font-semibold tracking-widest uppercase leading-none">
                                 Developer
                               </span>
                               <span className="text-xs font-semibold text-[var(--text-primary)]">

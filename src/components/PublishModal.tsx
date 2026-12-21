@@ -147,10 +147,7 @@ export function PublishModal({ project, user, onClose, onPublished }: PublishMod
   }
 
   return (
-    <div
-      className="animate-modal-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
-      onClick={onClose}
-    >
+    <div className="animate-modal-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]">
       <ConfettiBurst active={done} />
 
       <div

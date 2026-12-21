@@ -216,7 +216,6 @@ export function FeedbackModal({ open, user, onClose }: FeedbackModalProps) {
       className={`fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px] transition-opacity duration-150 ${
         closing ? 'opacity-0' : 'animate-modal-backdrop-in opacity-100'
       }`}
-      onClick={requestClose}
     >
       <ConfettiBurst active={sent && !closing} />
 

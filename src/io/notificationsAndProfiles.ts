@@ -151,6 +151,19 @@ export async function getPublicProfile(uid: string): Promise<PublicProfile | nul
   }
 }
 
+export async function getPublicProfilesMap(
+  uids: string[]
+): Promise<Record<string, PublicProfile>> {
+  const unique = Array.from(new Set(uids.filter(Boolean)))
+  if (!db || unique.length === 0) return {}
+  const results = await Promise.all(unique.map((uid) => getPublicProfile(uid)))
+  const map: Record<string, PublicProfile> = {}
+  for (const p of results) {
+    if (p) map[p.uid] = p
+  }
+  return map
+}
+
 export async function listFollowers(uid: string): Promise<FollowEntry[]> {
   if (!db || !uid) return []
   const snap = await getDocs(
