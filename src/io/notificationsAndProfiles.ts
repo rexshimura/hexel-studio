@@ -6,11 +6,13 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   orderBy,
   query,
   setDoc,
   updateDoc,
   writeBatch,
+  type Unsubscribe,
 } from 'firebase/firestore'
 import { auth, db } from '@/lib/firebase'
 
@@ -320,4 +322,53 @@ export async function deleteNotification(notifId: string): Promise<void> {
   const fbUser = auth?.currentUser
   if (!db || !fbUser) return
   await deleteDoc(doc(db, 'users', fbUser.uid, 'notifications', notifId)).catch(() => {})
+}
+
+export function subscribeToMyNotifications(
+  uid: string,
+  onUpdate: (items: AppNotification[], newlyAdded: AppNotification[]) => void
+): Unsubscribe | null {
+  if (!db || !uid) return null
+  let initialized = false
+  const q = query(
+    collection(db, 'users', uid, 'notifications'),
+    orderBy('createdAt', 'desc'),
+    limit(30)
+  )
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: AppNotification[] = []
+      const added: AppNotification[] = []
+      const mapDoc = (docSnap: (typeof snap.docs)[number]): AppNotification => {
+        const d = docSnap.data() as Partial<AppNotification>
+        return {
+          id: docSnap.id,
+          type: d.type || 'post_like',
+          actorUid: d.actorUid || '',
+          actorName: d.actorName || 'Someone',
+          actorPhotoURL: d.actorPhotoURL || '',
+          postId: d.postId || '',
+          postTitle: d.postTitle || 'Untitled',
+          commentPreview: d.commentPreview || '',
+          read: Boolean(d.read),
+          createdAt: typeof d.createdAt === 'number' ? d.createdAt : 0,
+        }
+      }
+      snap.forEach((docSnap) => list.push(mapDoc(docSnap)))
+      if (initialized) {
+        snap.docChanges().forEach((change) => {
+          if (change.type === 'added') {
+            const item = mapDoc(change.doc)
+            if (!item.read) added.push(item)
+          }
+        })
+      }
+      initialized = true
+      onUpdate(list, added)
+    },
+    () => {
+      // Rules may not be published yet
+    }
+  )
 }

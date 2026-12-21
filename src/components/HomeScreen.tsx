@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   CloudUpload,
+  Copy,
   FolderKanban,
   FolderOpen,
   Globe,
@@ -21,6 +22,7 @@ import { NotificationsBell } from '@/components/NotificationsBell'
 import { ProfileModal } from '@/components/ProfileModal'
 import {
   deleteProjectFromLibrary,
+  duplicateProjectInLibrary,
   getRawProjectFromLibrary,
   openProjectFile,
   PROJECT_EXTENSION,
@@ -110,6 +112,7 @@ export function HomeScreen({
   const [avatarFailed, setAvatarFailed] = useState(false)
   const [syncingId, setSyncingId] = useState<string | null>(null)
   const [syncingAll, setSyncingAll] = useState(false)
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null)
 
   const isSignedIn = Boolean(user && user.provider === 'google')
 
@@ -166,6 +169,17 @@ export function HomeScreen({
       onRefresh()
     } finally {
       setSyncingAll(false)
+    }
+  }
+
+  const handleDuplicate = async (id: string) => {
+    if (duplicatingId === id) return
+    setDuplicatingId(id)
+    try {
+      const created = await duplicateProjectInLibrary(id)
+      if (created) onRefresh()
+    } finally {
+      setDuplicatingId(null)
     }
   }
 
@@ -258,7 +272,7 @@ export function HomeScreen({
             Alpha
           </span>
           <span className="text-[10px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
-            1.2.5
+            1.2.8
           </span>
 
           {/* Projects | Community tab switcher */}
@@ -602,6 +616,19 @@ export function HomeScreen({
                             <CloudUpload className="h-3.5 w-3.5" />
                           </button>
                         )}
+                        <button
+                          type="button"
+                          disabled={duplicatingId === project.id}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            void handleDuplicate(project.id)
+                          }}
+                          className="flex h-7 w-7 items-center justify-center rounded-md bg-black/65 text-white/90 hover:bg-[var(--accent)] hover:text-white disabled:opacity-50"
+                          title={`Make a copy of ${project.name}`}
+                          aria-label={`Make a copy of ${project.name}`}
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                        </button>
                         <button
                           type="button"
                           onClick={(e) => {

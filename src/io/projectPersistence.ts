@@ -492,6 +492,21 @@ export async function restoreRawProjectToLibrary(data: ProjectFileData): Promise
   db.close()
 }
 
+export async function duplicateProjectInLibrary(id: string): Promise<string | null> {
+  const source = await getRawProjectFromLibrary(id)
+  if (!source) return null
+  const newId = `proj-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const baseName = (source.name || 'Untitled').trim().slice(0, 113)
+  const copy: ProjectFileData = {
+    ...source,
+    id: newId,
+    name: `${baseName} (Copy)`,
+    updatedAt: Date.now(),
+  }
+  await restoreRawProjectToLibrary(copy)
+  return newId
+}
+
 export async function renameProjectInLibrary(id: string, name: string): Promise<void> {
   if (isCloudSyncActive()) {
     await renameProjectInCloud(id, name).catch(() => {})

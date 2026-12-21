@@ -401,8 +401,20 @@ export function LoopingSpriteDemo() {
 
 const CHANGELOG_ITEMS = [
   {
-    version: '1.2.5',
+    version: '1.2.8',
     tag: 'Latest',
+    items: [
+      'Real-time notifications with live top-right popup toasts (onSnapshot)',
+      'Dynamic Open Graph share metadata for profiles (/u/:uid) and posts (/community?post=id)',
+      'Make a copy / duplicate button on project cards',
+      'Custom comment emojis (:love:, :like:, :haha:, :sad:, :angry:, :thinking:, :sob:, :wow:) with picker & autocomplete',
+      'Drawing Fill Bucket (G), tool hover stroke previews, and clear Brush/Layer Opacity labels',
+      'Fixed layer compositing order on published posts & 8-handle selection stretching',
+    ],
+  },
+  {
+    version: '1.2.5',
+    tag: 'Alpha',
     items: [
       'Square edge-to-edge Community & Profile previews with hover checkerboard',
       'Compact anchored profile dropdown with View My Profile shortcut',

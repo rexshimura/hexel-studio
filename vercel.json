@@ -1,6 +1,37 @@
 {
   "rewrites": [
     {
+      "source": "/u/:id",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(facebookexternalhit|Facebot|Twitterbot|Discordbot|Slackbot|LinkedInBot|WhatsApp|TelegramBot|Pinterest|Messenger|meta-externalagent).*"
+        }
+      ],
+      "destination": "/api/og?type=profile&id=:id"
+    },
+    {
+      "source": "/community",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(facebookexternalhit|Facebot|Twitterbot|Discordbot|Slackbot|LinkedInBot|WhatsApp|TelegramBot|Pinterest|Messenger|meta-externalagent).*"
+        },
+        {
+          "type": "query",
+          "key": "post",
+          "value": "(?<postId>.+)"
+        }
+      ],
+      "destination": "/api/og?type=post&id=:postId"
+    },
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/$1"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

@@ -7,12 +7,14 @@ import {
   MessageSquare,
   Trash2,
   UserPlus,
+  X,
 } from 'lucide-react'
 import {
   deleteNotification,
   listMyNotifications,
   markAllNotificationsRead,
   markNotificationRead,
+  subscribeToMyNotifications,
   type AppNotification,
 } from '@/io/notificationsAndProfiles'
 
@@ -55,10 +57,21 @@ export function NotificationsBell({
   onOpenProfile,
 }: NotificationsBellProps) {
   const ref = useRef<HTMLDivElement>(null)
+  const toastTimersRef = useRef<Map<string, number>>(new Map())
   const [open, setOpen] = useState(false)
   const [items, setItems] = useState<AppNotification[]>([])
+  const [toasts, setToasts] = useState<AppNotification[]>([])
   const [loading, setLoading] = useState(false)
   const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({})
+
+  const dismissToast = useCallback((id: string) => {
+    const timer = toastTimersRef.current.get(id)
+    if (timer !== undefined) {
+      window.clearTimeout(timer)
+      toastTimersRef.current.delete(id)
+    }
+    setToasts((prev) => prev.filter((t) => t.id !== id))
+  }, [])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -73,13 +86,29 @@ export function NotificationsBell({
   }, [])
 
   useEffect(() => {
-    void load()
-    // Refresh gently every 45s while mounted
-    const timer = window.setInterval(() => {
-      void load()
-    }, 45000)
-    return () => window.clearInterval(timer)
-  }, [uid, load])
+    const timers = toastTimersRef.current
+    const unsub = subscribeToMyNotifications(uid, (list, newlyAdded) => {
+      setItems(list)
+      setLoading(false)
+      if (newlyAdded.length > 0) {
+        setToasts((prev) => {
+          const existingIds = new Set(prev.map((t) => t.id))
+          const fresh = newlyAdded.filter((n) => !existingIds.has(n.id))
+          if (fresh.length === 0) return prev
+          for (const n of fresh) {
+            const timer = window.setTimeout(() => dismissToast(n.id), 5000)
+            timers.set(n.id, timer)
+          }
+          return [...fresh, ...prev].slice(0, 3)
+        })
+      }
+    })
+    return () => {
+      unsub?.()
+      timers.forEach((timer) => window.clearTimeout(timer))
+      timers.clear()
+    }
+  }, [uid, dismissToast])
 
   useEffect(() => {
     if (!open) return
@@ -257,6 +286,85 @@ export function NotificationsBell({
               ))
             )}
           </div>
+        </div>
+      )}
+
+      {/* Real-time popup toast stack (right side) */}
+      {toasts.length > 0 && (
+        <div
+          aria-live="polite"
+          className="pointer-events-none fixed top-16 right-4 z-[70] flex w-[min(92vw,320px)] flex-col gap-2"
+        >
+          {toasts.map((n) => (
+            <div
+              key={n.id}
+              onClick={() => {
+                dismissToast(n.id)
+                handleOpenItem(n)
+              }}
+              className="animate-modal-pop-in pointer-events-auto relative cursor-pointer overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-2xl transition-colors hover:border-[var(--accent)]/60"
+            >
+              <div className="flex items-start gap-2.5 p-3">
+                <div className="relative mt-0.5 shrink-0">
+                  {n.actorPhotoURL && !failedAvatars[n.id] ? (
+                    <img
+                      src={n.actorPhotoURL}
+                      alt={n.actorName}
+                      referrerPolicy="no-referrer"
+                      onError={() =>
+                        setFailedAvatars((prev) => ({ ...prev, [n.id]: true }))
+                      }
+                      className="h-8 w-8 rounded-full object-cover"
+                    />
+                  ) : (
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent)] text-xs font-bold text-white">
+                      {n.actorName.slice(0, 1).toUpperCase()}
+                    </span>
+                  )}
+                  <span className="absolute -right-0.5 -bottom-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--bg-panel)]">
+                    {n.type === 'post_like' || n.type === 'comment_like' ? (
+                      <Heart className="h-2.5 w-2.5 fill-[#ff4d6d] text-[#ff4d6d]" />
+                    ) : n.type === 'comment_reply' ? (
+                      <CornerDownRight className="h-2.5 w-2.5 text-[var(--accent)]" />
+                    ) : n.type === 'follow' ? (
+                      <UserPlus className="h-2.5 w-2.5 text-[#22c55e]" />
+                    ) : (
+                      <MessageSquare className="h-2.5 w-2.5 text-[var(--accent)]" />
+                    )}
+                  </span>
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs leading-snug text-[var(--text-secondary)]">
+                    <span className="font-semibold text-[var(--text-primary)]">
+                      {n.actorName}
+                    </span>{' '}
+                    {describeNotification(n)}
+                  </p>
+                  {n.commentPreview && (
+                    <p className="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
+                      &ldquo;{n.commentPreview}&rdquo;
+                    </p>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    dismissToast(n.id)
+                  }}
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                  aria-label="Dismiss notification"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <div className="h-0.5 w-full bg-[var(--bg-surface)]">
+                <div className="animate-fuse h-full w-full bg-[var(--accent)]" />
+              </div>
+            </div>
+          ))}
         </div>
       )}
     </div>

@@ -157,6 +157,13 @@ export function UserProfilePage({
     (isOwnProfile ? user?.name : publicProfile?.name) ||
     posts[0]?.authorName ||
     'Creator'
+
+  useEffect(() => {
+    document.title = `${displayName} on Hexel`
+    return () => {
+      document.title = 'Hexel — Sprite & Paint Maker Studio'
+    }
+  }, [displayName])
   const displayPhoto =
     (isOwnProfile ? user?.photoURL : publicProfile?.photoURL) ||
     posts[0]?.authorPhotoURL ||
@@ -404,7 +411,7 @@ export function UserProfilePage({
             Alpha
           </span>
           <span className="text-[10px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
-            1.2.5
+            1.2.8
           </span>
 
           <div className="ml-2 flex items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-0.5">

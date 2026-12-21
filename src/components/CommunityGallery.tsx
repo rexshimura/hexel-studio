@@ -3,6 +3,7 @@ import {
   Check,
   FolderKanban,
   Globe,
+  Link2,
   Maximize2,
   MessageSquare,
   Moon,
@@ -92,6 +93,18 @@ export function CommunityGallery({
   const [draftPostCaption, setDraftPostCaption] = useState('')
   const [savingPost, setSavingPost] = useState(false)
   const [editPostError, setEditPostError] = useState<string | null>(null)
+  const [copiedPostLink, setCopiedPostLink] = useState(false)
+
+  useEffect(() => {
+    if (selectedPost) {
+      document.title = `${selectedPost.title} — Hexel`
+    } else {
+      document.title = 'Community — Hexel'
+    }
+    return () => {
+      document.title = 'Hexel — Sprite & Paint Maker Studio'
+    }
+  }, [selectedPost])
   const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({})
   const [headerAvatarFailed, setHeaderAvatarFailed] = useState(false)
   const [likingId, setLikingId] = useState<string | null>(null)
@@ -303,7 +316,7 @@ export function CommunityGallery({
             Alpha
           </span>
           <span className="text-[10px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
-            1.2.5
+            1.2.8
           </span>
 
           {/* Projects | Community tab switcher */}
@@ -717,15 +730,35 @@ export function CommunityGallery({
                 <span className="absolute top-3 left-3 rounded-md bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-white">
                   {COMMUNITY_MODE_LABELS[selectedPost.studioMode]}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setExpandedPost(selectedPost)}
-                  className="absolute top-3 right-3 flex h-8 w-8 items-center justify-center rounded-lg bg-black/65 text-white transition-colors hover:bg-black/85"
-                  title="View larger preview"
-                  aria-label="View larger preview"
-                >
-                  <Maximize2 className="h-3.5 w-3.5" />
-                </button>
+                <div className="absolute top-3 right-3 flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const shareUrl = `${window.location.origin}/community?post=${encodeURIComponent(selectedPost.id)}`
+                      void navigator.clipboard?.writeText(shareUrl)
+                      setCopiedPostLink(true)
+                      window.setTimeout(() => setCopiedPostLink(false), 1800)
+                    }}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg bg-black/65 text-white transition-colors hover:bg-black/85"
+                    title="Copy shareable post link"
+                    aria-label="Copy shareable post link"
+                  >
+                    {copiedPostLink ? (
+                      <Check className="h-3.5 w-3.5 text-[#4ade80]" />
+                    ) : (
+                      <Link2 className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setExpandedPost(selectedPost)}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg bg-black/65 text-white transition-colors hover:bg-black/85"
+                    title="View larger preview"
+                    aria-label="View larger preview"
+                  >
+                    <Maximize2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
 
               <div className="border-t border-[var(--border)] p-5">

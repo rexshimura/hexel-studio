@@ -109,7 +109,13 @@ export default function App() {
   const [profileUid, setProfileUid] = useState<string>(
     initialRoute.name === 'profile' ? initialRoute.uid : ''
   )
-  const [pendingOpenPostId, setPendingOpenPostId] = useState<string | null>(null)
+  const [pendingOpenPostId, setPendingOpenPostId] = useState<string | null>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('post')
+    } catch {
+      return null
+    }
+  })
   const [notFoundPath, setNotFoundPath] = useState<string>(
     initialRoute.name === 'notfound' ? initialRoute.path : ''
   )

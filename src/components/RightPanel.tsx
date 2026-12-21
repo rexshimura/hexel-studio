@@ -301,7 +301,7 @@ export function RightPanel() {
             />
 
         <div className="mb-1 flex items-center justify-between">
-          <span className="text-[11px] text-[var(--text-secondary)]">Opacity</span>
+          <span className="text-[11px] text-[var(--text-secondary)]">Brush Opacity</span>
           <span className="text-[11px] font-medium tabular-nums text-[var(--text-muted)]">
             {Math.round(brushOpacity * 100)}%
           </span>
@@ -506,7 +506,7 @@ export function RightPanel() {
                 {/* 4. Opacity */}
                 <div className="space-y-0.5">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-[var(--text-secondary)]">Opacity</span>
+                    <span className="text-[var(--text-secondary)]">Layer Opacity</span>
                     <span className="font-medium tabular-nums text-[var(--text-muted)]">
                       {Math.round(activeLayer.opacity * 100)}%
                     </span>
