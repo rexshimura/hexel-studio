@@ -7,6 +7,7 @@ import {
   getDocs,
   orderBy,
   query,
+  updateDoc,
   where,
   writeBatch,
   increment,
@@ -285,6 +286,17 @@ export async function toggleCommunityPostLike(
       postTitle: post.title,
     })
   }
+}
+
+export async function updateCommunityPost(
+  postId: string,
+  updates: { title: string; caption: string }
+): Promise<void> {
+  if (!db) throw new Error('Firestore is not configured.')
+  const title = updates.title.trim().slice(0, 120)
+  if (!title) throw new Error('Title cannot be empty.')
+  const caption = updates.caption.trim().slice(0, 280)
+  await updateDoc(doc(db, 'posts', postId), { title, caption })
 }
 
 export async function deleteCommunityPost(postId: string): Promise<void> {

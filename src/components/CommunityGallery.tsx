@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
+  Check,
   FolderKanban,
   Globe,
   Maximize2,
   MessageSquare,
   Moon,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -23,6 +25,7 @@ import {
   listCommunityPosts,
   loadLikedPostIds,
   toggleCommunityPostLike,
+  updateCommunityPost,
   type CommunityPost,
   type CommunityPostMode,
 } from '@/io/communityPosts'
@@ -84,6 +87,11 @@ export function CommunityGallery({
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedPost, setSelectedPost] = useState<CommunityPost | null>(null)
   const [expandedPost, setExpandedPost] = useState<CommunityPost | null>(null)
+  const [editingPost, setEditingPost] = useState(false)
+  const [draftPostTitle, setDraftPostTitle] = useState('')
+  const [draftPostCaption, setDraftPostCaption] = useState('')
+  const [savingPost, setSavingPost] = useState(false)
+  const [editPostError, setEditPostError] = useState<string | null>(null)
   const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({})
   const [headerAvatarFailed, setHeaderAvatarFailed] = useState(false)
   const [likingId, setLikingId] = useState<string | null>(null)
@@ -221,6 +229,43 @@ export function CommunityGallery({
     await deleteCommunityPost(post.id).catch(() => {})
     setPosts((prev) => prev.filter((p) => p.id !== post.id))
     if (selectedPost?.id === post.id) setSelectedPost(null)
+  }
+
+  const startEditPost = (post: CommunityPost) => {
+    setDraftPostTitle(post.title)
+    setDraftPostCaption(post.caption || '')
+    setEditPostError(null)
+    setEditingPost(true)
+  }
+
+  const handleSavePostEdit = async () => {
+    if (!selectedPost) return
+    const nextTitle = draftPostTitle.trim().slice(0, 120)
+    const nextCaption = draftPostCaption.trim().slice(0, 280)
+    if (!nextTitle) {
+      setEditPostError('Title cannot be empty.')
+      return
+    }
+    setSavingPost(true)
+    setEditPostError(null)
+    try {
+      await updateCommunityPost(selectedPost.id, { title: nextTitle, caption: nextCaption })
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === selectedPost.id ? { ...p, title: nextTitle, caption: nextCaption } : p
+        )
+      )
+      setSelectedPost((prev) =>
+        prev && prev.id === selectedPost.id
+          ? { ...prev, title: nextTitle, caption: nextCaption }
+          : prev
+      )
+      setEditingPost(false)
+    } catch {
+      setEditPostError('Could not save changes. Please try again.')
+    } finally {
+      setSavingPost(false)
+    }
   }
 
   return (
@@ -633,10 +678,7 @@ export function CommunityGallery({
 
       {/* Lightbox preview modal with threaded comments */}
       {selectedPost && (
-        <div
-          className="animate-modal-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-[2px]"
-          onClick={() => setSelectedPost(null)}
-        >
+        <div className="animate-modal-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-[2px]">
           <div
             role="dialog"
             aria-modal="true"
@@ -687,60 +729,134 @@ export function CommunityGallery({
               </div>
 
               <div className="border-t border-[var(--border)] p-5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h2 className="text-base font-semibold text-[var(--text-primary)]">
-                      {selectedPost.title}
-                    </h2>
-                    <div className="mt-1 flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                {editingPost ? (
+                  <div className="flex flex-col gap-2.5">
+                    <div>
+                      <label className="mb-1 block text-[10px] font-medium text-[var(--text-secondary)]">
+                        Title
+                      </label>
+                      <input
+                        autoFocus
+                        type="text"
+                        maxLength={120}
+                        value={draftPostTitle}
+                        onChange={(e) => setDraftPostTitle(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') void handleSavePostEdit()
+                          else if (e.key === 'Escape') setEditingPost(false)
+                        }}
+                        className="h-8 w-full rounded-lg border border-[var(--accent)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-primary)] outline-none"
+                      />
+                    </div>
+                    <div>
+                      <div className="mb-1 flex items-center justify-between text-[10px] text-[var(--text-secondary)]">
+                        <label className="font-medium">Description</label>
+                        <span className="tabular-nums text-[var(--text-muted)]">
+                          {draftPostCaption.length}/280
+                        </span>
+                      </div>
+                      <textarea
+                        rows={2}
+                        maxLength={280}
+                        value={draftPostCaption}
+                        onChange={(e) => setDraftPostCaption(e.target.value)}
+                        placeholder="Add a description…"
+                        className="w-full resize-none rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                      />
+                    </div>
+                    {editPostError && (
+                      <p className="text-[11px] text-[#ef4444]">{editPostError}</p>
+                    )}
+                    <div className="flex items-center justify-end gap-1.5">
                       <button
                         type="button"
-                        onClick={() => {
-                          const uid = selectedPost.authorUid
-                          setSelectedPost(null)
-                          onOpenUserProfile(uid)
-                        }}
-                        className="inline-flex items-center gap-1.5 hover:text-[var(--text-primary)] hover:underline"
-                        title={`View ${authorProfiles[selectedPost.authorUid]?.name || selectedPost.authorName}'s profile`}
+                        onClick={() => setEditingPost(false)}
+                        className="h-7 rounded-lg border border-[var(--border)] px-3 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
                       >
-                        <span>
-                          by {authorProfiles[selectedPost.authorUid]?.name || selectedPost.authorName}
-                        </span>
-                        {authorProfiles[selectedPost.authorUid]?.badges?.includes('developer') ? (
-                          <span className="dev-badge rounded border px-1 py-[1px] text-[7px] font-semibold tracking-wider uppercase leading-none">
-                            Developer
-                          </span>
-                        ) : authorProfiles[selectedPost.authorUid]?.badges?.includes('alpha') ? (
-                          <span className="alpha-badge rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1 py-[1px] text-[7px] font-medium tracking-wider text-[var(--text-primary)] uppercase leading-none">
-                            Alpha
-                          </span>
-                        ) : null}
+                        Cancel
                       </button>
-                      <span className="text-[var(--border-strong)]">·</span>
-                      <span className="tabular-nums">
-                        {selectedPost.width}×{selectedPost.height} · {selectedPost.frameCount}f
-                      </span>
+                      <button
+                        type="button"
+                        disabled={savingPost}
+                        onClick={() => void handleSavePostEdit()}
+                        className="flex h-7 items-center gap-1 rounded-lg bg-[var(--accent)] px-3 text-[11px] font-semibold text-white hover:bg-[var(--accent-hover)] disabled:opacity-50"
+                      >
+                        <Check className="h-3 w-3" />
+                        <span>{savingPost ? 'Saving…' : 'Save'}</span>
+                      </button>
                     </div>
                   </div>
-                  <PulseHeart
-                    liked={likedIds.has(selectedPost.id)}
-                    count={selectedPost.likeCount}
-                    size={20}
-                    corner={12}
-                    likedColor="#ff4d6d"
-                    idleColor="var(--text-secondary)"
-                    pillColor="var(--bg-surface)"
-                    textColor="var(--text-primary)"
-                    label={`Heart ${selectedPost.title}`}
-                    onChange={() => {
-                      void handleToggleLike(selectedPost)
-                    }}
-                  />
-                </div>
-                {selectedPost.caption && (
-                  <p className="mt-3 whitespace-pre-wrap text-xs leading-relaxed text-[var(--text-secondary)]">
-                    {selectedPost.caption}
-                  </p>
+                ) : (
+                  <>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <h2 className="truncate text-base font-semibold text-[var(--text-primary)]">
+                            {selectedPost.title}
+                          </h2>
+                          {isSignedIn && selectedPost.authorUid === user?.uid && (
+                            <button
+                              type="button"
+                              onClick={() => startEditPost(selectedPost)}
+                              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                              title="Edit title & description"
+                              aria-label="Edit post"
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </button>
+                          )}
+                        </div>
+                        <div className="mt-1 flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const uid = selectedPost.authorUid
+                              setSelectedPost(null)
+                              onOpenUserProfile(uid)
+                            }}
+                            className="inline-flex items-center gap-1.5 hover:text-[var(--text-primary)] hover:underline"
+                            title={`View ${authorProfiles[selectedPost.authorUid]?.name || selectedPost.authorName}'s profile`}
+                          >
+                            <span>
+                              by {authorProfiles[selectedPost.authorUid]?.name || selectedPost.authorName}
+                            </span>
+                            {authorProfiles[selectedPost.authorUid]?.badges?.includes('developer') ? (
+                              <span className="dev-badge rounded border px-1 py-[1px] text-[7px] font-semibold tracking-wider uppercase leading-none">
+                                Developer
+                              </span>
+                            ) : authorProfiles[selectedPost.authorUid]?.badges?.includes('alpha') ? (
+                              <span className="alpha-badge rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1 py-[1px] text-[7px] font-medium tracking-wider text-[var(--text-primary)] uppercase leading-none">
+                                Alpha
+                              </span>
+                            ) : null}
+                          </button>
+                          <span className="text-[var(--border-strong)]">·</span>
+                          <span className="tabular-nums">
+                            {selectedPost.width}×{selectedPost.height} · {selectedPost.frameCount}f
+                          </span>
+                        </div>
+                      </div>
+                      <PulseHeart
+                        liked={likedIds.has(selectedPost.id)}
+                        count={selectedPost.likeCount}
+                        size={20}
+                        corner={12}
+                        likedColor="#ff4d6d"
+                        idleColor="var(--text-secondary)"
+                        pillColor="var(--bg-surface)"
+                        textColor="var(--text-primary)"
+                        label={`Heart ${selectedPost.title}`}
+                        onChange={() => {
+                          void handleToggleLike(selectedPost)
+                        }}
+                      />
+                    </div>
+                    {selectedPost.caption && (
+                      <p className="mt-3 whitespace-pre-wrap text-xs leading-relaxed text-[var(--text-secondary)]">
+                        {selectedPost.caption}
+                      </p>
+                    )}
+                  </>
                 )}
               </div>
             </div>

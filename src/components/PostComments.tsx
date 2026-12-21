@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Check, CornerDownRight, Heart, Loader2, Pencil, Send, Trash2, Undo2, X } from 'lucide-react'
+import {
+  Check,
+  CornerDownRight,
+  Heart,
+  Loader2,
+  Pencil,
+  Send,
+  Smile,
+  Trash2,
+  Undo2,
+  X,
+} from 'lucide-react'
 import type { UserProfile } from '@/components/AuthModal'
 import {
   addPostComment,
@@ -10,6 +21,7 @@ import {
   updatePostCommentText,
   type PostComment,
 } from '@/io/communityPosts'
+import { CUSTOM_EMOJIS, renderCommentWithEmojis } from '@/utils/customEmojis'
 
 const ADMIN_EMAIL = 'mortpauljpm03@gmail.com'
 
@@ -45,12 +57,14 @@ export function PostComments({
   onClose,
 }: PostCommentsProps) {
   const inputRef = useRef<HTMLInputElement>(null)
+  const emojiPickerRef = useRef<HTMLDivElement>(null)
   const pendingDeleteTimerRef = useRef<number | null>(null)
   const [comments, setComments] = useState<PostComment[]>([])
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [text, setText] = useState('')
+  const [emojiOpen, setEmojiOpen] = useState(false)
   const [replyTo, setReplyTo] = useState<PostComment | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editDraft, setEditDraft] = useState('')
@@ -384,9 +398,9 @@ export function PostComments({
                 </button>
               </div>
             ) : (
-              <p className="mt-0.5 whitespace-pre-wrap break-words text-xs leading-relaxed text-[var(--text-secondary)]">
-                {c.text}
-              </p>
+              <div className="mt-0.5 whitespace-pre-wrap break-words text-xs leading-relaxed text-[var(--text-secondary)]">
+                {renderCommentWithEmojis(c.text)}
+              </div>
             )}
             <div className="mt-1 flex items-center gap-3 text-[10px] text-[var(--text-muted)]">
               <button
@@ -421,6 +435,37 @@ export function PostComments({
         {!isReply && repliesByParent[c.id]?.map((reply) => renderComment(reply, true))}
       </div>
     )
+  }
+
+  useEffect(() => {
+    if (!emojiOpen) return
+    const onPointerDown = (e: MouseEvent) => {
+      if (emojiPickerRef.current && !emojiPickerRef.current.contains(e.target as Node)) {
+        setEmojiOpen(false)
+      }
+    }
+    window.addEventListener('mousedown', onPointerDown)
+    return () => window.removeEventListener('mousedown', onPointerDown)
+  }, [emojiOpen])
+
+  const emojiQueryMatch = /(?:^|\s):([a-z]*)$/i.exec(text)
+  const autocompleteMatches = useMemo(() => {
+    if (!emojiQueryMatch) return []
+    const q = emojiQueryMatch[1].toLowerCase()
+    return CUSTOM_EMOJIS.filter((e) => e.code.startsWith(q))
+  }, [emojiQueryMatch])
+
+  const insertEmoji = (code: string, replacePartial = false) => {
+    setText((prev) => {
+      if (replacePartial) {
+        const replaced = prev.replace(/:([a-z]*)$/i, `:${code}: `)
+        return replaced
+      }
+      const needsSpace = prev.length > 0 && !prev.endsWith(' ')
+      return `${prev}${needsSpace ? ' ' : ''}:${code}: `
+    })
+    setEmojiOpen(false)
+    window.setTimeout(() => inputRef.current?.focus(), 0)
   }
 
   return (
@@ -467,7 +512,26 @@ export function PostComments({
       )}
 
       {/* Composer */}
-      <div className="border-t border-[var(--border)] p-3">
+      <div className="relative border-t border-[var(--border)] p-3">
+        {/* Live :code autocomplete */}
+        {isSignedIn && autocompleteMatches.length > 0 && !emojiOpen && (
+          <div className="animate-modal-pop-in absolute right-3 bottom-full left-3 z-20 mb-1.5 overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-1 shadow-2xl">
+            <div className="flex flex-wrap gap-1">
+              {autocompleteMatches.map((em) => (
+                <button
+                  key={em.code}
+                  type="button"
+                  onClick={() => insertEmoji(em.code, true)}
+                  className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+                >
+                  <img src={em.src} alt={em.label} className="h-6 w-6 object-contain" />
+                  <span>:{em.code}:</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {replyTo && (
           <div className="mb-1.5 flex items-center justify-between rounded-md bg-[var(--bg-surface)] px-2.5 py-1 text-[10px] text-[var(--text-secondary)]">
             <span className="truncate">
@@ -486,13 +550,61 @@ export function PostComments({
 
         {isSignedIn ? (
           <form onSubmit={(e) => void handleSubmit(e)} className="flex items-center gap-1.5">
+            <div ref={emojiPickerRef} className="relative shrink-0">
+              <button
+                type="button"
+                onClick={() => setEmojiOpen((v) => !v)}
+                className={`flex h-9 w-9 items-center justify-center rounded-lg border transition-colors ${
+                  emojiOpen
+                    ? 'border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--accent)]'
+                    : 'border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                }`}
+                title="Custom emojis (:love:, :haha:, :wow:…)"
+                aria-label="Open emoji picker"
+                aria-expanded={emojiOpen}
+              >
+                <Smile className="h-4 w-4" />
+              </button>
+
+              {emojiOpen && (
+                <div className="animate-modal-pop-in absolute bottom-full left-0 z-30 mb-2 w-60 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-2.5 shadow-2xl">
+                  <div className="mb-1.5 flex items-center justify-between px-0.5">
+                    <span className="text-[10px] font-semibold tracking-wider text-[var(--text-secondary)] uppercase">
+                      Hexel Emojis
+                    </span>
+                    <span className="text-[9px] text-[var(--text-muted)]">Type :code:</span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {CUSTOM_EMOJIS.map((em) => (
+                      <button
+                        key={em.code}
+                        type="button"
+                        onClick={() => insertEmoji(em.code)}
+                        title={`:${em.code}:`}
+                        className="group flex flex-col items-center gap-0.5 rounded-lg p-1.5 transition-colors hover:bg-[var(--bg-hover)]"
+                      >
+                        <img
+                          src={em.src}
+                          alt={em.label}
+                          className="h-9 w-9 object-contain transition-transform group-hover:scale-110"
+                        />
+                        <span className="text-[9px] font-medium text-[var(--text-muted)] group-hover:text-[var(--text-primary)]">
+                          {em.code}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
             <input
               ref={inputRef}
               type="text"
               maxLength={1000}
               value={text}
               onChange={(e) => setText(e.target.value)}
-              placeholder={replyTo ? `Reply to ${replyTo.authorName}…` : 'Add a comment…'}
+              placeholder={replyTo ? `Reply to ${replyTo.authorName}…` : 'Add a comment or :love:…'}
               className="h-9 min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:border-[var(--accent)]"
             />
             <button

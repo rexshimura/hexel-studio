@@ -993,10 +993,7 @@ export function UserProfilePage({
 
       {/* Post lightbox with comments */}
       {selectedPost && (
-        <div
-          className="animate-modal-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-[2px]"
-          onClick={() => setSelectedPost(null)}
-        >
+        <div className="animate-modal-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-[2px]">
           <div
             role="dialog"
             aria-modal="true"

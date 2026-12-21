@@ -492,6 +492,9 @@ export default function App() {
             store.setPenType('pencil')
             store.setTool('pencil')
             return
+          case 'g':
+            store.setTool('bucket')
+            return
           case '6':
           case 'e':
             store.setTool('eraser')
