@@ -1,15 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   Bell,
   CheckCheck,
   CornerDownRight,
+  Gift,
   Heart,
+  Loader2,
   MessageSquare,
   Trash2,
   UserPlus,
   X,
 } from 'lucide-react'
 import {
+  claimGiftNotification,
   deleteNotification,
   listMyNotifications,
   markAllNotificationsRead,
@@ -17,6 +21,16 @@ import {
   subscribeToMyNotifications,
   type AppNotification,
 } from '@/io/notificationsAndProfiles'
+import {
+  PROFILE_BACKGROUND_MAP,
+  PROFILE_BANNER_MAP,
+  getBorderOverlayStyle,
+  useBorderConfig,
+} from '@/utils/profileCosmetics'
+
+const ConfettiBurst = lazy(() =>
+  import('@/components/ConfettiBurst').then((m) => ({ default: m.ConfettiBurst }))
+)
 
 function formatRelativeTime(timestamp: number): string {
   const diffSec = Math.floor((Date.now() - timestamp) / 1000)
@@ -42,6 +56,8 @@ function describeNotification(n: AppNotification): string {
       return `hearted your comment on "${n.postTitle}"`
     case 'follow':
       return 'started following you'
+    case 'gift':
+      return n.giftClaimed ? `sent you ${n.giftName || 'a gift'}` : 'sent you a gift!'
   }
 }
 
@@ -59,10 +75,18 @@ export function NotificationsBell({
   const ref = useRef<HTMLDivElement>(null)
   const toastTimersRef = useRef<Map<string, number>>(new Map())
   const [open, setOpen] = useState(false)
+  const [activeTab, setActiveTab] = useState<'activity' | 'system'>('activity')
   const [items, setItems] = useState<AppNotification[]>([])
   const [toasts, setToasts] = useState<AppNotification[]>([])
   const [loading, setLoading] = useState(false)
   const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({})
+
+  const [activeGift, setActiveGift] = useState<AppNotification | null>(null)
+  const [claimingGift, setClaimingGift] = useState(false)
+  const [claimError, setClaimError] = useState<string | null>(null)
+  const [showConfetti, setShowConfetti] = useState(false)
+
+  const { borderMap, transforms: borderTransforms } = useBorderConfig()
 
   const dismissToast = useCallback((id: string) => {
     const timer = toastTimersRef.current.get(id)
@@ -96,7 +120,7 @@ export function NotificationsBell({
           const fresh = newlyAdded.filter((n) => !existingIds.has(n.id))
           if (fresh.length === 0) return prev
           for (const n of fresh) {
-            const timer = window.setTimeout(() => dismissToast(n.id), 5000)
+            const timer = window.setTimeout(() => dismissToast(n.id), n.type === 'gift' ? 7000 : 5000)
             timers.set(n.id, timer)
           }
           return [...fresh, ...prev].slice(0, 3)
@@ -128,9 +152,26 @@ export function NotificationsBell({
     }
   }, [open])
 
-  const unreadCount = items.filter((n) => !n.read).length
+  const activityItems = useMemo(() => items.filter((n) => n.type !== 'gift'), [items])
+  const systemItems = useMemo(() => items.filter((n) => n.type === 'gift'), [items])
+  const visibleItems = activeTab === 'system' ? systemItems : activityItems
+
+  const unreadActivity = activityItems.filter((n) => !n.read).length
+  const unreadSystem = systemItems.filter((n) => !n.read || !n.giftClaimed).length
+  const unreadCount = unreadActivity + unreadSystem
 
   const handleOpenItem = (n: AppNotification) => {
+    if (n.type === 'gift') {
+      setOpen(false)
+      setClaimError(null)
+      setShowConfetti(false)
+      setActiveGift(n)
+      if (!n.read) {
+        setItems((prev) => prev.map((x) => (x.id === n.id ? { ...x, read: true } : x)))
+        void markNotificationRead(n.id)
+      }
+      return
+    }
     if (!n.read) {
       setItems((prev) => prev.map((x) => (x.id === n.id ? { ...x, read: true } : x)))
       void markNotificationRead(n.id)
@@ -143,15 +184,124 @@ export function NotificationsBell({
     if (n.postId) onOpenPost(n.postId)
   }
 
+  const handleClaimGift = async () => {
+    if (!activeGift || activeGift.giftClaimed || claimingGift) return
+    setClaimingGift(true)
+    setClaimError(null)
+    try {
+      await claimGiftNotification(activeGift)
+      setItems((prev) =>
+        prev.map((x) => (x.id === activeGift.id ? { ...x, read: true, giftClaimed: true } : x))
+      )
+      setActiveGift((prev) => (prev ? { ...prev, read: true, giftClaimed: true } : null))
+      setShowConfetti(true)
+    } catch (err) {
+      setClaimError(
+        err instanceof Error
+          ? err.message
+          : 'Could not open gift right now. Make sure updated firestore.rules are published.'
+      )
+    } finally {
+      setClaimingGift(false)
+    }
+  }
+
   const handleMarkAll = () => {
-    setItems((prev) => prev.map((x) => ({ ...x, read: true })))
-    void markAllNotificationsRead(items)
+    const target = activeTab === 'system' ? systemItems : activityItems
+    setItems((prev) =>
+      prev.map((x) => (target.some((t) => t.id === x.id) ? { ...x, read: true } : x))
+    )
+    void markAllNotificationsRead(target)
   }
 
   const handleDelete = (e: React.MouseEvent, id: string) => {
     e.stopPropagation()
     setItems((prev) => prev.filter((x) => x.id !== id))
     void deleteNotification(id)
+  }
+
+  const renderGiftPreview = (gift: AppNotification) => {
+    if (gift.giftKind === 'tokens') {
+      return (
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] py-6 px-4">
+          <img
+            src="/images/hex-token.png"
+            alt="Hex Token"
+            className="h-14 w-14 object-contain"
+          />
+          <div className="mt-3 text-2xl font-bold tabular-nums tracking-tight text-[var(--text-primary)]">
+            +{(gift.giftAmount ?? 0).toLocaleString()} Hex Tokens
+          </div>
+          <p className="mt-1 text-xs text-[var(--text-muted)]">Added to your wallet balance</p>
+        </div>
+      )
+    }
+
+    if (gift.giftKind === 'border') {
+      const def = gift.giftItemId ? borderMap.get(gift.giftItemId) : undefined
+      return (
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] py-6 px-4">
+          <div className="relative h-24 w-24">
+            <div className="flex h-full w-full items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--bg-active)] text-xs font-semibold text-[var(--text-muted)]">
+              Avatar
+            </div>
+            {def && (
+              <img
+                src={def.src}
+                alt={def.name}
+                draggable={false}
+                style={getBorderOverlayStyle(def, borderTransforms)}
+                className="pointer-events-none absolute max-w-none select-none"
+              />
+            )}
+          </div>
+          <div className="mt-4 text-sm font-semibold text-[var(--text-primary)]">
+            {gift.giftName || def?.name || 'Avatar Border'}
+          </div>
+          <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">Avatar Border unlocked</p>
+        </div>
+      )
+    }
+
+    if (gift.giftKind === 'banner') {
+      const def = gift.giftItemId ? PROFILE_BANNER_MAP.get(gift.giftItemId) : undefined
+      return (
+        <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)]">
+          {def && (
+            <img
+              src={def.src}
+              alt={def.name}
+              className="h-32 w-full object-cover"
+            />
+          )}
+          <div className="px-4 py-3 text-center">
+            <div className="text-sm font-semibold text-[var(--text-primary)]">
+              {gift.giftName || def?.name || 'Profile Banner'}
+            </div>
+            <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">Profile Banner unlocked</p>
+          </div>
+        </div>
+      )
+    }
+
+    const bgDef = gift.giftItemId ? PROFILE_BACKGROUND_MAP.get(gift.giftItemId) : undefined
+    return (
+      <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)]">
+        {bgDef && (
+          <img
+            src={bgDef.previewSrc}
+            alt={bgDef.name}
+            className="h-32 w-full object-cover"
+          />
+        )}
+        <div className="px-4 py-3 text-center">
+          <div className="text-sm font-semibold text-[var(--text-primary)]">
+            {gift.giftName || bgDef?.name || 'Profile Background'}
+          </div>
+          <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">Profile Background unlocked</p>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -185,7 +335,8 @@ export function NotificationsBell({
             <span className="text-xs font-semibold text-[var(--text-primary)]">
               Notifications
             </span>
-            {unreadCount > 0 && (
+            {((activeTab === 'activity' && unreadActivity > 0) ||
+              (activeTab === 'system' && systemItems.some((n) => !n.read))) && (
               <button
                 type="button"
                 onClick={handleMarkAll}
@@ -197,60 +348,102 @@ export function NotificationsBell({
             )}
           </div>
 
+          {/* Activity | System tabs */}
+          <div className="grid grid-cols-2 gap-1 border-b border-[var(--border)] bg-[var(--bg-surface)]/60 p-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab('activity')}
+              className={`flex h-7 items-center justify-center gap-1.5 rounded-md text-[11px] font-semibold transition-colors ${
+                activeTab === 'activity'
+                  ? 'bg-[var(--bg-panel)] text-[var(--text-primary)] shadow-sm'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <span>Activity</span>
+              {unreadActivity > 0 && (
+                <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent)] px-1 text-[9px] font-bold tabular-nums text-white leading-none">
+                  {unreadActivity > 9 ? '9+' : unreadActivity}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('system')}
+              className={`flex h-7 items-center justify-center gap-1.5 rounded-md text-[11px] font-semibold transition-colors ${
+                activeTab === 'system'
+                  ? 'bg-[var(--bg-panel)] text-[var(--text-primary)] shadow-sm'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <span>System</span>
+              {unreadSystem > 0 && (
+                <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[#ef4444] px-1 text-[9px] font-bold tabular-nums text-white leading-none">
+                  {unreadSystem > 9 ? '9+' : unreadSystem}
+                </span>
+              )}
+            </button>
+          </div>
+
           <div className="max-h-80 overflow-y-auto divide-y divide-[var(--border)]">
-            {loading && items.length === 0 ? (
+            {loading && visibleItems.length === 0 ? (
               <div className="py-8 text-center text-xs text-[var(--text-muted)]">
                 Loading…
               </div>
-            ) : items.length === 0 ? (
+            ) : visibleItems.length === 0 ? (
               <div className="py-10 text-center text-xs text-[var(--text-muted)]">
-                No notifications yet
+                {activeTab === 'system' ? 'No system notifications yet' : 'No activity yet'}
               </div>
             ) : (
-              items.map((n) => (
+              visibleItems.map((n) => (
                 <div
                   key={n.id}
                   onClick={() => handleOpenItem(n)}
                   className={`group flex cursor-pointer items-start gap-2.5 px-3.5 py-3 transition-colors hover:bg-[var(--bg-hover)]/60 ${
-                    !n.read ? 'bg-[var(--accent)]/6' : ''
+                    !n.read || (n.type === 'gift' && !n.giftClaimed) ? 'bg-[var(--accent)]/6' : ''
                   }`}
                 >
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setOpen(false)
-                      onOpenProfile?.(n.actorUid)
-                    }}
-                    className="relative mt-0.5 shrink-0"
-                  >
-                    {n.actorPhotoURL && !failedAvatars[n.id] ? (
-                      <img
-                        src={n.actorPhotoURL}
-                        alt={n.actorName}
-                        referrerPolicy="no-referrer"
-                        onError={() =>
-                          setFailedAvatars((prev) => ({ ...prev, [n.id]: true }))
-                        }
-                        className="h-7 w-7 rounded-full object-cover"
-                      />
-                    ) : (
-                      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-white">
-                        {n.actorName.slice(0, 1).toUpperCase()}
-                      </span>
-                    )}
-                    <span className="absolute -right-0.5 -bottom-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[var(--bg-panel)]">
-                      {n.type === 'post_like' || n.type === 'comment_like' ? (
-                        <Heart className="h-2.5 w-2.5 fill-[#ff4d6d] text-[#ff4d6d]" />
-                      ) : n.type === 'comment_reply' ? (
-                        <CornerDownRight className="h-2.5 w-2.5 text-[var(--accent)]" />
-                      ) : n.type === 'follow' ? (
-                        <UserPlus className="h-2.5 w-2.5 text-[#22c55e]" />
+                  {n.type === 'gift' ? (
+                    <div className="relative mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--accent)]/15 text-[var(--accent)]">
+                      <Gift className="h-3.5 w-3.5" />
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setOpen(false)
+                        onOpenProfile?.(n.actorUid)
+                      }}
+                      className="relative mt-0.5 shrink-0"
+                    >
+                      {n.actorPhotoURL && !failedAvatars[n.id] ? (
+                        <img
+                          src={n.actorPhotoURL}
+                          alt={n.actorName}
+                          referrerPolicy="no-referrer"
+                          onError={() =>
+                            setFailedAvatars((prev) => ({ ...prev, [n.id]: true }))
+                          }
+                          className="h-7 w-7 rounded-full object-cover"
+                        />
                       ) : (
-                        <MessageSquare className="h-2.5 w-2.5 text-[var(--accent)]" />
+                        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-white">
+                          {n.actorName.slice(0, 1).toUpperCase()}
+                        </span>
                       )}
-                    </span>
-                  </button>
+                      <span className="absolute -right-0.5 -bottom-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[var(--bg-panel)]">
+                        {n.type === 'post_like' || n.type === 'comment_like' ? (
+                          <Heart className="h-2.5 w-2.5 fill-[#ff4d6d] text-[#ff4d6d]" />
+                        ) : n.type === 'comment_reply' ? (
+                          <CornerDownRight className="h-2.5 w-2.5 text-[var(--accent)]" />
+                        ) : n.type === 'follow' ? (
+                          <UserPlus className="h-2.5 w-2.5 text-[#22c55e]" />
+                        ) : (
+                          <MessageSquare className="h-2.5 w-2.5 text-[var(--accent)]" />
+                        )}
+                      </span>
+                    </button>
+                  )}
 
                   <div className="min-w-0 flex-1">
                     <p className="text-[11px] leading-snug text-[var(--text-secondary)]">
@@ -264,13 +457,26 @@ export function NotificationsBell({
                         &ldquo;{n.commentPreview}&rdquo;
                       </p>
                     )}
-                    <span className="mt-0.5 block text-[10px] tabular-nums text-[var(--text-muted)]">
-                      {formatRelativeTime(n.createdAt)}
-                    </span>
+                    <div className="mt-1 flex items-center gap-2">
+                      <span className="text-[10px] tabular-nums text-[var(--text-muted)]">
+                        {formatRelativeTime(n.createdAt)}
+                      </span>
+                      {n.type === 'gift' && (
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[9px] font-semibold leading-none ${
+                            n.giftClaimed
+                              ? 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                              : 'bg-[var(--accent)] text-white'
+                          }`}
+                        >
+                          {n.giftClaimed ? 'Claimed' : 'Open gift'}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1">
-                    {!n.read && (
+                    {(!n.read || (n.type === 'gift' && !n.giftClaimed)) && (
                       <span className="h-2 w-2 rounded-full bg-[var(--accent)]" />
                     )}
                     <button
@@ -305,34 +511,40 @@ export function NotificationsBell({
               className="animate-modal-pop-in pointer-events-auto relative cursor-pointer overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-2xl transition-colors hover:border-[var(--accent)]/60"
             >
               <div className="flex items-start gap-2.5 p-3">
-                <div className="relative mt-0.5 shrink-0">
-                  {n.actorPhotoURL && !failedAvatars[n.id] ? (
-                    <img
-                      src={n.actorPhotoURL}
-                      alt={n.actorName}
-                      referrerPolicy="no-referrer"
-                      onError={() =>
-                        setFailedAvatars((prev) => ({ ...prev, [n.id]: true }))
-                      }
-                      className="h-8 w-8 rounded-full object-cover"
-                    />
-                  ) : (
-                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent)] text-xs font-bold text-white">
-                      {n.actorName.slice(0, 1).toUpperCase()}
-                    </span>
-                  )}
-                  <span className="absolute -right-0.5 -bottom-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--bg-panel)]">
-                    {n.type === 'post_like' || n.type === 'comment_like' ? (
-                      <Heart className="h-2.5 w-2.5 fill-[#ff4d6d] text-[#ff4d6d]" />
-                    ) : n.type === 'comment_reply' ? (
-                      <CornerDownRight className="h-2.5 w-2.5 text-[var(--accent)]" />
-                    ) : n.type === 'follow' ? (
-                      <UserPlus className="h-2.5 w-2.5 text-[#22c55e]" />
+                {n.type === 'gift' ? (
+                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent)]/15 text-[var(--accent)]">
+                    <Gift className="h-4 w-4" />
+                  </div>
+                ) : (
+                  <div className="relative mt-0.5 shrink-0">
+                    {n.actorPhotoURL && !failedAvatars[n.id] ? (
+                      <img
+                        src={n.actorPhotoURL}
+                        alt={n.actorName}
+                        referrerPolicy="no-referrer"
+                        onError={() =>
+                          setFailedAvatars((prev) => ({ ...prev, [n.id]: true }))
+                        }
+                        className="h-8 w-8 rounded-full object-cover"
+                      />
                     ) : (
-                      <MessageSquare className="h-2.5 w-2.5 text-[var(--accent)]" />
+                      <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent)] text-xs font-bold text-white">
+                        {n.actorName.slice(0, 1).toUpperCase()}
+                      </span>
                     )}
-                  </span>
-                </div>
+                    <span className="absolute -right-0.5 -bottom-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--bg-panel)]">
+                      {n.type === 'post_like' || n.type === 'comment_like' ? (
+                        <Heart className="h-2.5 w-2.5 fill-[#ff4d6d] text-[#ff4d6d]" />
+                      ) : n.type === 'comment_reply' ? (
+                        <CornerDownRight className="h-2.5 w-2.5 text-[var(--accent)]" />
+                      ) : n.type === 'follow' ? (
+                        <UserPlus className="h-2.5 w-2.5 text-[#22c55e]" />
+                      ) : (
+                        <MessageSquare className="h-2.5 w-2.5 text-[var(--accent)]" />
+                      )}
+                    </span>
+                  </div>
+                )}
 
                 <div className="min-w-0 flex-1">
                   <p className="text-xs leading-snug text-[var(--text-secondary)]">
@@ -346,6 +558,11 @@ export function NotificationsBell({
                       &ldquo;{n.commentPreview}&rdquo;
                     </p>
                   )}
+                  {n.type === 'gift' && (
+                    <span className="mt-1 inline-block text-[10px] font-semibold text-[var(--accent)]">
+                      Click to open your gift →
+                    </span>
+                  )}
                 </div>
 
                 <button
@@ -354,19 +571,131 @@ export function NotificationsBell({
                     e.stopPropagation()
                     dismissToast(n.id)
                   }}
-                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                  className="shrink-0 rounded-md p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                   aria-label="Dismiss notification"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
               </div>
-              <div className="h-0.5 w-full bg-[var(--bg-surface)]">
-                <div className="animate-fuse h-full w-full bg-[var(--accent)]" />
-              </div>
             </div>
           ))}
         </div>
       )}
+
+      {/* System Gift Reveal Modal (portaled to body so it always floats above headers/cards) */}
+      {activeGift &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="animate-modal-backdrop-in fixed inset-0 z-[90] flex items-center justify-center bg-black/75 p-4 backdrop-blur-[2px]">
+            {showConfetti && (
+              <Suspense fallback={null}>
+                <ConfettiBurst active={showConfetti} />
+              </Suspense>
+            )}
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="gift-modal-title"
+              className="animate-modal-pop-in relative w-full max-w-sm overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-6 text-center shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveGift(null)
+                  setShowConfetti(false)
+                }}
+                className="absolute top-3 right-3 flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                aria-label="Close gift modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+
+              {!activeGift.giftClaimed ? (
+                <div className="pt-2">
+                  <div className="mx-auto flex h-16 w-16 items-center justify-center text-[var(--text-primary)]">
+                    <Gift className="animate-gift-wiggle h-14 w-14" strokeWidth={1.6} />
+                  </div>
+                  <h2
+                    id="gift-modal-title"
+                    className="mt-5 text-lg font-semibold tracking-tight text-[var(--text-primary)]"
+                  >
+                    A gift from Hexel
+                  </h2>
+                  <p className="mt-1 text-xs text-[var(--text-muted)]">
+                    Open it to claim what&apos;s inside.
+                  </p>
+                  {activeGift.commentPreview && (
+                    <p className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+                      &ldquo;{activeGift.commentPreview}&rdquo;
+                    </p>
+                  )}
+                  {claimError && (
+                    <p className="mt-3 rounded-lg border border-[#ef4444]/35 bg-[#ef4444]/10 px-3 py-2 text-[11px] text-[#ef4444]">
+                      {claimError}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    disabled={claimingGift}
+                    onClick={() => void handleClaimGift()}
+                    className="mt-6 flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[var(--text-primary)] text-xs font-semibold text-[var(--bg-panel)] transition-opacity hover:opacity-90 disabled:opacity-60"
+                  >
+                    {claimingGift ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <span>Opening…</span>
+                      </>
+                    ) : (
+                      <span>Open Gift</span>
+                    )}
+                  </button>
+                </div>
+              ) : (
+                <div className="pt-1">
+                  <h2
+                    id="gift-modal-title"
+                    className="mb-4 text-base font-semibold tracking-tight text-[var(--text-primary)]"
+                  >
+                    From Hexel to you
+                  </h2>
+                  {renderGiftPreview(activeGift)}
+                  {activeGift.commentPreview && (
+                    <p className="mt-3 text-xs italic text-[var(--text-secondary)]">
+                      &ldquo;{activeGift.commentPreview}&rdquo;
+                    </p>
+                  )}
+                  <div className="mt-5 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveGift(null)
+                        setShowConfetti(false)
+                      }}
+                      className="h-9 flex-1 rounded-lg bg-[var(--text-primary)] text-xs font-semibold text-[var(--bg-panel)] transition-opacity hover:opacity-90"
+                    >
+                      Yay Thanks!
+                    </button>
+                    {activeGift.giftKind !== 'tokens' && onOpenProfile && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveGift(null)
+                          setShowConfetti(false)
+                          onOpenProfile(uid)
+                        }}
+                        className="h-9 flex-1 rounded-lg bg-[var(--text-primary)] text-xs font-semibold text-[var(--bg-panel)] transition-opacity hover:opacity-90"
+                      >
+                        Go to Profile
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   )
 }

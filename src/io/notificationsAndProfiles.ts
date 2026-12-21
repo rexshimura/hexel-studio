@@ -55,6 +55,9 @@ export type NotificationType =
   | 'comment_reply'
   | 'comment_like'
   | 'follow'
+  | 'gift'
+
+export type GiftKind = 'tokens' | 'border' | 'banner' | 'background'
 
 export interface AppNotification {
   id: string
@@ -67,6 +70,12 @@ export interface AppNotification {
   commentPreview: string
   read: boolean
   createdAt: number
+  giftKind?: GiftKind
+  giftItemId?: string
+  giftItemKey?: string
+  giftAmount?: number
+  giftName?: string
+  giftClaimed?: boolean
 }
 
 export async function getAlphaEventActive(): Promise<boolean> {
@@ -443,30 +452,127 @@ export async function createNotification(params: {
   )
 }
 
+function mapNotificationDoc(id: string, d: Partial<AppNotification>): AppNotification {
+  return {
+    id,
+    type: d.type || 'post_like',
+    actorUid: d.actorUid || '',
+    actorName: d.actorName || 'Someone',
+    actorPhotoURL: d.actorPhotoURL || '',
+    postId: d.postId || '',
+    postTitle: d.postTitle || 'Untitled',
+    commentPreview: d.commentPreview || '',
+    read: Boolean(d.read),
+    createdAt: typeof d.createdAt === 'number' ? d.createdAt : 0,
+    ...(d.type === 'gift'
+      ? {
+          giftKind: d.giftKind,
+          giftItemId: d.giftItemId || '',
+          giftItemKey: d.giftItemKey || '',
+          giftAmount: typeof d.giftAmount === 'number' ? d.giftAmount : 0,
+          giftName: d.giftName || '',
+          giftClaimed: Boolean(d.giftClaimed),
+        }
+      : {}),
+  }
+}
+
+export async function sendGiftNotification(params: {
+  recipientUid: string
+  giftKind: GiftKind
+  giftName: string
+  giftItemId?: string
+  giftItemKey?: string
+  giftAmount?: number
+  message?: string
+}): Promise<void> {
+  if (!db || !params.recipientUid) throw new Error('Missing recipient')
+  const payload: Record<string, unknown> = {
+    type: 'gift',
+    actorUid: 'system',
+    actorName: 'Hexel',
+    actorPhotoURL: '',
+    commentPreview: (params.message || '').trim().slice(0, 160),
+    read: false,
+    createdAt: Date.now(),
+    giftKind: params.giftKind,
+    giftName: params.giftName.trim().slice(0, 120),
+    giftClaimed: false,
+  }
+  if (params.giftKind === 'tokens') {
+    const amount = Math.max(1, Math.min(1000000, Math.round(params.giftAmount ?? 0)))
+    payload.giftAmount = amount
+    payload.giftItemId = ''
+    payload.giftItemKey = ''
+  } else {
+    payload.giftAmount = 0
+    payload.giftItemId = (params.giftItemId || '').slice(0, 64)
+    payload.giftItemKey = (params.giftItemKey || '').slice(0, 80)
+  }
+  await addDoc(collection(db, 'users', params.recipientUid, 'notifications'), payload)
+}
+
+export async function claimGiftNotification(notif: AppNotification): Promise<{
+  alreadyOwned?: boolean
+  hexTokens?: number
+  ownedItems?: string[]
+}> {
+  const fbUser = auth?.currentUser
+  if (!db || !fbUser || notif.type !== 'gift' || notif.giftClaimed) {
+    return {}
+  }
+  const notifRef = doc(db, 'users', fbUser.uid, 'notifications', notif.id)
+  const userRef = doc(db, 'users', fbUser.uid)
+  const userSnap = await getDoc(userRef)
+  if (!userSnap.exists()) {
+    throw new Error('Account profile not ready yet. Please refresh and try again.')
+  }
+  const d = userSnap.data() as { hexTokens?: unknown; ownedItems?: unknown }
+  const currentTokens =
+    typeof d.hexTokens === 'number' && Number.isFinite(d.hexTokens)
+      ? Math.max(0, Math.floor(d.hexTokens))
+      : 0
+  const currentOwned = Array.isArray(d.ownedItems)
+    ? d.ownedItems.filter((x): x is string => typeof x === 'string')
+    : []
+
+  const batch = writeBatch(db)
+  batch.update(notifRef, { giftClaimed: true, read: true })
+
+  if (notif.giftKind === 'tokens') {
+    const grant = Math.max(0, Math.min(1000000, Math.round(notif.giftAmount ?? 0)))
+    const nextTokens = Math.min(10000000, currentTokens + grant)
+    batch.update(userRef, {
+      hexTokens: nextTokens,
+      lastClaimedGiftId: notif.id,
+    })
+    await batch.commit()
+    return { hexTokens: nextTokens, ownedItems: currentOwned }
+  }
+
+  const key = (notif.giftItemKey || '').trim()
+  const alreadyOwned = Boolean(key && currentOwned.includes(key))
+  const nextOwned = alreadyOwned || !key ? currentOwned : [...currentOwned, key].slice(0, 200)
+  batch.update(userRef, {
+    ownedItems: nextOwned,
+    lastClaimedGiftId: notif.id,
+  })
+  await batch.commit()
+  return { alreadyOwned, hexTokens: currentTokens, ownedItems: nextOwned }
+}
+
 export async function listMyNotifications(): Promise<AppNotification[]> {
   const fbUser = auth?.currentUser
   if (!db || !fbUser) return []
   const q = query(
     collection(db, 'users', fbUser.uid, 'notifications'),
     orderBy('createdAt', 'desc'),
-    limit(30)
+    limit(40)
   )
   const snap = await getDocs(q)
   const list: AppNotification[] = []
   snap.forEach((docSnap) => {
-    const d = docSnap.data() as Partial<AppNotification>
-    list.push({
-      id: docSnap.id,
-      type: d.type || 'post_like',
-      actorUid: d.actorUid || '',
-      actorName: d.actorName || 'Someone',
-      actorPhotoURL: d.actorPhotoURL || '',
-      postId: d.postId || '',
-      postTitle: d.postTitle || 'Untitled',
-      commentPreview: d.commentPreview || '',
-      read: Boolean(d.read),
-      createdAt: typeof d.createdAt === 'number' ? d.createdAt : 0,
-    })
+    list.push(mapNotificationDoc(docSnap.id, docSnap.data() as Partial<AppNotification>))
   })
   return list
 }
@@ -513,21 +619,8 @@ export function subscribeToMyNotifications(
     (snap) => {
       const list: AppNotification[] = []
       const added: AppNotification[] = []
-      const mapDoc = (docSnap: (typeof snap.docs)[number]): AppNotification => {
-        const d = docSnap.data() as Partial<AppNotification>
-        return {
-          id: docSnap.id,
-          type: d.type || 'post_like',
-          actorUid: d.actorUid || '',
-          actorName: d.actorName || 'Someone',
-          actorPhotoURL: d.actorPhotoURL || '',
-          postId: d.postId || '',
-          postTitle: d.postTitle || 'Untitled',
-          commentPreview: d.commentPreview || '',
-          read: Boolean(d.read),
-          createdAt: typeof d.createdAt === 'number' ? d.createdAt : 0,
-        }
-      }
+      const mapDoc = (docSnap: (typeof snap.docs)[number]): AppNotification =>
+        mapNotificationDoc(docSnap.id, docSnap.data() as Partial<AppNotification>)
       snap.forEach((docSnap) => list.push(mapDoc(docSnap)))
       if (initialized) {
         snap.docChanges().forEach((change) => {

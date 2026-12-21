@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Check,
+  ChevronDown,
   FolderKanban,
   Globe,
   Link2,
@@ -126,6 +127,8 @@ export function UserProfilePage({
   const [expandedPost, setExpandedPost] = useState<CommunityPost | null>(null)
   const [copiedPostLink, setCopiedPostLink] = useState(false)
   const [avatarFailed, setAvatarFailed] = useState(false)
+  const [headerAvatarFailed, setHeaderAvatarFailed] = useState(false)
+  const [myPublicProfile, setMyPublicProfile] = useState<PublicProfile | null>(null)
   const [failedListAvatars, setFailedListAvatars] = useState<Record<string, boolean>>({})
   const [copiedLink, setCopiedLink] = useState(false)
 
@@ -167,7 +170,7 @@ export function UserProfilePage({
       setFollowing(fwing)
 
       if (user?.uid) {
-        const [liked, myFwing, myFwers] = await Promise.all([
+        const [liked, myFwing, myFwers, myProf] = await Promise.all([
           userPosts.length > 0
             ? loadLikedPostIds(
                 userPosts.map((p) => p.id),
@@ -176,14 +179,18 @@ export function UserProfilePage({
             : Promise.resolve(new Set<string>()),
           user.uid === profileUid ? Promise.resolve(fwing) : listFollowing(user.uid),
           user.uid === profileUid ? Promise.resolve(fwers) : listFollowers(user.uid),
+          user.uid === profileUid ? Promise.resolve(prof) : getPublicProfile(user.uid),
         ])
         setLikedIds(liked)
         setMyFollowingIds(new Set(myFwing.map((x) => x.uid)))
         setMyFollowerIds(new Set(myFwers.map((x) => x.uid)))
+        setMyPublicProfile(myProf)
       } else {
         setLikedIds(new Set())
         setMyFollowingIds(new Set())
         setMyFollowerIds(new Set())
+        setMyPublicProfile(null)
+        setMyPublicProfile(null)
       }
     } finally {
       setLoading(false)
@@ -499,7 +506,7 @@ export function UserProfilePage({
         />
       )}
       {/* Header matching Projects & Community */}
-      <header className="relative z-10 flex h-14 shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--bg-panel)]/95 px-6 backdrop-blur-sm">
+      <header className="relative z-30 flex h-14 shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--bg-panel)]/95 px-6 backdrop-blur-sm">
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -586,7 +593,50 @@ export function UserProfilePage({
           >
             {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
-          {!isSignedIn && (
+          {isSignedIn && user ? (
+            <button
+              type="button"
+              onClick={() => onOpenProfile(user.uid)}
+              className="hidden h-9 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] py-1 pr-2.5 pl-1.5 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] sm:inline-flex"
+              title="Go to your profile"
+            >
+              {(() => {
+                const myBorderId = (isOwnProfile ? publicProfile?.border : myPublicProfile?.border) || ''
+                const myBorder = myBorderId ? borderMap.get(myBorderId) : undefined
+                return (
+                  <span className={`relative flex shrink-0 items-center justify-center ${myBorder ? 'mx-0.5 h-5 w-5' : 'h-6 w-6'}`}>
+                    {user.photoURL && !headerAvatarFailed ? (
+                      <img
+                        src={user.photoURL}
+                        alt={user.name}
+                        referrerPolicy="no-referrer"
+                        onError={() => setHeaderAvatarFailed(true)}
+                        className="h-full w-full rounded-full object-cover"
+                      />
+                    ) : (
+                      <span className="flex h-full w-full items-center justify-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-white">
+                        {user.name.slice(0, 1).toUpperCase()}
+                      </span>
+                    )}
+                    {myBorder && (
+                      <img
+                        src={myBorder.src}
+                        alt=""
+                        aria-hidden="true"
+                        draggable={false}
+                        style={getBorderOverlayStyle(myBorder, borderTransforms)}
+                        className="pointer-events-none absolute max-w-none select-none"
+                      />
+                    )}
+                  </span>
+                )
+              })()}
+              <span className="max-w-28 truncate text-xs font-medium text-[var(--text-primary)]">
+                {user.name}
+              </span>
+              <ChevronDown className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+            </button>
+          ) : (
             <button
               type="button"
               onClick={onOpenAuth}

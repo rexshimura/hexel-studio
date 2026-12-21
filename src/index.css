@@ -595,9 +595,38 @@ body,
   .animate-token-pop-gain,
   .animate-token-pop-spend,
   .animate-token-delta,
-  .animate-token-absorb {
+  .animate-token-absorb,
+  .animate-gift-wiggle {
     animation: none !important;
   }
+}
+
+@keyframes gift-wiggle {
+  0%,
+  55%,
+  100% {
+    transform: translateY(0) rotate(0deg) scale(1);
+  }
+  62% {
+    transform: translateY(-5px) rotate(-10deg) scale(1.06);
+  }
+  70% {
+    transform: translateY(-7px) rotate(10deg) scale(1.08);
+  }
+  78% {
+    transform: translateY(-4px) rotate(-7deg) scale(1.05);
+  }
+  86% {
+    transform: translateY(-2px) rotate(5deg) scale(1.02);
+  }
+  93% {
+    transform: translateY(0) rotate(-2deg) scale(1);
+  }
+}
+
+.animate-gift-wiggle {
+  animation: gift-wiggle 2.2s ease-in-out infinite;
+  transform-origin: center bottom;
 }
 
 /* Auto-invert the light 3D Hex Token icon on light-mode surfaces for crisp contrast */

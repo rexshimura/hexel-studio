@@ -12,8 +12,9 @@ service cloud.firestore {
     // Access: Owner or verified admin can read; owner can create (hexTokens omitted or 0,
     //         ownedItems omitted or empty); owner can update profile fields without changing
     //         hexTokens/ownedItems, or spend hexTokens (cannot increase) and append to
-    //         ownedItems; verified admin can update hexTokens/ownedItems on any user doc;
-    //         admin can delete.
+    //         ownedItems, or atomically claim an unclaimed system gift notification via
+    //         writeBatch (lastClaimedGiftId); verified admin can update hexTokens/ownedItems
+    //         on any user doc; admin can delete.
     //
     // Fields:
     //   - uid: string (required, immutable, must equal userId, 1..128 chars)
@@ -23,8 +24,9 @@ service cloud.firestore {
     //   - projectCount: number (required, 0..10000)
     //   - lastSeenAt: number (required, > 0 epoch ms timestamp)
     //   - createdAt: number (required, immutable, > 0 epoch ms timestamp)
-    //   - hexTokens: number (optional, 0..10000000; owners cannot self-grant or increase)
-    //   - ownedItems: list (optional, 0..200 items; owners can only append)
+    //   - hexTokens: number (optional, 0..10000000; owners cannot self-grant or increase except via verified gift claim)
+    //   - ownedItems: list (optional, 0..200 items; owners can only append or claim a verified gift item)
+    //   - lastClaimedGiftId: string (optional, 0..128 chars; used to bind atomic gift claims)
     //
     // Collection: publicProfiles/{userId}
     // Document ID: userId (string, matches `uid` field)
@@ -68,19 +70,28 @@ service cloud.firestore {
     //
     // Collection: users/{userId}/notifications/{notifId}
     // Document ID: notifId (auto-generated or client-provided string)
-    // Access: Owner read/update (`read` field only)/delete; any authenticated user except
-    //         owner may create with actorUid == request.auth.uid and read == false.
+    // Access: Owner read/update (`read` only, or claiming a `gift` by changing `giftClaimed`
+    //         from false to true and optionally `read` to true)/delete; any authenticated user
+    //         except owner may create non-gift notifications with actorUid == request.auth.uid
+    //         and read == false; verified admin may create `gift` notifications with
+    //         actorUid == 'system', actorName == 'Hexel', read == false, giftClaimed == false.
     //
     // Fields:
-    //   - type: string (required, immutable, 'post_like' | 'post_comment' | 'comment_reply' | 'comment_like' | 'follow')
-    //   - actorUid: string (required, immutable, equals request.auth.uid on create, 1..128 chars)
-    //   - actorName: string (required, immutable, 1..120 chars)
+    //   - type: string (required, immutable, 'post_like' | 'post_comment' | 'comment_reply' | 'comment_like' | 'follow' | 'gift')
+    //   - actorUid: string (required, immutable, equals request.auth.uid on non-gift create or 'system' on gift create, 1..128 chars)
+    //   - actorName: string (required, immutable, 1..120 chars; 'Hexel' on gift create)
     //   - actorPhotoURL: string (optional, immutable, 0..1000 chars)
     //   - postId: string (optional, immutable, 0..128 chars)
     //   - postTitle: string (optional, immutable, 0..120 chars)
     //   - commentPreview: string (optional, immutable, 0..160 chars)
     //   - read: bool (required; must equal false on create)
     //   - createdAt: number (required, immutable, > 0 epoch ms timestamp)
+    //   - giftKind: string (optional, immutable, 'tokens' | 'border' | 'banner' | 'background')
+    //   - giftItemId: string (optional, immutable, 0..64 chars)
+    //   - giftItemKey: string (optional, immutable, 0..80 chars)
+    //   - giftAmount: number (optional, immutable, 0..1000000)
+    //   - giftName: string (optional, immutable, 0..120 chars)
+    //   - giftClaimed: bool (optional; must be false on gift create, owner may flip false -> true once)
     //
     // Collection: users/{userId}/projects/{projectId}
     // Document ID: projectId (string, matches optional `id` field)
@@ -336,7 +347,8 @@ service cloud.firestore {
         'lastSeenAt',
         'createdAt',
         'hexTokens',
-        'ownedItems'
+        'ownedItems',
+        'lastClaimedGiftId'
       ];
 
       let requiredFields = [
@@ -358,7 +370,8 @@ service cloud.firestore {
         data.lastSeenAt is number && data.lastSeenAt > 0 &&
         data.createdAt is number && data.createdAt > 0 &&
         (!('hexTokens' in data) || (data.hexTokens is number && data.hexTokens >= 0 && data.hexTokens <= 10000000)) &&
-        (!('ownedItems' in data) || (data.ownedItems is list && data.ownedItems.size() <= 200));
+        (!('ownedItems' in data) || (data.ownedItems is list && data.ownedItems.size() <= 200)) &&
+        (!('lastClaimedGiftId' in data) || isValidString(data.lastClaimedGiftId, 0, 128));
     }
 
     function isValidOwnerHexTokenUpdate() {
@@ -379,6 +392,66 @@ service cloud.firestore {
               request.resource.data.ownedItems.size() >= resource.data.ownedItems.size())
       );
       return hexOk && itemsOk;
+    }
+
+    function isValidTokenGiftClaim(beforeGift, affected) {
+      let prevTokens = ('hexTokens' in resource.data && resource.data.hexTokens is number)
+        ? resource.data.hexTokens
+        : 0;
+      let amount = beforeGift.giftAmount;
+      let expectedTokens = (prevTokens + amount > 10000000) ? 10000000 : (prevTokens + amount);
+      return 'giftKind' in beforeGift &&
+        beforeGift.giftKind == 'tokens' &&
+        'giftAmount' in beforeGift &&
+        amount is number &&
+        amount >= 0 &&
+        amount <= 1000000 &&
+        affected.hasOnly(['hexTokens', 'lastClaimedGiftId']) &&
+        'hexTokens' in request.resource.data &&
+        request.resource.data.hexTokens == expectedTokens;
+    }
+
+    function isValidItemGiftClaim(beforeGift, affected) {
+      let prevItems = ('ownedItems' in resource.data && resource.data.ownedItems is list)
+        ? resource.data.ownedItems
+        : [];
+      let itemKey = beforeGift.giftItemKey;
+      let alreadyOwned = itemKey in prevItems;
+      return 'giftKind' in beforeGift &&
+        beforeGift.giftKind in ['border', 'banner', 'background'] &&
+        'giftItemKey' in beforeGift &&
+        isValidString(itemKey, 1, 80) &&
+        affected.hasOnly(['ownedItems', 'lastClaimedGiftId']) &&
+        (
+          (alreadyOwned && (
+            !affected.hasAny(['ownedItems']) ||
+            request.resource.data.ownedItems == prevItems
+          )) ||
+          (!alreadyOwned &&
+            'ownedItems' in request.resource.data &&
+            request.resource.data.ownedItems == prevItems.concat([itemKey]) &&
+            request.resource.data.ownedItems.size() <= 200)
+        );
+    }
+
+    function isValidOwnerGiftClaimUpdate(userId) {
+      let giftId = request.resource.data.lastClaimedGiftId;
+      let giftPath = /databases/$(database)/documents/users/$(userId)/notifications/$(giftId);
+      let beforeGift = get(giftPath).data;
+      let afterGift = getAfter(giftPath).data;
+      let affected = request.resource.data.diff(resource.data).affectedKeys();
+
+      return 'lastClaimedGiftId' in request.resource.data &&
+        isValidString(giftId, 1, 128) &&
+        !giftId.matches('.*/.*') &&
+        exists(giftPath) &&
+        existsAfter(giftPath) &&
+        beforeGift.type == 'gift' &&
+        'giftClaimed' in beforeGift &&
+        beforeGift.giftClaimed == false &&
+        'giftClaimed' in afterGift &&
+        afterGift.giftClaimed == true &&
+        (isValidTokenGiftClaim(beforeGift, affected) || isValidItemGiftClaim(beforeGift, affected));
     }
 
     function isValidPublicProfile(data, userId) {
@@ -468,7 +541,13 @@ service cloud.firestore {
         'postTitle',
         'commentPreview',
         'read',
-        'createdAt'
+        'createdAt',
+        'giftKind',
+        'giftItemId',
+        'giftItemKey',
+        'giftAmount',
+        'giftName',
+        'giftClaimed'
       ];
 
       let requiredFields = [
@@ -481,7 +560,7 @@ service cloud.firestore {
 
       return hasOnlyAllowedFields(allowedFields) &&
         hasRequiredFields(requiredFields) &&
-        data.type in ['post_like', 'post_comment', 'comment_reply', 'comment_like', 'follow'] &&
+        data.type in ['post_like', 'post_comment', 'comment_reply', 'comment_like', 'follow', 'gift'] &&
         isValidString(data.actorUid, 1, 128) &&
         isValidString(data.actorName, 1, 120) &&
         (!('actorPhotoURL' in data) || isValidString(data.actorPhotoURL, 0, 1000)) &&
@@ -489,7 +568,13 @@ service cloud.firestore {
         (!('postTitle' in data) || isValidString(data.postTitle, 0, 120)) &&
         (!('commentPreview' in data) || isValidString(data.commentPreview, 0, 160)) &&
         data.read is bool &&
-        data.createdAt is number && data.createdAt > 0;
+        data.createdAt is number && data.createdAt > 0 &&
+        (!('giftKind' in data) || data.giftKind in ['tokens', 'border', 'banner', 'background']) &&
+        (!('giftItemId' in data) || isValidString(data.giftItemId, 0, 64)) &&
+        (!('giftItemKey' in data) || isValidString(data.giftItemKey, 0, 80)) &&
+        (!('giftAmount' in data) || (data.giftAmount is number && data.giftAmount >= 0 && data.giftAmount <= 1000000)) &&
+        (!('giftName' in data) || isValidString(data.giftName, 0, 120)) &&
+        (!('giftClaimed' in data) || data.giftClaimed is bool);
     }
 
     function isValidFeedback(data) {
@@ -657,8 +742,12 @@ service cloud.firestore {
 
       allow update: if (isOwner(userId) &&
           isValidUserProfile(request.resource.data, userId) &&
-          areImmutableFieldsUnchanged(['uid', 'createdAt']) &&
+          areImmutableFieldsUnchanged(['uid', 'createdAt', 'lastClaimedGiftId']) &&
           isValidOwnerHexTokenUpdate()) ||
+        (isOwner(userId) &&
+          isValidUserProfile(request.resource.data, userId) &&
+          areImmutableFieldsUnchanged(['uid', 'createdAt']) &&
+          isValidOwnerGiftClaimUpdate(userId)) ||
         (isAdmin() &&
           isValidUserProfile(request.resource.data, userId) &&
           areImmutableFieldsUnchanged(['uid', 'createdAt']));
@@ -727,15 +816,45 @@ service cloud.firestore {
     match /users/{userId}/notifications/{notifId} {
       allow read: if isOwner(userId);
 
-      allow create: if isAuthenticated() &&
-        isValidNotification(request.resource.data) &&
-        request.resource.data.actorUid == request.auth.uid &&
-        request.auth.uid != userId &&
-        request.resource.data.read == false;
+      allow create: if (isAuthenticated() &&
+          isValidNotification(request.resource.data) &&
+          request.resource.data.type != 'gift' &&
+          request.resource.data.actorUid == request.auth.uid &&
+          request.auth.uid != userId &&
+          request.resource.data.read == false &&
+          !request.resource.data.keys().hasAny(['giftKind', 'giftItemId', 'giftItemKey', 'giftAmount', 'giftName', 'giftClaimed'])) ||
+        (isAdmin() &&
+          isValidNotification(request.resource.data) &&
+          request.resource.data.type == 'gift' &&
+          request.resource.data.actorUid == 'system' &&
+          request.resource.data.actorName == 'Hexel' &&
+          request.resource.data.read == false &&
+          'giftClaimed' in request.resource.data &&
+          request.resource.data.giftClaimed == false &&
+          'giftKind' in request.resource.data &&
+          (
+            (request.resource.data.giftKind == 'tokens' &&
+              'giftAmount' in request.resource.data) ||
+            (request.resource.data.giftKind in ['border', 'banner', 'background'] &&
+              'giftItemKey' in request.resource.data &&
+              request.resource.data.giftItemKey.size() > 0)
+          ));
 
       allow update: if isOwner(userId) &&
         isValidNotification(request.resource.data) &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+        (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']) ||
+          (
+            resource.data.type == 'gift' &&
+            'giftClaimed' in resource.data &&
+            resource.data.giftClaimed == false &&
+            'giftClaimed' in request.resource.data &&
+            request.resource.data.giftClaimed == true &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['giftClaimed', 'read']) &&
+            (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['read']) ||
+              request.resource.data.read == true)
+          )
+        );
 
       allow delete: if isOwner(userId);
     }

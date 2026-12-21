@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ExternalLink,
   FolderKanban,
+  Gift,
   LayoutDashboard,
   Loader2,
   Lock,
@@ -30,6 +31,7 @@ import {
 } from '@/io/adminAndFeedback'
 import { AdminAssetManagement } from '@/components/AdminAssetManagement'
 import { AdminBordersEditor } from '@/components/AdminBordersEditor'
+import { AdminSendGiftModal } from '@/components/AdminSendGiftModal'
 import { getAlphaEventActive, setAlphaEventActive } from '@/io/notificationsAndProfiles'
 
 const ADMIN_EMAIL = 'mortpauljpm03@gmail.com'
@@ -92,6 +94,7 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
   const [alphaEventActive, setAlphaEventActiveState] = useState(true)
   const [savingEvent, setSavingEvent] = useState(false)
   const [selectedUser, setSelectedUser] = useState<AdminUserRecord | null>(null)
+  const [giftModalUser, setGiftModalUser] = useState<AdminUserRecord | null>(null)
   const [tokenModalUser, setTokenModalUser] = useState<AdminUserRecord | null>(null)
   const [tokenActionMode, setTokenActionMode] = useState<'add' | 'set'>('add')
   const [draftTokens, setDraftTokens] = useState('100')
@@ -759,6 +762,15 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
                                 >
                                   Give
                                 </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setGiftModalUser(u)}
+                                  className="inline-flex h-6 items-center gap-1 rounded-md border border-[var(--accent)]/35 bg-[var(--accent)]/10 px-2 text-[10px] font-semibold text-[var(--accent)] transition-colors hover:bg-[var(--accent)] hover:text-white"
+                                  title={`Send a Gift from Hexel to ${u.name}`}
+                                >
+                                  <Gift className="h-3 w-3" />
+                                  <span>Gift</span>
+                                </button>
                               </div>
                             </td>
                             <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-[var(--text-secondary)]">
@@ -1190,6 +1202,13 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
           </div>
         )
       })()}
+
+      {giftModalUser && (
+        <AdminSendGiftModal
+          recipient={giftModalUser}
+          onClose={() => setGiftModalUser(null)}
+        />
+      )}
     </div>
   )
 }
