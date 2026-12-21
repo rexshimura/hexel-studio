@@ -20,6 +20,8 @@ export interface AdminUserRecord {
   projectCount: number
   lastSeenAt: number
   createdAt: number
+  hexTokens?: number
+  ownedItems?: string[]
 }
 
 export type FeedbackCategory = 'general' | 'bug' | 'feature'
@@ -133,6 +135,10 @@ export async function listAllUsersForAdmin(): Promise<AdminUserRecord[]> {
       projectCount: typeof d.projectCount === 'number' ? d.projectCount : 0,
       lastSeenAt: typeof d.lastSeenAt === 'number' ? d.lastSeenAt : 0,
       createdAt: typeof d.createdAt === 'number' ? d.createdAt : 0,
+      hexTokens: typeof d.hexTokens === 'number' && Number.isFinite(d.hexTokens) ? Math.max(0, Math.floor(d.hexTokens)) : 0,
+      ownedItems: Array.isArray(d.ownedItems)
+        ? d.ownedItems.filter((x): x is string => typeof x === 'string')
+        : [],
     })
   })
   return users.sort((a, b) => b.lastSeenAt - a.lastSeenAt)
@@ -173,4 +179,11 @@ export async function updateFeedbackStatus(
 export async function deleteFeedback(id: string): Promise<void> {
   if (!db) return
   await deleteDoc(doc(db, 'feedback', id))
+}
+
+export async function adminSetUserHexTokens(uid: string, hexTokens: number): Promise<number> {
+  if (!db || !uid) throw new Error('Database unavailable')
+  const safe = Math.max(0, Math.min(10_000_000, Math.round(hexTokens)))
+  await updateDoc(doc(db, 'users', uid), { hexTokens: safe })
+  return safe
 }

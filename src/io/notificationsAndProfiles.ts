@@ -15,6 +15,19 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore'
 import { auth, db } from '@/lib/firebase'
+import {
+  AVATAR_BORDERS,
+  sanitizeBorderPrices,
+  sanitizeBorderTransforms,
+  sanitizeCustomBorders,
+  sanitizeHiddenBorderIds,
+  sanitizeItemMeta,
+  writeCachedBorderConfig,
+  type AvatarBorderDef,
+  type BorderConfigData,
+  type BorderTransformsMap,
+  type ItemStoreMeta,
+} from '@/utils/profileCosmetics'
 
 export interface PublicProfile {
   uid: string
@@ -22,6 +35,10 @@ export interface PublicProfile {
   photoURL: string
   bio: string
   badges: string[]
+  border: string
+  banner: string
+  bannerColor: string
+  background: string
   updatedAt: number
 }
 
@@ -66,6 +83,132 @@ export async function setAlphaEventActive(active: boolean): Promise<void> {
     alphaBadgeEventActive: active,
     updatedAt: Date.now(),
   })
+}
+
+export async function getBorderConfig(): Promise<BorderConfigData> {
+  if (!db) {
+    return { transforms: {}, customBorders: [], hiddenBorderIds: [], borderPrices: {}, itemMeta: {} }
+  }
+  const snap = await getDoc(doc(db, 'config', 'borders')).catch(() => null)
+  if (!snap || !snap.exists()) {
+    return { transforms: {}, customBorders: [], hiddenBorderIds: [], borderPrices: {}, itemMeta: {} }
+  }
+  const data = snap.data() as {
+    transforms?: unknown
+    customBorders?: unknown
+    hiddenBorderIds?: unknown
+    borderPrices?: unknown
+    itemMeta?: unknown
+  }
+  const customBorders = sanitizeCustomBorders(data.customBorders)
+  const transforms = sanitizeBorderTransforms(data.transforms, [
+    ...AVATAR_BORDERS,
+    ...customBorders,
+  ])
+  const hiddenBorderIds = sanitizeHiddenBorderIds(data.hiddenBorderIds)
+  const borderPrices = sanitizeBorderPrices(data.borderPrices)
+  const itemMeta = sanitizeItemMeta(data.itemMeta)
+  const clean = { transforms, customBorders, hiddenBorderIds, borderPrices, itemMeta }
+  writeCachedBorderConfig(clean)
+  return clean
+}
+
+export async function saveBorderConfig(cfg: BorderConfigData): Promise<BorderConfigData> {
+  const customBorders = sanitizeCustomBorders(cfg.customBorders)
+  const transforms = sanitizeBorderTransforms(cfg.transforms, [
+    ...AVATAR_BORDERS,
+    ...customBorders,
+  ])
+  const hiddenBorderIds = sanitizeHiddenBorderIds(cfg.hiddenBorderIds)
+  const borderPrices = sanitizeBorderPrices(cfg.borderPrices)
+  const itemMeta = sanitizeItemMeta(cfg.itemMeta)
+  const clean = { transforms, customBorders, hiddenBorderIds, borderPrices, itemMeta }
+  writeCachedBorderConfig(clean)
+  if (!db) return clean
+  await setDoc(doc(db, 'config', 'borders'), {
+    transforms,
+    customBorders,
+    hiddenBorderIds,
+    borderPrices,
+    itemMeta,
+    updatedAt: Date.now(),
+  })
+  return clean
+}
+
+export interface UserWallet {
+  hexTokens: number
+  ownedItems: string[]
+}
+
+export function subscribeUserWallet(
+  uid: string,
+  onChange: (wallet: UserWallet) => void
+): Unsubscribe {
+  if (!db || !uid) return () => {}
+  return onSnapshot(
+    doc(db, 'users', uid),
+    (snap) => {
+      if (!snap.exists()) {
+        onChange({ hexTokens: 0, ownedItems: [] })
+        return
+      }
+      const d = snap.data() as { hexTokens?: unknown; ownedItems?: unknown }
+      onChange({
+        hexTokens: typeof d.hexTokens === 'number' && Number.isFinite(d.hexTokens) ? Math.max(0, Math.floor(d.hexTokens)) : 0,
+        ownedItems: Array.isArray(d.ownedItems)
+          ? d.ownedItems.filter((x): x is string => typeof x === 'string')
+          : [],
+      })
+    },
+    () => {
+      onChange({ hexTokens: 0, ownedItems: [] })
+    }
+  )
+}
+
+export async function purchaseCosmeticItems(params: {
+  uid: string
+  cost: number
+  itemKeys: string[]
+}): Promise<UserWallet> {
+  if (!db || !params.uid) throw new Error('Not signed in')
+  const ref = doc(db, 'users', params.uid)
+  const snap = await getDoc(ref)
+  const d = (snap.exists() ? snap.data() : {}) as { hexTokens?: unknown; ownedItems?: unknown }
+  const currentTokens =
+    typeof d.hexTokens === 'number' && Number.isFinite(d.hexTokens)
+      ? Math.max(0, Math.floor(d.hexTokens))
+      : 0
+  const currentOwned = Array.isArray(d.ownedItems)
+    ? d.ownedItems.filter((x): x is string => typeof x === 'string')
+    : []
+  if (params.cost > currentTokens) {
+    throw new Error('Not enough Hex Tokens.')
+  }
+  const nextOwned = Array.from(new Set([...currentOwned, ...params.itemKeys])).slice(0, 200)
+  const nextTokens = Math.max(0, currentTokens - Math.max(0, Math.round(params.cost)))
+  await updateDoc(ref, {
+    hexTokens: nextTokens,
+    ownedItems: nextOwned,
+  })
+  return { hexTokens: nextTokens, ownedItems: nextOwned }
+}
+
+export async function getBorderTransforms(): Promise<BorderTransformsMap> {
+  return (await getBorderConfig()).transforms
+}
+
+export async function saveBorderTransforms(
+  transforms: BorderTransformsMap,
+  customBorders: AvatarBorderDef[] = [],
+  hiddenBorderIds: string[] = [],
+  borderPrices: Record<string, number> = {},
+  itemMeta: Record<string, ItemStoreMeta> = {}
+): Promise<BorderTransformsMap> {
+  return (
+    await saveBorderConfig({ transforms, customBorders, hiddenBorderIds, borderPrices, itemMeta })
+  ).transforms
 }
 
 export async function upsertPublicProfile(params: {
@@ -138,6 +281,32 @@ export async function updatePublicProfileBio(params: {
   )
 }
 
+export async function updatePublicProfileCosmetics(params: {
+  uid: string
+  name: string
+  photoURL?: string | null
+  border: string
+  banner: string
+  bannerColor: string
+  background: string
+}): Promise<void> {
+  if (!db || !params.uid) return
+  await setDoc(
+    doc(db, 'publicProfiles', params.uid),
+    {
+      uid: params.uid,
+      name: (params.name.trim() || 'Creator').slice(0, 120),
+      photoURL: (params.photoURL || '').slice(0, 1000),
+      border: params.border.slice(0, 64),
+      banner: params.banner.slice(0, 64),
+      bannerColor: params.bannerColor.slice(0, 16),
+      background: params.background.slice(0, 64),
+      updatedAt: Date.now(),
+    },
+    { merge: true }
+  )
+}
+
 export async function getPublicProfile(uid: string): Promise<PublicProfile | null> {
   if (!db || !uid) return null
   const snap = await getDoc(doc(db, 'publicProfiles', uid)).catch(() => null)
@@ -149,6 +318,10 @@ export async function getPublicProfile(uid: string): Promise<PublicProfile | nul
     photoURL: d.photoURL || '',
     bio: typeof d.bio === 'string' ? d.bio : '',
     badges: Array.isArray(d.badges) ? d.badges.filter((b): b is string => typeof b === 'string') : [],
+    border: typeof d.border === 'string' ? d.border : '',
+    banner: typeof d.banner === 'string' ? d.banner : '',
+    bannerColor: typeof d.bannerColor === 'string' ? d.bannerColor : '',
+    background: typeof d.background === 'string' ? d.background : '',
     updatedAt: typeof d.updatedAt === 'number' ? d.updatedAt : 0,
   }
 }

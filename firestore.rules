@@ -9,7 +9,11 @@ service cloud.firestore {
     //
     // Collection: users/{userId}
     // Document ID: userId (string, matches `uid` field)
-    // Access: Owner or verified admin can read; owner can create/update; admin can delete.
+    // Access: Owner or verified admin can read; owner can create (hexTokens omitted or 0,
+    //         ownedItems omitted or empty); owner can update profile fields without changing
+    //         hexTokens/ownedItems, or spend hexTokens (cannot increase) and append to
+    //         ownedItems; verified admin can update hexTokens/ownedItems on any user doc;
+    //         admin can delete.
     //
     // Fields:
     //   - uid: string (required, immutable, must equal userId, 1..128 chars)
@@ -19,6 +23,8 @@ service cloud.firestore {
     //   - projectCount: number (required, 0..10000)
     //   - lastSeenAt: number (required, > 0 epoch ms timestamp)
     //   - createdAt: number (required, immutable, > 0 epoch ms timestamp)
+    //   - hexTokens: number (optional, 0..10000000; owners cannot self-grant or increase)
+    //   - ownedItems: list (optional, 0..200 items; owners can only append)
     //
     // Collection: publicProfiles/{userId}
     // Document ID: userId (string, matches `uid` field)
@@ -31,6 +37,10 @@ service cloud.firestore {
     //   - name: string (required, 1..120 chars)
     //   - photoURL: string (optional, 0..1000 chars)
     //   - bio: string (optional, 0..160 chars)
+    //   - border: string (optional, 0..64 chars)
+    //   - banner: string (optional, 0..64 chars)
+    //   - bannerColor: string (optional, 0..16 chars)
+    //   - background: string (optional, 0..64 chars)
     //   - badges: list (optional, 0..10 items; owner may only grant 'alpha' during active event)
     //   - updatedAt: number (required, > 0 epoch ms timestamp)
     //
@@ -167,11 +177,19 @@ service cloud.firestore {
     //   - createdAt: number (required, immutable, > 0 epoch ms timestamp)
     //
     // Collection: config/{docId}
-    // Document ID: 'events'
-    // Access: Public read for `events`; verified admin only for create, update, and delete.
+    // Document ID: 'events' | 'borders'
+    // Access: Public read for `events` and `borders`; verified admin only for create, update, and delete.
     //
     // Fields (for `events`):
     //   - alphaBadgeEventActive: bool (required)
+    //   - updatedAt: number (required, > 0 epoch ms timestamp)
+    //
+    // Fields (for `borders`):
+    //   - transforms: map (required, size <= 64; expected shape { [borderId]: { scale, offsetX, offsetY } })
+    //   - customBorders: list (optional, max 32 items; admin-uploaded PNG avatar borders)
+    //   - hiddenBorderIds: list (optional, max 64 items; IDs of avatar borders hidden from users)
+    //   - borderPrices: map (optional, size <= 64; expected shape { [borderId]: number Hex Token price })
+    //   - itemMeta: map (optional, size <= 64; per-item percentage discounts and not-for-sale flags/reasons)
     //   - updatedAt: number (required, > 0 epoch ms timestamp)
     //
     // Note: Firestore enforces a hard 1 MiB maximum document size.
@@ -316,7 +334,9 @@ service cloud.firestore {
         'photoURL',
         'projectCount',
         'lastSeenAt',
-        'createdAt'
+        'createdAt',
+        'hexTokens',
+        'ownedItems'
       ];
 
       let requiredFields = [
@@ -336,7 +356,29 @@ service cloud.firestore {
         (!('photoURL' in data) || isValidString(data.photoURL, 0, 1000)) &&
         data.projectCount is number && data.projectCount >= 0 && data.projectCount <= 10000 &&
         data.lastSeenAt is number && data.lastSeenAt > 0 &&
-        data.createdAt is number && data.createdAt > 0;
+        data.createdAt is number && data.createdAt > 0 &&
+        (!('hexTokens' in data) || (data.hexTokens is number && data.hexTokens >= 0 && data.hexTokens <= 10000000)) &&
+        (!('ownedItems' in data) || (data.ownedItems is list && data.ownedItems.size() <= 200));
+    }
+
+    function isValidOwnerHexTokenUpdate() {
+      let affected = request.resource.data.diff(resource.data).affectedKeys();
+      let hexChanged = affected.hasAny(['hexTokens']);
+      let itemsChanged = affected.hasAny(['ownedItems']);
+      let hexOk = !hexChanged || (
+        'hexTokens' in resource.data &&
+        'hexTokens' in request.resource.data &&
+        request.resource.data.hexTokens <= resource.data.hexTokens &&
+        request.resource.data.hexTokens >= 0
+      );
+      let itemsOk = !itemsChanged || (
+        !('ownedItems' in resource.data)
+          ? ('ownedItems' in request.resource.data)
+          : ('ownedItems' in request.resource.data &&
+              request.resource.data.ownedItems.hasAll(resource.data.ownedItems) &&
+              request.resource.data.ownedItems.size() >= resource.data.ownedItems.size())
+      );
+      return hexOk && itemsOk;
     }
 
     function isValidPublicProfile(data, userId) {
@@ -345,6 +387,10 @@ service cloud.firestore {
         'name',
         'photoURL',
         'bio',
+        'border',
+        'banner',
+        'bannerColor',
+        'background',
         'badges',
         'updatedAt'
       ];
@@ -361,6 +407,10 @@ service cloud.firestore {
         isValidString(data.name, 1, 120) &&
         (!('photoURL' in data) || isValidString(data.photoURL, 0, 1000)) &&
         (!('bio' in data) || isValidString(data.bio, 0, 160)) &&
+        (!('border' in data) || isValidString(data.border, 0, 64)) &&
+        (!('banner' in data) || isValidString(data.banner, 0, 64)) &&
+        (!('bannerColor' in data) || isValidString(data.bannerColor, 0, 16)) &&
+        (!('background' in data) || isValidString(data.background, 0, 64)) &&
         (!('badges' in data) || (data.badges is list && data.badges.size() <= 10)) &&
         data.updatedAt is number && data.updatedAt > 0;
     }
@@ -369,6 +419,19 @@ service cloud.firestore {
       return hasOnlyAllowedFields(['alphaBadgeEventActive', 'updatedAt']) &&
         hasRequiredFields(['alphaBadgeEventActive', 'updatedAt']) &&
         data.alphaBadgeEventActive is bool &&
+        data.updatedAt is number &&
+        data.updatedAt > 0;
+    }
+
+    function isValidBorderConfig(data) {
+      return hasOnlyAllowedFields(['transforms', 'customBorders', 'hiddenBorderIds', 'borderPrices', 'itemMeta', 'updatedAt']) &&
+        hasRequiredFields(['transforms', 'updatedAt']) &&
+        data.transforms is map &&
+        data.transforms.size() <= 64 &&
+        (!('customBorders' in data) || (data.customBorders is list && data.customBorders.size() <= 32)) &&
+        (!('hiddenBorderIds' in data) || (data.hiddenBorderIds is list && data.hiddenBorderIds.size() <= 64)) &&
+        (!('borderPrices' in data) || (data.borderPrices is map && data.borderPrices.size() <= 64)) &&
+        (!('itemMeta' in data) || (data.itemMeta is map && data.itemMeta.size() <= 64)) &&
         data.updatedAt is number &&
         data.updatedAt > 0;
     }
@@ -588,11 +651,17 @@ service cloud.firestore {
       allow read: if isOwner(userId) || isAdmin();
 
       allow create: if isOwner(userId) &&
-        isValidUserProfile(request.resource.data, userId);
-
-      allow update: if isOwner(userId) &&
         isValidUserProfile(request.resource.data, userId) &&
-        areImmutableFieldsUnchanged(['uid', 'createdAt']);
+        (!('hexTokens' in request.resource.data) || request.resource.data.hexTokens == 0) &&
+        (!('ownedItems' in request.resource.data) || request.resource.data.ownedItems.size() == 0);
+
+      allow update: if (isOwner(userId) &&
+          isValidUserProfile(request.resource.data, userId) &&
+          areImmutableFieldsUnchanged(['uid', 'createdAt']) &&
+          isValidOwnerHexTokenUpdate()) ||
+        (isAdmin() &&
+          isValidUserProfile(request.resource.data, userId) &&
+          areImmutableFieldsUnchanged(['uid', 'createdAt']));
 
       allow delete: if isAdmin();
     }
@@ -786,16 +855,20 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // App Event Config
+    // App Event & Border Config
     // ===============================================================
 
     match /config/{docId} {
-      // Public read so landing/app knows whether the Alpha Badge Event is active.
-      allow read: if docId == 'events';
+      // Public read so landing/app knows whether the Alpha Badge Event is active
+      // and loads admin-configured avatar border transforms.
+      allow read: if docId == 'events' || docId == 'borders';
 
-      allow create, update: if docId == 'events' &&
-        isAdmin() &&
-        isValidEventConfig(request.resource.data);
+      allow create, update: if (docId == 'events' &&
+          isAdmin() &&
+          isValidEventConfig(request.resource.data)) ||
+        (docId == 'borders' &&
+          isAdmin() &&
+          isValidBorderConfig(request.resource.data));
 
       allow delete: if isAdmin();
     }
