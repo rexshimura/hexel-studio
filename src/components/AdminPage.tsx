@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ArrowLeft,
   CheckCircle2,
+  ExternalLink,
   FolderKanban,
   Lock,
   MessageSquare,
@@ -10,6 +11,7 @@ import {
   ShieldCheck,
   Trash2,
   Users,
+  X,
 } from 'lucide-react'
 import type { UserProfile } from '@/components/AuthModal'
 import {
@@ -56,6 +58,16 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
   const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({})
   const [alphaEventActive, setAlphaEventActiveState] = useState(true)
   const [savingEvent, setSavingEvent] = useState(false)
+  const [selectedUser, setSelectedUser] = useState<AdminUserRecord | null>(null)
+
+  useEffect(() => {
+    if (!selectedUser) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedUser(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [selectedUser])
 
   const loadData = useCallback(async () => {
     setLoadingData(true)
@@ -390,7 +402,12 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
                 </thead>
                 <tbody className="divide-y divide-[var(--border)]">
                   {filteredUsers.map((u) => (
-                    <tr key={u.uid} className="hover:bg-[var(--bg-hover)]/40">
+                    <tr
+                      key={u.uid}
+                      onClick={() => setSelectedUser(u)}
+                      className="cursor-pointer transition-colors hover:bg-[var(--bg-hover)]/60"
+                      title={`View ${u.name}'s profile`}
+                    >
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2.5">
                           {u.photoURL && !failedAvatars[u.uid] ? (
@@ -508,6 +525,56 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
           </div>
         )}
       </main>
+
+      {/* Embedded user profile modal */}
+      {selectedUser && (
+        <div className="animate-modal-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-[2px]">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${selectedUser.name}'s profile`}
+            className="animate-modal-pop-in flex h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-2xl"
+          >
+            <div className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--border)] px-4">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                  {selectedUser.name}
+                </span>
+                {selectedUser.email && (
+                  <span className="hidden truncate text-[11px] text-[var(--text-muted)] sm:inline">
+                    {selectedUser.email}
+                  </span>
+                )}
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <a
+                  href={`/u/${encodeURIComponent(selectedUser.uid)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  <span>Open full page</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setSelectedUser(null)}
+                  className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                  aria-label="Close profile preview"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <iframe
+              src={`/u/${encodeURIComponent(selectedUser.uid)}`}
+              title={`${selectedUser.name}'s Hexel profile`}
+              className="h-full w-full flex-1 border-0 bg-[var(--bg-app)]"
+            />
+          </div>
+        </div>
+      )}
     </div>
   )
 }
