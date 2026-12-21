@@ -401,8 +401,20 @@ export function LoopingSpriteDemo() {
 
 const CHANGELOG_ITEMS = [
   {
-    version: '1.2.8',
+    version: '1.3.0',
     tag: 'Latest',
+    items: [
+      'Hex Token currency with real-time animated balance badge and /tokens store page',
+      '13 avatar borders including 5 new Christmas editions (Elf, Festive Berries, Snowflake, Festive Candy, Fairy Lights)',
+      'Profile banners with custom color wheel tinting and 5 animated WebGL2 profile backgrounds',
+      'Side-by-side Customize Profile modal with live preview, smart sorting, discounts & confetti unlock celebration',
+      'Admin sidebar console with Asset Creation border calibrator, Asset Management pricing/discounts & Give Tokens modal',
+      'Avatar borders displayed across Community gallery cards, preview modals, headers & comments',
+    ],
+  },
+  {
+    version: '1.2.8',
+    tag: 'Alpha',
     items: [
       'Real-time notifications with live top-right popup toasts (onSnapshot)',
       'Dynamic Open Graph share metadata for profiles (/u/:uid) and posts (/community?post=id)',
