@@ -171,7 +171,7 @@ export function LandingPage({
               Alpha
             </span>
             <span className="text-[10px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
-              1.2.0
+              1.2.5
             </span>
           </div>
 
@@ -509,7 +509,7 @@ export function LandingPage({
           <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
             <HexelMark />
             <span className="font-semibold text-[var(--text-primary)]">Hexel</span>
-            <span className="tabular-nums">v1.2.0</span>
+            <span className="tabular-nums">v1.2.5</span>
             <span className="text-[var(--border-strong)]">·</span>
             <span>
               Built by{' '}

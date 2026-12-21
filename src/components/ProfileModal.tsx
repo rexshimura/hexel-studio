@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { updateProfile } from 'firebase/auth'
-import { Check, Cloud, LogOut, Pencil, X } from 'lucide-react'
+import { Check, Cloud, LogOut, Pencil, User } from 'lucide-react'
 import type { UserProfile } from '@/components/AuthModal'
 import { auth } from '@/lib/firebase'
 import type { ProjectSummary } from '@/types'
@@ -9,18 +9,22 @@ interface ProfileModalProps {
   open: boolean
   user: UserProfile | null
   projects: ProjectSummary[]
+  anchorRect?: { top: number; bottom: number; left: number; right: number } | null
   onClose: () => void
   onSignOut: () => void
   onNameUpdated?: (nextName: string) => void
+  onViewPublicProfile?: (uid: string) => void
 }
 
 export function ProfileModal({
   open,
   user,
   projects,
+  anchorRect,
   onClose,
   onSignOut,
   onNameUpdated,
+  onViewPublicProfile,
 }: ProfileModalProps) {
   const [imgFailed, setImgFailed] = useState(false)
   const [editingName, setEditingName] = useState(false)
@@ -37,6 +41,18 @@ export function ProfileModal({
       setConfirmingSignOut(false)
     }
   }, [open, user])
+
+  useEffect(() => {
+    if (!open) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (confirmingSignOut) setConfirmingSignOut(false)
+        else onClose()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [open, confirmingSignOut, onClose])
 
   if (!open || !user) return null
 
@@ -71,47 +87,47 @@ export function ProfileModal({
 
   const initial = (user.name || user.email || 'H').slice(0, 1).toUpperCase()
 
+  const dropdownStyle = anchorRect
+    ? {
+        top: Math.min(anchorRect.bottom + 8, window.innerHeight - 260),
+        right: Math.max(12, window.innerWidth - anchorRect.right),
+      }
+    : {
+        top: 56,
+        right: 16,
+      }
+
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
-      onClick={onClose}
-    >
+    <>
+      {/* Transparent click-away backdrop */}
+      <div className="fixed inset-0 z-50" onClick={onClose} />
+
+      {/* Compact anchored dropdown */}
       <div
-        className="w-full max-w-sm rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-6 shadow-2xl"
+        role="menu"
+        aria-label="Hexel Profile"
+        style={dropdownStyle}
+        className="animate-modal-pop-in fixed z-50 w-72 overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-3.5 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-5 flex items-start justify-between">
-          <h2 className="text-base font-semibold text-[var(--text-primary)]">
-            Hexel Profile
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-            aria-label="Close profile dialog"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        {/* Identity card */}
-        <div className="mb-4 flex items-center gap-3.5">
+        {/* Identity row */}
+        <div className="flex items-center gap-2.5">
           {user.photoURL && !imgFailed ? (
             <img
               src={user.photoURL}
               alt={user.name}
               referrerPolicy="no-referrer"
               onError={() => setImgFailed(true)}
-              className="h-14 w-14 shrink-0 rounded-full border border-[var(--border-strong)] object-cover"
+              className="h-10 w-10 shrink-0 rounded-full border border-[var(--border-strong)] object-cover"
             />
           ) : (
-            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-xl font-semibold text-white">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-sm font-semibold text-white">
               {initial}
             </div>
           )}
           <div className="min-w-0 flex-1">
             {editingName ? (
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1">
                 <input
                   autoFocus
                   type="text"
@@ -126,23 +142,23 @@ export function ProfileModal({
                       setSaveError(null)
                     }
                   }}
-                  className="h-7 min-w-0 flex-1 rounded-md border border-[var(--accent)] bg-[var(--bg-surface)] px-2 text-sm font-semibold text-[var(--text-primary)] outline-none"
+                  className="h-6 min-w-0 flex-1 rounded border border-[var(--accent)] bg-[var(--bg-surface)] px-1.5 text-xs font-semibold text-[var(--text-primary)] outline-none"
                   aria-label="Display name"
                 />
                 <button
                   type="button"
                   disabled={saving}
                   onClick={() => void handleSaveName()}
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] disabled:opacity-50"
+                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] disabled:opacity-50"
                   title="Save display name"
                   aria-label="Save display name"
                 >
-                  <Check className="h-3.5 w-3.5" />
+                  <Check className="h-3 w-3" />
                 </button>
               </div>
             ) : (
-              <div className="flex items-center gap-1.5">
-                <div className="truncate text-base font-semibold text-[var(--text-primary)]">
+              <div className="flex items-center gap-1">
+                <div className="truncate text-sm font-semibold text-[var(--text-primary)]">
                   {user.name}
                 </div>
                 <button
@@ -152,75 +168,79 @@ export function ProfileModal({
                     setEditingName(true)
                     setSaveError(null)
                   }}
-                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                   title="Edit display name"
                   aria-label="Edit display name"
                 >
-                  <Pencil className="h-3 w-3" />
+                  <Pencil className="h-2.5 w-2.5" />
                 </button>
               </div>
             )}
             {saveError && (
               <div className="mt-0.5 text-[10px] text-[#ef4444]">{saveError}</div>
             )}
-            <div className="truncate text-xs text-[var(--text-secondary)]">
+            <div className="truncate text-[11px] text-[var(--text-secondary)]">
               {user.email}
             </div>
-            <div className="mt-1 inline-flex items-center gap-1 rounded bg-[var(--accent)]/12 px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)]">
-              <Cloud className="h-3 w-3" />
-              <span>Google account · Synced</span>
-            </div>
           </div>
         </div>
 
-        {/* Stats grid */}
-        <div className="mb-4 grid grid-cols-2 gap-2">
-          <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-3">
-            <div className="text-[11px] text-[var(--text-muted)]">Projects</div>
-            <div className="mt-0.5 text-lg font-semibold tabular-nums text-[var(--text-primary)]">
+        {/* Synced badge */}
+        <div className="mt-2.5 inline-flex items-center gap-1 rounded bg-[var(--accent)]/12 px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)]">
+          <Cloud className="h-2.5 w-2.5" />
+          <span>Google account · Synced</span>
+        </div>
+
+        {/* Compact 4-stat strip */}
+        <div className="mt-3 grid grid-cols-4 divide-x divide-[var(--border)] rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] py-2 text-center">
+          <div>
+            <div className="text-xs font-semibold tabular-nums text-[var(--text-primary)]">
               {projects.length}
             </div>
+            <div className="text-[9px] text-[var(--text-muted)]">Projects</div>
           </div>
-          <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-3">
-            <div className="text-[11px] text-[var(--text-muted)]">Total Frames</div>
-            <div className="mt-0.5 text-lg font-semibold tabular-nums text-[var(--text-primary)]">
+          <div>
+            <div className="text-xs font-semibold tabular-nums text-[var(--text-primary)]">
               {totalFrames}
             </div>
+            <div className="text-[9px] text-[var(--text-muted)]">Frames</div>
           </div>
-          <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-3">
-            <div className="text-[11px] text-[var(--text-muted)]">Pixel Art</div>
-            <div className="mt-0.5 text-lg font-semibold tabular-nums text-[var(--text-primary)]">
+          <div>
+            <div className="text-xs font-semibold tabular-nums text-[var(--text-primary)]">
               {pixelCount}
             </div>
+            <div className="text-[9px] text-[var(--text-muted)]">Pixel</div>
           </div>
-          <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-3">
-            <div className="text-[11px] text-[var(--text-muted)]">Drawings</div>
-            <div className="mt-0.5 text-lg font-semibold tabular-nums text-[var(--text-primary)]">
+          <div>
+            <div className="text-xs font-semibold tabular-nums text-[var(--text-primary)]">
               {drawingCount}
             </div>
+            <div className="text-[9px] text-[var(--text-muted)]">Draw</div>
           </div>
         </div>
 
-        <p className="mb-5 text-[11px] leading-relaxed text-[var(--text-muted)]">
-          Your projects are stored privately under your Google account ID with owner-only Cloud
-          Firestore security rules.
-        </p>
-
-        <div className="flex items-center justify-between gap-2">
+        {/* Actions */}
+        <div className="mt-2.5 flex flex-col gap-0.5 border-t border-[var(--border)] pt-2">
+          {onViewPublicProfile && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose()
+                onViewPublicProfile(user.uid)
+              }}
+              className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+            >
+              <User className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+              <span>View My Profile</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setConfirmingSignOut(true)}
-            className="flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] px-3 text-xs font-medium text-[#ef4444] transition-colors hover:bg-[#ef4444]/10"
+            className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-xs font-medium text-[#ef4444] transition-colors hover:bg-[#ef4444]/10"
           >
             <LogOut className="h-3.5 w-3.5" />
             <span>Sign out</span>
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-9 rounded-lg bg-[var(--accent)] px-4 text-xs font-semibold text-white hover:bg-[var(--accent-hover)]"
-          >
-            Done
           </button>
         </div>
       </div>
@@ -277,6 +297,6 @@ export function ProfileModal({
           </div>
         </div>
       )}
-    </div>
+    </>
   )
 }

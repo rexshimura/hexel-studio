@@ -18,7 +18,16 @@ export interface PublicProfile {
   uid: string
   name: string
   photoURL: string
+  bio: string
+  badges: string[]
   updatedAt: number
+}
+
+export interface FollowEntry {
+  uid: string
+  name: string
+  photoURL: string
+  createdAt: number
 }
 
 export type NotificationType =
@@ -26,6 +35,7 @@ export type NotificationType =
   | 'post_comment'
   | 'comment_reply'
   | 'comment_like'
+  | 'follow'
 
 export interface AppNotification {
   id: string
@@ -40,10 +50,77 @@ export interface AppNotification {
   createdAt: number
 }
 
+export async function getAlphaEventActive(): Promise<boolean> {
+  if (!db) return true
+  const snap = await getDoc(doc(db, 'config', 'events')).catch(() => null)
+  if (!snap || !snap.exists()) return true
+  const d = snap.data() as { alphaBadgeEventActive?: boolean }
+  return d.alphaBadgeEventActive !== false
+}
+
+export async function setAlphaEventActive(active: boolean): Promise<void> {
+  if (!db) return
+  await setDoc(doc(db, 'config', 'events'), {
+    alphaBadgeEventActive: active,
+    updatedAt: Date.now(),
+  })
+}
+
 export async function upsertPublicProfile(params: {
   uid: string
   name: string
   photoURL?: string | null
+  bio?: string
+}): Promise<void> {
+  if (!db || !params.uid) return
+  const ref = doc(db, 'publicProfiles', params.uid)
+  const payload: Record<string, unknown> = {
+    uid: params.uid,
+    name: (params.name.trim() || 'Creator').slice(0, 120),
+    photoURL: (params.photoURL || '').slice(0, 1000),
+    updatedAt: Date.now(),
+  }
+  if (typeof params.bio === 'string') {
+    payload.bio = params.bio.trim().slice(0, 160)
+  }
+
+  // Automatically award "alpha" badge if the Alpha event is active and user doesn't have it yet
+  const existing = await getDoc(ref).catch(() => null)
+  const currentBadges: string[] =
+    existing && existing.exists() && Array.isArray((existing.data() as { badges?: unknown }).badges)
+      ? ((existing.data() as { badges: string[] }).badges)
+      : []
+
+  const nextBadges = [...currentBadges]
+  let badgesChanged = false
+
+  if (!nextBadges.includes('alpha')) {
+    const active = await getAlphaEventActive()
+    if (active) {
+      nextBadges.push('alpha')
+      badgesChanged = true
+    }
+  }
+
+  // Automatically award "developer" badge to the verified developer account
+  const isDevEmail = auth?.currentUser?.email?.toLowerCase() === 'mortpauljpm03@gmail.com'
+  if (isDevEmail && !nextBadges.includes('developer')) {
+    nextBadges.push('developer')
+    badgesChanged = true
+  }
+
+  if (badgesChanged) {
+    payload.badges = nextBadges
+  }
+
+  await setDoc(ref, payload, { merge: true }).catch(() => {})
+}
+
+export async function updatePublicProfileBio(params: {
+  uid: string
+  name: string
+  photoURL?: string | null
+  bio: string
 }): Promise<void> {
   if (!db || !params.uid) return
   await setDoc(
@@ -52,10 +129,11 @@ export async function upsertPublicProfile(params: {
       uid: params.uid,
       name: (params.name.trim() || 'Creator').slice(0, 120),
       photoURL: (params.photoURL || '').slice(0, 1000),
+      bio: params.bio.trim().slice(0, 160),
       updatedAt: Date.now(),
     },
     { merge: true }
-  ).catch(() => {})
+  )
 }
 
 export async function getPublicProfile(uid: string): Promise<PublicProfile | null> {
@@ -67,32 +145,114 @@ export async function getPublicProfile(uid: string): Promise<PublicProfile | nul
     uid: d.uid || uid,
     name: d.name || 'Creator',
     photoURL: d.photoURL || '',
+    bio: typeof d.bio === 'string' ? d.bio : '',
+    badges: Array.isArray(d.badges) ? d.badges.filter((b): b is string => typeof b === 'string') : [],
     updatedAt: typeof d.updatedAt === 'number' ? d.updatedAt : 0,
   }
+}
+
+export async function listFollowers(uid: string): Promise<FollowEntry[]> {
+  if (!db || !uid) return []
+  const snap = await getDocs(
+    query(collection(db, 'publicProfiles', uid, 'followers'), orderBy('createdAt', 'desc'), limit(200))
+  ).catch(() => null)
+  if (!snap) return []
+  const out: FollowEntry[] = []
+  snap.forEach((docSnap) => {
+    const d = docSnap.data() as Partial<FollowEntry>
+    out.push({
+      uid: d.uid || docSnap.id,
+      name: d.name || 'Creator',
+      photoURL: d.photoURL || '',
+      createdAt: typeof d.createdAt === 'number' ? d.createdAt : 0,
+    })
+  })
+  return out
+}
+
+export async function listFollowing(uid: string): Promise<FollowEntry[]> {
+  if (!db || !uid) return []
+  const snap = await getDocs(
+    query(collection(db, 'publicProfiles', uid, 'following'), orderBy('createdAt', 'desc'), limit(200))
+  ).catch(() => null)
+  if (!snap) return []
+  const out: FollowEntry[] = []
+  snap.forEach((docSnap) => {
+    const d = docSnap.data() as Partial<FollowEntry>
+    out.push({
+      uid: d.uid || docSnap.id,
+      name: d.name || 'Creator',
+      photoURL: d.photoURL || '',
+      createdAt: typeof d.createdAt === 'number' ? d.createdAt : 0,
+    })
+  })
+  return out
+}
+
+export async function followUser(target: {
+  uid: string
+  name: string
+  photoURL?: string
+}): Promise<void> {
+  const fbUser = auth?.currentUser
+  if (!db || !fbUser || !target.uid || fbUser.uid === target.uid) return
+  const now = Date.now()
+  const batch = writeBatch(db)
+  batch.set(doc(db, 'publicProfiles', target.uid, 'followers', fbUser.uid), {
+    uid: fbUser.uid,
+    name: (fbUser.displayName || fbUser.email || 'Creator').slice(0, 120),
+    photoURL: (fbUser.photoURL || '').slice(0, 1000),
+    createdAt: now,
+  })
+  batch.set(doc(db, 'publicProfiles', fbUser.uid, 'following', target.uid), {
+    uid: target.uid,
+    name: (target.name.trim() || 'Creator').slice(0, 120),
+    photoURL: (target.photoURL || '').slice(0, 1000),
+    createdAt: now,
+  })
+  await batch.commit()
+
+  void createNotification({
+    recipientUid: target.uid,
+    type: 'follow',
+  })
+}
+
+export async function unfollowUser(targetUid: string): Promise<void> {
+  const fbUser = auth?.currentUser
+  if (!db || !fbUser || !targetUid || fbUser.uid === targetUid) return
+  const batch = writeBatch(db)
+  batch.delete(doc(db, 'publicProfiles', targetUid, 'followers', fbUser.uid))
+  batch.delete(doc(db, 'publicProfiles', fbUser.uid, 'following', targetUid))
+  await batch.commit()
 }
 
 export async function createNotification(params: {
   recipientUid: string
   type: NotificationType
-  postId: string
-  postTitle: string
+  postId?: string
+  postTitle?: string
   commentPreview?: string
 }): Promise<void> {
   const fbUser = auth?.currentUser
   if (!db || !fbUser || !params.recipientUid) return
   if (fbUser.uid === params.recipientUid) return
 
-  await addDoc(collection(db, 'users', params.recipientUid, 'notifications'), {
+  const payload: Record<string, unknown> = {
     type: params.type,
     actorUid: fbUser.uid,
     actorName: (fbUser.displayName || fbUser.email || 'Someone').slice(0, 120),
     actorPhotoURL: (fbUser.photoURL || '').slice(0, 1000),
-    postId: params.postId.slice(0, 128),
-    postTitle: (params.postTitle || 'Untitled').slice(0, 120),
     commentPreview: (params.commentPreview || '').trim().slice(0, 160),
     read: false,
     createdAt: Date.now(),
-  }).catch(() => {})
+  }
+  if (params.postId) payload.postId = params.postId.slice(0, 128)
+  if (params.postTitle) payload.postTitle = params.postTitle.slice(0, 120)
+
+  await addDoc(collection(db, 'users', params.recipientUid, 'notifications'), payload).catch(
+    () => {}
+  )
 }
 
 export async function listMyNotifications(): Promise<AppNotification[]> {

@@ -250,7 +250,7 @@ export function CommunityGallery({
             Alpha
           </span>
           <span className="text-[10px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
-            1.2.0
+            1.2.5
           </span>
 
           {/* Projects | Community tab switcher */}
@@ -456,8 +456,11 @@ export function CommunityGallery({
               {Array.from({ length: 8 }).map((_, i) => (
                 <div
                   key={i}
-                  className="h-64 animate-pulse rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]"
-                />
+                  className="animate-pulse overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]"
+                >
+                  <div className="aspect-square w-full bg-[var(--bg-surface)]" />
+                  <div className="h-20" />
+                </div>
               ))}
             </div>
           ) : filteredPosts.length === 0 ? (
@@ -505,7 +508,7 @@ export function CommunityGallery({
                         isDrawing={isDrawing}
                         paperStyle={post.paperStyle}
                         alt={post.title}
-                        className="h-44 p-3"
+                        className="aspect-square w-full"
                       />
                       <span className="absolute top-2 left-2 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                         {COMMUNITY_MODE_LABELS[post.studioMode]}
@@ -643,6 +646,7 @@ export function CommunityGallery({
                   }
                   paperStyle={selectedPost.paperStyle}
                   alt={selectedPost.title}
+                  showCheckerOnHover={false}
                   className="h-72 p-6 md:h-96"
                 />
                 <span className="absolute top-3 left-3 rounded-md bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-white">

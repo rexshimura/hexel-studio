@@ -401,8 +401,19 @@ export function LoopingSpriteDemo() {
 
 const CHANGELOG_ITEMS = [
   {
-    version: '1.2.0',
+    version: '1.2.5',
     tag: 'Latest',
+    items: [
+      'Square edge-to-edge Community & Profile previews with hover checkerboard',
+      'Compact anchored profile dropdown with View My Profile shortcut',
+      'Facebook-style creator profile header with bio & inline posts · likes · followers · following',
+      'Follow, Follow back, Mutual & Unfollow system with follow notifications and list modal',
+      'Alpha Badge Event with admin toggle (/admin) & custom shining Developer badge with hover tooltips',
+    ],
+  },
+  {
+    version: '1.2.0',
+    tag: 'Alpha',
     items: [
       'Community showcase tab with animated sprite/drawing previews & PulseHeart reactions',
       'Publish modal with live card preview, mode-locked categories & confetti celebration',

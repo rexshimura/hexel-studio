@@ -101,6 +101,12 @@ export function HomeScreen({
   const [pendingDelete, setPendingDelete] = useState<ProjectSummary | null>(null)
   const [undoToast, setUndoToast] = useState<UndoToastState | null>(null)
   const [profileOpen, setProfileOpen] = useState(false)
+  const [profileAnchor, setProfileAnchor] = useState<{
+    top: number
+    bottom: number
+    left: number
+    right: number
+  } | null>(null)
   const [avatarFailed, setAvatarFailed] = useState(false)
   const [syncingId, setSyncingId] = useState<string | null>(null)
   const [syncingAll, setSyncingAll] = useState(false)
@@ -252,7 +258,7 @@ export function HomeScreen({
             Alpha
           </span>
           <span className="text-[10px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
-            1.2.0
+            1.2.5
           </span>
 
           {/* Projects | Community tab switcher */}
@@ -329,7 +335,16 @@ export function HomeScreen({
           {user && user.provider === 'google' ? (
             <button
               type="button"
-              onClick={() => setProfileOpen(true)}
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect()
+                setProfileAnchor({
+                  top: r.top,
+                  bottom: r.bottom,
+                  left: r.left,
+                  right: r.right,
+                })
+                setProfileOpen((v) => !v)
+              }}
               className="hidden h-9 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] py-1 pr-3 pl-1.5 transition-colors hover:bg-[var(--bg-hover)] sm:inline-flex"
               title="View Hexel profile"
             >
@@ -683,9 +698,11 @@ export function HomeScreen({
         open={profileOpen}
         user={user}
         projects={projects}
+        anchorRect={profileAnchor}
         onClose={() => setProfileOpen(false)}
         onSignOut={onSignOut}
         onNameUpdated={onNameUpdated}
+        onViewPublicProfile={onOpenUserProfile}
       />
 
       {/* Styled delete confirmation modal */}

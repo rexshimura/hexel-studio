@@ -682,6 +682,7 @@ export default function App() {
               onClose={() => setEditorProfileOpen(false)}
               onSignOut={() => void handleSignOut()}
               onNameUpdated={handleNameUpdated}
+              onViewPublicProfile={(uid) => goUserProfile(uid)}
             />
           )}
           {shortcutsOpen && (
@@ -762,6 +763,7 @@ export default function App() {
               onClose={() => setEditorProfileOpen(false)}
               onSignOut={() => void handleSignOut()}
               onNameUpdated={handleNameUpdated}
+              onViewPublicProfile={(uid) => goUserProfile(uid)}
             />
           )}
         </Suspense>
@@ -915,6 +917,7 @@ export default function App() {
             onClose={() => setEditorProfileOpen(false)}
             onSignOut={() => void handleSignOut()}
             onNameUpdated={handleNameUpdated}
+            onViewPublicProfile={(uid) => goUserProfile(uid)}
           />
         )}
         {canvasSettingsOpen && (

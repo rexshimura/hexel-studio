@@ -10,6 +10,7 @@ interface AnimatedPostPreviewProps {
   paperStyle: PaperStyle
   alt: string
   className?: string
+  showCheckerOnHover?: boolean
 }
 
 export function AnimatedPostPreview({
@@ -21,6 +22,7 @@ export function AnimatedPostPreview({
   paperStyle,
   alt,
   className = '',
+  showCheckerOnHover = true,
 }: AnimatedPostPreviewProps) {
   const frames =
     animate && frameThumbnails && frameThumbnails.length > 1 ? frameThumbnails : null
@@ -42,19 +44,25 @@ export function AnimatedPostPreview({
   return (
     <div
       className={`relative flex items-center justify-center overflow-hidden ${
-        isDrawing ? '' : 'checkerboard'
+        isDrawing ? '' : showCheckerOnHover ? 'bg-[#16161a]' : 'checkerboard'
       } ${className}`}
       style={isDrawing ? { backgroundColor: paperColor } : undefined}
     >
+      {!isDrawing && showCheckerOnHover && (
+        <div
+          aria-hidden="true"
+          className="checkerboard pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-200 group-hover:opacity-100"
+        />
+      )}
       {src ? (
         <img
           src={src}
           alt={alt}
-          className="max-h-full max-w-full object-contain"
+          className="relative h-full w-full object-contain"
           style={{ imageRendering: isDrawing ? 'auto' : 'pixelated' }}
         />
       ) : (
-        <span className="text-xs text-[var(--text-muted)]">No preview</span>
+        <span className="relative text-xs text-[var(--text-muted)]">No preview</span>
       )}
     </div>
   )

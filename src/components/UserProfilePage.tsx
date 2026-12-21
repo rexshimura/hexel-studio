@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  ArrowLeft,
   Check,
   FolderKanban,
   Globe,
-  Heart,
   Link2,
   Moon,
   Pencil,
   Sun,
+  UserCheck,
+  UserMinus,
+  UserPlus,
   X,
 } from 'lucide-react'
 import { updateProfile } from 'firebase/auth'
@@ -25,7 +26,17 @@ import {
   type CommunityPost,
   type CommunityPostMode,
 } from '@/io/communityPosts'
-import { getPublicProfile, upsertPublicProfile, type PublicProfile } from '@/io/notificationsAndProfiles'
+import {
+  followUser,
+  getPublicProfile,
+  listFollowers,
+  listFollowing,
+  unfollowUser,
+  updatePublicProfileBio,
+  upsertPublicProfile,
+  type FollowEntry,
+  type PublicProfile,
+} from '@/io/notificationsAndProfiles'
 import { auth } from '@/lib/firebase'
 import { useEditorStore } from '@/store/useEditorStore'
 
@@ -57,15 +68,29 @@ export function UserProfilePage({
 
   const [publicProfile, setPublicProfile] = useState<PublicProfile | null>(null)
   const [posts, setPosts] = useState<CommunityPost[]>([])
+  const [followers, setFollowers] = useState<FollowEntry[]>([])
+  const [following, setFollowing] = useState<FollowEntry[]>([])
+  const [myFollowingIds, setMyFollowingIds] = useState<Set<string>>(new Set())
+  const [myFollowerIds, setMyFollowerIds] = useState<Set<string>>(new Set())
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(true)
   const [modeFilter, setModeFilter] = useState<'all' | CommunityPostMode>('all')
   const [selectedPost, setSelectedPost] = useState<CommunityPost | null>(null)
   const [avatarFailed, setAvatarFailed] = useState(false)
+  const [failedListAvatars, setFailedListAvatars] = useState<Record<string, boolean>>({})
   const [copiedLink, setCopiedLink] = useState(false)
+
   const [editingName, setEditingName] = useState(false)
   const [draftName, setDraftName] = useState('')
   const [savingName, setSavingName] = useState(false)
+
+  const [editingBio, setEditingBio] = useState(false)
+  const [draftBio, setDraftBio] = useState('')
+  const [savingBio, setSavingBio] = useState(false)
+
+  const [busyFollowUid, setBusyFollowUid] = useState<string | null>(null)
+  const [followHovered, setFollowHovered] = useState(false)
+  const [listModal, setListModal] = useState<'followers' | 'following' | null>(null)
 
   const isOwnProfile = Boolean(user && user.provider === 'google' && user.uid === profileUid)
   const isSignedIn = Boolean(user && user.provider === 'google')
@@ -73,21 +98,39 @@ export function UserProfilePage({
   const load = useCallback(async () => {
     setLoading(true)
     setAvatarFailed(false)
+    setEditingName(false)
+    setEditingBio(false)
+    setListModal(null)
     try {
-      const [prof, userPosts] = await Promise.all([
+      const [prof, userPosts, fwers, fwing] = await Promise.all([
         getPublicProfile(profileUid),
         listUserCommunityPosts(profileUid),
+        listFollowers(profileUid),
+        listFollowing(profileUid),
       ])
       setPublicProfile(prof)
       setPosts(userPosts)
-      if (user?.uid && userPosts.length > 0) {
-        const liked = await loadLikedPostIds(
-          userPosts.map((p) => p.id),
-          user.uid
-        )
+      setFollowers(fwers)
+      setFollowing(fwing)
+
+      if (user?.uid) {
+        const [liked, myFwing, myFwers] = await Promise.all([
+          userPosts.length > 0
+            ? loadLikedPostIds(
+                userPosts.map((p) => p.id),
+                user.uid
+              )
+            : Promise.resolve(new Set<string>()),
+          user.uid === profileUid ? Promise.resolve(fwing) : listFollowing(user.uid),
+          user.uid === profileUid ? Promise.resolve(fwers) : listFollowers(user.uid),
+        ])
         setLikedIds(liked)
+        setMyFollowingIds(new Set(myFwing.map((x) => x.uid)))
+        setMyFollowerIds(new Set(myFwers.map((x) => x.uid)))
       } else {
         setLikedIds(new Set())
+        setMyFollowingIds(new Set())
+        setMyFollowerIds(new Set())
       }
     } finally {
       setLoading(false)
@@ -99,13 +142,16 @@ export function UserProfilePage({
   }, [load])
 
   useEffect(() => {
-    if (!selectedPost) return
+    if (!selectedPost && !listModal) return
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSelectedPost(null)
+      if (e.key === 'Escape') {
+        if (listModal) setListModal(null)
+        else setSelectedPost(null)
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [selectedPost])
+  }, [selectedPost, listModal])
 
   const displayName =
     (isOwnProfile ? user?.name : publicProfile?.name) ||
@@ -115,6 +161,10 @@ export function UserProfilePage({
     (isOwnProfile ? user?.photoURL : publicProfile?.photoURL) ||
     posts[0]?.authorPhotoURL ||
     ''
+  const displayBio = publicProfile?.bio || ''
+  const badges = publicProfile?.badges ?? []
+  const hasAlphaBadge = badges.includes('alpha')
+  const hasDeveloperBadge = badges.includes('developer')
 
   const totalHearts = useMemo(
     () => posts.reduce((sum, p) => sum + p.likeCount, 0),
@@ -125,6 +175,10 @@ export function UserProfilePage({
     () => (modeFilter === 'all' ? posts : posts.filter((p) => p.studioMode === modeFilter)),
     [posts, modeFilter]
   )
+
+  const isFollowingProfile = isSignedIn && myFollowingIds.has(profileUid)
+  const profileFollowsMe = isSignedIn && myFollowerIds.has(profileUid)
+  const isMutual = isFollowingProfile && profileFollowsMe
 
   const handleCopyProfileLink = () => {
     const url = `${window.location.origin}/u/${encodeURIComponent(profileUid)}`
@@ -147,11 +201,134 @@ export function UserProfilePage({
       await upsertPublicProfile({ uid: user.uid, name: clean, photoURL: user.photoURL })
       onNameUpdated(clean)
       setPublicProfile((prev) =>
-        prev ? { ...prev, name: clean } : { uid: user.uid, name: clean, photoURL: user.photoURL || '', updatedAt: Date.now() }
+        prev
+          ? { ...prev, name: clean }
+          : {
+              uid: user.uid,
+              name: clean,
+              photoURL: user.photoURL || '',
+              bio: '',
+              badges: [],
+              updatedAt: Date.now(),
+            }
       )
       setEditingName(false)
     } finally {
       setSavingName(false)
+    }
+  }
+
+  const handleSaveBio = async () => {
+    if (!user) {
+      setEditingBio(false)
+      return
+    }
+    const clean = draftBio.trim().slice(0, 160)
+    setSavingBio(true)
+    try {
+      await updatePublicProfileBio({
+        uid: user.uid,
+        name: displayName,
+        photoURL: user.photoURL,
+        bio: clean,
+      })
+      setPublicProfile((prev) =>
+        prev
+          ? { ...prev, bio: clean }
+          : {
+              uid: user.uid,
+              name: displayName,
+              photoURL: user.photoURL || '',
+              bio: clean,
+              badges: [],
+              updatedAt: Date.now(),
+            }
+      )
+      setEditingBio(false)
+    } finally {
+      setSavingBio(false)
+    }
+  }
+
+  const handleToggleFollow = async (target: { uid: string; name: string; photoURL?: string }) => {
+    if (!isSignedIn || !user) {
+      onOpenAuth()
+      return
+    }
+    if (target.uid === user.uid || busyFollowUid === target.uid) return
+
+    const wasFollowing = myFollowingIds.has(target.uid)
+    setBusyFollowUid(target.uid)
+
+    // Optimistic update
+    setMyFollowingIds((prev) => {
+      const next = new Set(prev)
+      if (wasFollowing) next.delete(target.uid)
+      else next.add(target.uid)
+      return next
+    })
+    if (target.uid === profileUid) {
+      setFollowers((prev) => {
+        if (wasFollowing) return prev.filter((x) => x.uid !== user.uid)
+        if (prev.some((x) => x.uid === user.uid)) return prev
+        return [
+          {
+            uid: user.uid,
+            name: user.name,
+            photoURL: user.photoURL || '',
+            createdAt: Date.now(),
+          },
+          ...prev,
+        ]
+      })
+    } else if (isOwnProfile) {
+      setFollowing((prev) => {
+        if (wasFollowing) return prev.filter((x) => x.uid !== target.uid)
+        if (prev.some((x) => x.uid === target.uid)) return prev
+        return [
+          {
+            uid: target.uid,
+            name: target.name,
+            photoURL: target.photoURL || '',
+            createdAt: Date.now(),
+          },
+          ...prev,
+        ]
+      })
+    }
+
+    try {
+      if (wasFollowing) {
+        await unfollowUser(target.uid)
+      } else {
+        await followUser(target)
+      }
+    } catch {
+      // Revert on failure
+      setMyFollowingIds((prev) => {
+        const next = new Set(prev)
+        if (wasFollowing) next.add(target.uid)
+        else next.delete(target.uid)
+        return next
+      })
+      if (target.uid === profileUid) {
+        setFollowers((prev) => {
+          if (wasFollowing) {
+            return [
+              {
+                uid: user.uid,
+                name: user.name,
+                photoURL: user.photoURL || '',
+                createdAt: Date.now(),
+              },
+              ...prev,
+            ]
+          }
+          return prev.filter((x) => x.uid !== user.uid)
+        })
+      }
+    } finally {
+      setBusyFollowUid(null)
     }
   }
 
@@ -191,6 +368,8 @@ export function UserProfilePage({
     }
   }
 
+  const activeList = listModal === 'followers' ? followers : listModal === 'following' ? following : []
+
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
       {/* Header matching Projects & Community */}
@@ -225,7 +404,7 @@ export function UserProfilePage({
             Alpha
           </span>
           <span className="text-[10px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
-            1.2.0
+            1.2.5
           </span>
 
           <div className="ml-2 flex items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-0.5">
@@ -281,102 +460,310 @@ export function UserProfilePage({
 
       <main className="flex-1 overflow-y-auto px-6 py-8">
         <div className="mx-auto max-w-6xl">
-          <button
-            type="button"
-            onClick={onGoCommunity}
-            className="mb-5 inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Back to Community</span>
-          </button>
-
-          {/* Profile header card */}
-          <div className="mb-6 flex flex-col gap-5 rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-6 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-4">
-              {displayPhoto && !avatarFailed ? (
-                <img
-                  src={displayPhoto}
-                  alt={displayName}
-                  referrerPolicy="no-referrer"
-                  onError={() => setAvatarFailed(true)}
-                  className="h-16 w-16 shrink-0 rounded-full border border-[var(--border-strong)] object-cover"
-                />
-              ) : (
-                <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-2xl font-bold text-white">
-                  {displayName.slice(0, 1).toUpperCase()}
-                </span>
-              )}
-
-              <div>
-                {editingName ? (
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      autoFocus
-                      type="text"
-                      maxLength={40}
-                      value={draftName}
-                      onChange={(e) => setDraftName(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') void handleSaveName()
-                        else if (e.key === 'Escape') setEditingName(false)
-                      }}
-                      className="h-8 rounded-lg border border-[var(--accent)] bg-[var(--bg-surface)] px-2.5 text-sm font-semibold text-[var(--text-primary)] outline-none"
+          {/* Facebook-style open profile header */}
+          <div className="mb-7 border-b border-[var(--border)] pb-6">
+            <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex min-w-0 flex-1 items-center gap-5">
+                {/* Ringed avatar */}
+                <div className="relative shrink-0">
+                  {displayPhoto && !avatarFailed ? (
+                    <img
+                      src={displayPhoto}
+                      alt={displayName}
+                      referrerPolicy="no-referrer"
+                      onError={() => setAvatarFailed(true)}
+                      className="h-24 w-24 rounded-full object-cover ring-2 ring-[var(--accent)]/40 ring-offset-2 ring-offset-[var(--bg-app)]"
                     />
+                  ) : (
+                    <span className="flex h-24 w-24 items-center justify-center rounded-full bg-[var(--accent)] text-3xl font-bold text-white ring-2 ring-[var(--accent)]/40 ring-offset-2 ring-offset-[var(--bg-app)]">
+                      {displayName.slice(0, 1).toUpperCase()}
+                    </span>
+                  )}
+                </div>
+
+                {/* Identity, inline stats & Bio */}
+                <div className="min-w-0 flex-1">
+                  {editingName ? (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        autoFocus
+                        type="text"
+                        maxLength={40}
+                        value={draftName}
+                        onChange={(e) => setDraftName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') void handleSaveName()
+                          else if (e.key === 'Escape') setEditingName(false)
+                        }}
+                        className="h-8 rounded-lg border border-[var(--accent)] bg-[var(--bg-surface)] px-2.5 text-sm font-semibold text-[var(--text-primary)] outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={savingName}
+                        onClick={() => void handleSaveName()}
+                        className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--accent)] text-white"
+                        aria-label="Save name"
+                      >
+                        <Check className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingName(false)}
+                        className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
+                        aria-label="Cancel name edit"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+                        {displayName}
+                      </h1>
+                      {hasDeveloperBadge && (
+                        <div className="group/badge relative inline-flex">
+                          <span
+                            tabIndex={0}
+                            className="dev-badge cursor-default rounded border border-[#7f1d1d]/65 bg-[#450a0a]/60 px-1.5 py-0.5 text-[9px] font-semibold tracking-widest text-[#fca5a5] uppercase leading-none outline-none"
+                          >
+                            Developer
+                          </span>
+                          <div
+                            role="tooltip"
+                            className="pointer-events-none absolute top-full left-0 z-30 mt-2 w-56 origin-top-left scale-95 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-3 opacity-0 shadow-2xl transition-all duration-150 group-hover/badge:scale-100 group-hover/badge:opacity-100 group-focus-within/badge:scale-100 group-focus-within/badge:opacity-100"
+                          >
+                            <div className="flex items-center gap-2">
+                              <span className="dev-badge rounded border border-[#7f1d1d]/65 bg-[#450a0a]/60 px-1.5 py-0.5 text-[8px] font-semibold tracking-widest text-[#fca5a5] uppercase leading-none">
+                                Developer
+                              </span>
+                              <span className="text-xs font-semibold text-[var(--text-primary)]">
+                                Hexel Developer
+                              </span>
+                            </div>
+                            <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                              Exclusive to the creator and maintainer of Hexel Studio.
+                            </p>
+                          </div>
+                        </div>
+                      )}
+                      {hasAlphaBadge && (
+                        <div className="group/badge relative inline-flex">
+                          <span
+                            tabIndex={0}
+                            className="alpha-badge cursor-default rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1.5 py-0.5 text-[9px] font-medium tracking-widest text-[var(--text-primary)] uppercase leading-none outline-none"
+                          >
+                            Alpha
+                          </span>
+                          <div
+                            role="tooltip"
+                            className="pointer-events-none absolute top-full left-0 z-30 mt-2 w-56 origin-top-left scale-95 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-3 opacity-0 shadow-2xl transition-all duration-150 group-hover/badge:scale-100 group-hover/badge:opacity-100 group-focus-within/badge:scale-100 group-focus-within/badge:opacity-100"
+                          >
+                            <div className="flex items-center gap-2">
+                              <span className="alpha-badge rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1.5 py-0.5 text-[8px] font-medium tracking-widest text-[var(--text-primary)] uppercase leading-none">
+                                Alpha
+                              </span>
+                              <span className="text-xs font-semibold text-[var(--text-primary)]">
+                                Early Alpha Creator
+                              </span>
+                            </div>
+                            <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                              Earned by creating a Hexel account while the Alpha Badge Event is active.
+                            </p>
+                          </div>
+                        </div>
+                      )}
+                      {isOwnProfile && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDraftName(displayName)
+                            setEditingName(true)
+                          }}
+                          className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                          title="Edit display name"
+                          aria-label="Edit display name"
+                        >
+                          <Pencil className="h-3 w-3" />
+                        </button>
+                      )}
+                      {!isOwnProfile && profileFollowsMe && (
+                        <span className="rounded border border-[var(--border)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
+                          {isMutual ? 'Mutual' : 'Follows you'}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Inline Facebook-style stats */}
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-[var(--text-secondary)]">
+                    <span className="tabular-nums">
+                      <strong className="font-semibold text-[var(--text-primary)]">
+                        {posts.length}
+                      </strong>{' '}
+                      {posts.length === 1 ? 'post' : 'posts'}
+                    </span>
+                    <span className="text-[var(--text-muted)]">·</span>
+                    <span className="tabular-nums">
+                      <strong className="font-semibold text-[var(--text-primary)]">
+                        {totalHearts}
+                      </strong>{' '}
+                      {totalHearts === 1 ? 'like' : 'likes'}
+                    </span>
+                    <span className="text-[var(--text-muted)]">·</span>
                     <button
                       type="button"
-                      disabled={savingName}
-                      onClick={() => void handleSaveName()}
-                      className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--accent)] text-white"
-                      aria-label="Save name"
+                      onClick={() => setListModal('followers')}
+                      className="tabular-nums transition-colors hover:text-[var(--text-primary)] hover:underline"
                     >
-                      <Check className="h-4 w-4" />
+                      <strong className="font-semibold text-[var(--text-primary)]">
+                        {followers.length}
+                      </strong>{' '}
+                      {followers.length === 1 ? 'follower' : 'followers'}
+                    </button>
+                    <span className="text-[var(--text-muted)]">·</span>
+                    <button
+                      type="button"
+                      onClick={() => setListModal('following')}
+                      className="tabular-nums transition-colors hover:text-[var(--text-primary)] hover:underline"
+                    >
+                      <strong className="font-semibold text-[var(--text-primary)]">
+                        {following.length}
+                      </strong>{' '}
+                      following
                     </button>
                   </div>
-                ) : (
-                  <div className="flex items-center gap-2">
-                    <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">
-                      {displayName}
-                    </h1>
-                    {isOwnProfile && (
+
+                  {/* Bio */}
+                  <div className="mt-2 max-w-lg">
+                    {editingBio ? (
+                      <div className="flex flex-col gap-1.5">
+                        <textarea
+                          autoFocus
+                          rows={2}
+                          maxLength={160}
+                          value={draftBio}
+                          onChange={(e) => setDraftBio(e.target.value)}
+                          placeholder="Write a short bio about your pixel art or drawings…"
+                          className="w-full resize-none rounded-lg border border-[var(--accent)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+                        />
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] tabular-nums text-[var(--text-muted)]">
+                            {draftBio.length}/160
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setEditingBio(false)}
+                              className="h-7 rounded-md px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              disabled={savingBio}
+                              onClick={() => void handleSaveBio()}
+                              className="flex h-7 items-center gap-1 rounded-md bg-[var(--accent)] px-2.5 text-[11px] font-semibold text-white hover:bg-[var(--accent-hover)] disabled:opacity-50"
+                            >
+                              <Check className="h-3 w-3" />
+                              Save bio
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ) : displayBio ? (
+                      <div className="group flex items-start gap-1.5">
+                        <p className="whitespace-pre-wrap text-xs leading-relaxed text-[var(--text-secondary)]">
+                          {displayBio}
+                        </p>
+                        {isOwnProfile && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDraftBio(displayBio)
+                              setEditingBio(true)
+                            }}
+                            className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--text-muted)] opacity-0 transition-opacity hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] group-hover:opacity-100"
+                            title="Edit bio"
+                            aria-label="Edit bio"
+                          >
+                            <Pencil className="h-2.5 w-2.5" />
+                          </button>
+                        )}
+                      </div>
+                    ) : isOwnProfile ? (
                       <button
                         type="button"
                         onClick={() => {
-                          setDraftName(displayName)
-                          setEditingName(true)
+                          setDraftBio('')
+                          setEditingBio(true)
                         }}
-                        className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-                        title="Edit display name"
-                        aria-label="Edit display name"
+                        className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                       >
                         <Pencil className="h-3 w-3" />
+                        <span>Add a bio…</span>
                       </button>
-                    )}
+                    ) : null}
                   </div>
-                )}
-
-                <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)]">
-                  <span className="tabular-nums">
-                    <strong className="font-semibold text-[var(--text-primary)]">{posts.length}</strong>{' '}
-                    published post{posts.length === 1 ? '' : 's'}
-                  </span>
-                  <span className="inline-flex items-center gap-1 tabular-nums">
-                    <Heart className="h-3 w-3 fill-[#ff4d6d] text-[#ff4d6d]" />
-                    <strong className="font-semibold text-[var(--text-primary)]">{totalHearts}</strong>{' '}
-                    heart{totalHearts === 1 ? '' : 's'}
-                  </span>
                 </div>
               </div>
-            </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleCopyProfileLink}
-                className="flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
-              >
-                {copiedLink ? <Check className="h-3.5 w-3.5 text-[#22c55e]" /> : <Link2 className="h-3.5 w-3.5" />}
-                <span>{copiedLink ? 'Link copied' : 'Share profile'}</span>
-              </button>
+              {/* Action buttons */}
+              <div className="flex shrink-0 items-center gap-2">
+                {!isOwnProfile && (
+                  <button
+                    type="button"
+                    disabled={busyFollowUid === profileUid}
+                    onMouseEnter={() => setFollowHovered(true)}
+                    onMouseLeave={() => setFollowHovered(false)}
+                    onClick={() =>
+                      void handleToggleFollow({
+                        uid: profileUid,
+                        name: displayName,
+                        photoURL: displayPhoto,
+                      })
+                    }
+                    className={`flex h-9 min-w-[116px] items-center justify-center gap-1.5 rounded-lg px-4 text-xs font-semibold transition-colors disabled:opacity-60 ${
+                      isFollowingProfile
+                        ? followHovered
+                          ? 'border border-[#ef4444]/50 bg-[#ef4444]/12 text-[#ef4444]'
+                          : 'border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
+                        : 'bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)]'
+                    }`}
+                  >
+                    {isFollowingProfile ? (
+                      followHovered ? (
+                        <>
+                          <UserMinus className="h-3.5 w-3.5" />
+                          <span>Unfollow</span>
+                        </>
+                      ) : (
+                        <>
+                          <UserCheck className="h-3.5 w-3.5 text-[var(--accent)]" />
+                          <span>{isMutual ? 'Mutual' : 'Following'}</span>
+                        </>
+                      )
+                    ) : (
+                      <>
+                        <UserPlus className="h-3.5 w-3.5" />
+                        <span>{profileFollowsMe ? 'Follow back' : 'Follow'}</span>
+                      </>
+                    )}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleCopyProfileLink}
+                  className="flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+                >
+                  {copiedLink ? (
+                    <Check className="h-3.5 w-3.5 text-[#22c55e]" />
+                  ) : (
+                    <Link2 className="h-3.5 w-3.5" />
+                  )}
+                  <span>{copiedLink ? 'Copied' : 'Share'}</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -408,8 +795,11 @@ export function UserProfilePage({
               {Array.from({ length: 4 }).map((_, i) => (
                 <div
                   key={i}
-                  className="h-60 animate-pulse rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]"
-                />
+                  className="animate-pulse overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]"
+                >
+                  <div className="aspect-square w-full bg-[var(--bg-surface)]" />
+                  <div className="h-16" />
+                </div>
               ))}
             </div>
           ) : filteredPosts.length === 0 ? (
@@ -441,7 +831,7 @@ export function UserProfilePage({
                         isDrawing={isDrawing}
                         paperStyle={post.paperStyle}
                         alt={post.title}
-                        className="h-44 p-3"
+                        className="aspect-square w-full"
                       />
                       <span className="absolute top-2 left-2 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                         {COMMUNITY_MODE_LABELS[post.studioMode]}
@@ -482,6 +872,125 @@ export function UserProfilePage({
         </div>
       </main>
 
+      {/* Followers / Following Modal */}
+      {listModal && (
+        <div
+          className="animate-modal-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
+          onClick={() => setListModal(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={listModal === 'followers' ? 'Followers' : 'Following'}
+            className="animate-modal-pop-in flex max-h-[75vh] w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[var(--border)] px-4 pt-3 pb-0">
+              <div className="flex items-center gap-4">
+                <button
+                  type="button"
+                  onClick={() => setListModal('followers')}
+                  className={`border-b-2 pb-2.5 text-xs font-semibold transition-colors ${
+                    listModal === 'followers'
+                      ? 'border-[var(--accent)] text-[var(--text-primary)]'
+                      : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-secondary)]'
+                  }`}
+                >
+                  Followers <span className="ml-1 tabular-nums opacity-75">{followers.length}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setListModal('following')}
+                  className={`border-b-2 pb-2.5 text-xs font-semibold transition-colors ${
+                    listModal === 'following'
+                      ? 'border-[var(--accent)] text-[var(--text-primary)]'
+                      : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-secondary)]'
+                  }`}
+                >
+                  Following <span className="ml-1 tabular-nums opacity-75">{following.length}</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setListModal(null)}
+                className="mb-2 flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                aria-label="Close list"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-2">
+              {activeList.length === 0 ? (
+                <div className="py-12 text-center text-xs text-[var(--text-muted)]">
+                  {listModal === 'followers'
+                    ? 'No followers yet.'
+                    : 'Not following anyone yet.'}
+                </div>
+              ) : (
+                <div className="flex flex-col gap-0.5">
+                  {activeList.map((entry) => {
+                    const isSelf = Boolean(user && entry.uid === user.uid)
+                    const iFollow = isSignedIn && myFollowingIds.has(entry.uid)
+                    const followsMe = isSignedIn && myFollowerIds.has(entry.uid)
+
+                    return (
+                      <div
+                        key={entry.uid}
+                        className="flex items-center justify-between gap-3 rounded-xl px-2.5 py-2 transition-colors hover:bg-[var(--bg-hover)]/60"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setListModal(null)
+                            onOpenProfile(entry.uid)
+                          }}
+                          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                        >
+                          {entry.photoURL && !failedListAvatars[entry.uid] ? (
+                            <img
+                              src={entry.photoURL}
+                              alt={entry.name}
+                              referrerPolicy="no-referrer"
+                              onError={() =>
+                                setFailedListAvatars((prev) => ({ ...prev, [entry.uid]: true }))
+                              }
+                              className="h-9 w-9 shrink-0 rounded-full object-cover"
+                            />
+                          ) : (
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-xs font-bold text-white">
+                              {entry.name.slice(0, 1).toUpperCase()}
+                            </span>
+                          )}
+                          <span className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                            {entry.name}
+                          </span>
+                        </button>
+
+                        {!isSelf && (
+                          <button
+                            type="button"
+                            disabled={busyFollowUid === entry.uid}
+                            onClick={() => void handleToggleFollow(entry)}
+                            className={`h-7 shrink-0 rounded-lg px-2.5 text-[11px] font-semibold transition-colors disabled:opacity-50 ${
+                              iFollow
+                                ? 'border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[#ef4444]/50 hover:text-[#ef4444]'
+                                : 'bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)]'
+                            }`}
+                          >
+                            {iFollow ? 'Following' : followsMe ? 'Follow back' : 'Follow'}
+                          </button>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Post lightbox with comments */}
       {selectedPost && (
         <div
@@ -519,6 +1028,7 @@ export function UserProfilePage({
                   }
                   paperStyle={selectedPost.paperStyle}
                   alt={selectedPost.title}
+                  showCheckerOnHover={false}
                   className="h-72 p-6 md:h-96"
                 />
                 <span className="absolute top-3 left-3 rounded-md bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-white">
@@ -528,13 +1038,16 @@ export function UserProfilePage({
 
               <div className="border-t border-[var(--border)] p-5">
                 <div className="flex items-start justify-between gap-3">
-                  <div>
+                  <div className="min-w-0">
                     <h2 className="text-base font-semibold text-[var(--text-primary)]">
                       {selectedPost.title}
                     </h2>
-                    <div className="mt-1 text-xs text-[var(--text-secondary)]">
-                      by {selectedPost.authorName} · {selectedPost.width}×{selectedPost.height} ·{' '}
-                      {selectedPost.frameCount}f
+                    <div className="mt-1 flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                      <span>by {selectedPost.authorName}</span>
+                      <span className="text-[var(--border-strong)]">·</span>
+                      <span className="tabular-nums">
+                        {selectedPost.width}×{selectedPost.height} · {selectedPost.frameCount}f
+                      </span>
                     </div>
                   </div>
                   <PulseHeart
@@ -563,8 +1076,8 @@ export function UserProfilePage({
             <div className="md:col-span-5">
               <PostComments
                 postId={selectedPost.id}
-                postTitle={selectedPost.title}
                 postAuthorUid={selectedPost.authorUid}
+                postTitle={selectedPost.title}
                 user={user}
                 onRequestSignIn={onOpenAuth}
                 onOpenProfile={(uid) => {

@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Bell, CheckCheck, CornerDownRight, Heart, MessageSquare, Trash2 } from 'lucide-react'
+import {
+  Bell,
+  CheckCheck,
+  CornerDownRight,
+  Heart,
+  MessageSquare,
+  Trash2,
+  UserPlus,
+} from 'lucide-react'
 import {
   deleteNotification,
   listMyNotifications,
@@ -30,6 +38,8 @@ function describeNotification(n: AppNotification): string {
       return `replied to your comment on "${n.postTitle}"`
     case 'comment_like':
       return `hearted your comment on "${n.postTitle}"`
+    case 'follow':
+      return 'started following you'
   }
 }
 
@@ -97,6 +107,10 @@ export function NotificationsBell({
       void markNotificationRead(n.id)
     }
     setOpen(false)
+    if (n.type === 'follow') {
+      if (n.actorUid) onOpenProfile?.(n.actorUid)
+      return
+    }
     if (n.postId) onOpenPost(n.postId)
   }
 
@@ -201,6 +215,8 @@ export function NotificationsBell({
                         <Heart className="h-2.5 w-2.5 fill-[#ff4d6d] text-[#ff4d6d]" />
                       ) : n.type === 'comment_reply' ? (
                         <CornerDownRight className="h-2.5 w-2.5 text-[var(--accent)]" />
+                      ) : n.type === 'follow' ? (
+                        <UserPlus className="h-2.5 w-2.5 text-[#22c55e]" />
                       ) : (
                         <MessageSquare className="h-2.5 w-2.5 text-[var(--accent)]" />
                       )}

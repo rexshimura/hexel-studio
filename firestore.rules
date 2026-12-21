@@ -22,13 +22,39 @@ service cloud.firestore {
     //
     // Collection: publicProfiles/{userId}
     // Document ID: userId (string, matches `uid` field)
-    // Access: Public read (no email/PII); owner create/update; owner or admin delete.
+    // Access: Public read (no email/PII); owner create/update (badges restricted to
+    //         empty/omitted or granting 'alpha' while config/events alphaBadgeEventActive
+    //         is not false); admin can update badges; owner or admin delete.
     //
     // Fields:
     //   - uid: string (required, immutable, must equal userId, 1..128 chars)
     //   - name: string (required, 1..120 chars)
     //   - photoURL: string (optional, 0..1000 chars)
+    //   - bio: string (optional, 0..160 chars)
+    //   - badges: list (optional, 0..10 items; owner may only grant 'alpha' during active event)
     //   - updatedAt: number (required, > 0 epoch ms timestamp)
+    //
+    // Collection: publicProfiles/{userId}/followers/{followerId}
+    // Document ID: followerId (string, matches `uid` field; must not equal userId)
+    // Access: Public read; authenticated follower create (auth.uid == followerId && auth.uid != userId);
+    //         updates disallowed; follower or profile owner delete.
+    //
+    // Fields:
+    //   - uid: string (required, immutable, must equal followerId, 1..128 chars)
+    //   - name: string (required, 1..120 chars)
+    //   - photoURL: string (optional, 0..1000 chars)
+    //   - createdAt: number (required, > 0 epoch ms timestamp)
+    //
+    // Collection: publicProfiles/{userId}/following/{targetId}
+    // Document ID: targetId (string, matches `uid` field; must not equal userId)
+    // Access: Public read; authenticated profile owner create (auth.uid == userId && auth.uid != targetId);
+    //         updates disallowed; profile owner delete.
+    //
+    // Fields:
+    //   - uid: string (required, immutable, must equal targetId, 1..128 chars)
+    //   - name: string (required, 1..120 chars)
+    //   - photoURL: string (optional, 0..1000 chars)
+    //   - createdAt: number (required, > 0 epoch ms timestamp)
     //
     // Collection: users/{userId}/notifications/{notifId}
     // Document ID: notifId (auto-generated or client-provided string)
@@ -36,12 +62,12 @@ service cloud.firestore {
     //         owner may create with actorUid == request.auth.uid and read == false.
     //
     // Fields:
-    //   - type: string (required, immutable, 'post_like' | 'post_comment' | 'comment_reply' | 'comment_like')
+    //   - type: string (required, immutable, 'post_like' | 'post_comment' | 'comment_reply' | 'comment_like' | 'follow')
     //   - actorUid: string (required, immutable, equals request.auth.uid on create, 1..128 chars)
     //   - actorName: string (required, immutable, 1..120 chars)
     //   - actorPhotoURL: string (optional, immutable, 0..1000 chars)
-    //   - postId: string (required, immutable, 1..128 chars)
-    //   - postTitle: string (required, immutable, 1..120 chars)
+    //   - postId: string (optional, immutable, 0..128 chars)
+    //   - postTitle: string (optional, immutable, 0..120 chars)
     //   - commentPreview: string (optional, immutable, 0..160 chars)
     //   - read: bool (required; must equal false on create)
     //   - createdAt: number (required, immutable, > 0 epoch ms timestamp)
@@ -140,6 +166,14 @@ service cloud.firestore {
     //   - uid: string (required, immutable, must equal userId)
     //   - createdAt: number (required, immutable, > 0 epoch ms timestamp)
     //
+    // Collection: config/{docId}
+    // Document ID: 'events'
+    // Access: Public read for `events`; verified admin only for create, update, and delete.
+    //
+    // Fields (for `events`):
+    //   - alphaBadgeEventActive: bool (required)
+    //   - updatedAt: number (required, > 0 epoch ms timestamp)
+    //
     // Note: Firestore enforces a hard 1 MiB maximum document size.
     // All other paths are denied by default.
     //
@@ -192,6 +226,25 @@ service cloud.firestore {
         value.size() >= 22 &&
         value.size() <= maxLen &&
         value[0:22] == 'data:image/png;base64,';
+    }
+
+    function isAlphaEventActive() {
+      let path = /databases/$(database)/documents/config/events;
+      return !exists(path) || get(path).data.alphaBadgeEventActive == true;
+    }
+
+    function isValidAlphaBadgeGrant() {
+      return isAlphaEventActive() &&
+        'badges' in request.resource.data &&
+        request.resource.data.badges is list &&
+        'alpha' in request.resource.data.badges &&
+        (
+          (!('badges' in resource.data) && request.resource.data.badges == ['alpha']) ||
+          ('badges' in resource.data &&
+            request.resource.data.badges.hasAll(resource.data.badges) &&
+            request.resource.data.badges.size() == resource.data.badges.size() + 1 &&
+            !('alpha' in resource.data.badges))
+        );
     }
 
     // ===============================================================
@@ -291,6 +344,8 @@ service cloud.firestore {
         'uid',
         'name',
         'photoURL',
+        'bio',
+        'badges',
         'updatedAt'
       ];
 
@@ -305,7 +360,39 @@ service cloud.firestore {
         isValidString(data.uid, 1, 128) && data.uid == userId &&
         isValidString(data.name, 1, 120) &&
         (!('photoURL' in data) || isValidString(data.photoURL, 0, 1000)) &&
+        (!('bio' in data) || isValidString(data.bio, 0, 160)) &&
+        (!('badges' in data) || (data.badges is list && data.badges.size() <= 10)) &&
         data.updatedAt is number && data.updatedAt > 0;
+    }
+
+    function isValidEventConfig(data) {
+      return hasOnlyAllowedFields(['alphaBadgeEventActive', 'updatedAt']) &&
+        hasRequiredFields(['alphaBadgeEventActive', 'updatedAt']) &&
+        data.alphaBadgeEventActive is bool &&
+        data.updatedAt is number &&
+        data.updatedAt > 0;
+    }
+
+    function isValidFollowEdge(data, expectedUid) {
+      let allowedFields = [
+        'uid',
+        'name',
+        'photoURL',
+        'createdAt'
+      ];
+
+      let requiredFields = [
+        'uid',
+        'name',
+        'createdAt'
+      ];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(requiredFields) &&
+        isValidString(data.uid, 1, 128) && data.uid == expectedUid &&
+        isValidString(data.name, 1, 120) &&
+        (!('photoURL' in data) || isValidString(data.photoURL, 0, 1000)) &&
+        data.createdAt is number && data.createdAt > 0;
     }
 
     function isValidNotification(data) {
@@ -325,20 +412,18 @@ service cloud.firestore {
         'type',
         'actorUid',
         'actorName',
-        'postId',
-        'postTitle',
         'read',
         'createdAt'
       ];
 
       return hasOnlyAllowedFields(allowedFields) &&
         hasRequiredFields(requiredFields) &&
-        data.type in ['post_like', 'post_comment', 'comment_reply', 'comment_like'] &&
+        data.type in ['post_like', 'post_comment', 'comment_reply', 'comment_like', 'follow'] &&
         isValidString(data.actorUid, 1, 128) &&
         isValidString(data.actorName, 1, 120) &&
         (!('actorPhotoURL' in data) || isValidString(data.actorPhotoURL, 0, 1000)) &&
-        isValidString(data.postId, 1, 128) &&
-        isValidString(data.postTitle, 1, 120) &&
+        (!('postId' in data) || isValidString(data.postId, 0, 128)) &&
+        (!('postTitle' in data) || isValidString(data.postTitle, 0, 120)) &&
         (!('commentPreview' in data) || isValidString(data.commentPreview, 0, 160)) &&
         data.read is bool &&
         data.createdAt is number && data.createdAt > 0;
@@ -521,13 +606,49 @@ service cloud.firestore {
       allow read: if true;
 
       allow create: if isOwner(userId) &&
-        isValidPublicProfile(request.resource.data, userId);
-
-      allow update: if isOwner(userId) &&
         isValidPublicProfile(request.resource.data, userId) &&
-        areImmutableFieldsUnchanged(['uid']);
+        (
+          !('badges' in request.resource.data) ||
+          request.resource.data.badges.size() == 0 ||
+          (isAlphaEventActive() && request.resource.data.badges == ['alpha']) ||
+          isAdmin()
+        );
+
+      allow update: if (isOwner(userId) &&
+          isValidPublicProfile(request.resource.data, userId) &&
+          areImmutableFieldsUnchanged(['uid']) &&
+          (areImmutableFieldsUnchanged(['badges']) || isValidAlphaBadgeGrant())) ||
+        (isAdmin() &&
+          isValidPublicProfile(request.resource.data, userId) &&
+          areImmutableFieldsUnchanged(['uid']));
 
       allow delete: if isOwner(userId) || isAdmin();
+
+      match /followers/{followerId} {
+        allow read: if true;
+
+        allow create: if isAuthenticated() &&
+          request.auth.uid == followerId &&
+          request.auth.uid != userId &&
+          isValidFollowEdge(request.resource.data, followerId);
+
+        allow update: if false;
+
+        allow delete: if isAuthenticated() &&
+          (request.auth.uid == followerId || request.auth.uid == userId);
+      }
+
+      match /following/{targetId} {
+        allow read: if true;
+
+        allow create: if isOwner(userId) &&
+          request.auth.uid != targetId &&
+          isValidFollowEdge(request.resource.data, targetId);
+
+        allow update: if false;
+
+        allow delete: if isOwner(userId);
+      }
     }
 
     // ===============================================================
@@ -662,6 +783,21 @@ service cloud.firestore {
           allow delete: if isOwner(userId);
         }
       }
+    }
+
+    // ===============================================================
+    // App Event Config
+    // ===============================================================
+
+    match /config/{docId} {
+      // Public read so landing/app knows whether the Alpha Badge Event is active.
+      allow read: if docId == 'events';
+
+      allow create, update: if docId == 'events' &&
+        isAdmin() &&
+        isValidEventConfig(request.resource.data);
+
+      allow delete: if isAdmin();
     }
 
     // ===============================================================

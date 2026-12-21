@@ -20,6 +20,7 @@ import {
   type AdminUserRecord,
   type FeedbackRecord,
 } from '@/io/adminAndFeedback'
+import { getAlphaEventActive, setAlphaEventActive } from '@/io/notificationsAndProfiles'
 
 const ADMIN_EMAIL = 'mortpauljpm03@gmail.com'
 
@@ -53,17 +54,21 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
   const [userSearch, setUserSearch] = useState('')
   const [feedbackFilter, setFeedbackFilter] = useState<'all' | 'open' | 'resolved'>('all')
   const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({})
+  const [alphaEventActive, setAlphaEventActiveState] = useState(true)
+  const [savingEvent, setSavingEvent] = useState(false)
 
   const loadData = useCallback(async () => {
     setLoadingData(true)
     setDataError(null)
     try {
-      const [u, f] = await Promise.all([
+      const [u, f, alphaActive] = await Promise.all([
         listAllUsersForAdmin(),
         listAllFeedbackForAdmin(),
+        getAlphaEventActive(),
       ])
       setUsers(u)
       setFeedbacks(f)
+      setAlphaEventActiveState(alphaActive)
     } catch (err) {
       const code = (err as { code?: string })?.code
       if (code === 'permission-denied') {
@@ -252,6 +257,60 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
             </div>
             <div className="mt-2 text-2xl font-semibold tabular-nums">{openFeedbackCount}</div>
           </div>
+        </div>
+
+        {/* Events control */}
+        <div className="mb-6 flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-semibold text-[var(--text-primary)]">
+                Alpha Badge Event
+              </span>
+              <span className="alpha-badge rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1.5 py-0.5 text-[9px] font-medium tracking-widest text-[var(--text-primary)] uppercase leading-none">
+                Alpha
+              </span>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                  alphaEventActive
+                    ? 'bg-[#22c55e]/15 text-[#22c55e]'
+                    : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                }`}
+              >
+                {alphaEventActive ? 'Active' : 'Ended'}
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-[var(--text-secondary)]">
+              {alphaEventActive
+                ? 'New accounts automatically receive the Alpha badge beside their name.'
+                : 'Event ended. Existing holders keep their badge; new accounts will not receive it.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={savingEvent}
+            onClick={async () => {
+              const next = !alphaEventActive
+              setSavingEvent(true)
+              setAlphaEventActiveState(next)
+              try {
+                await setAlphaEventActive(next)
+              } catch {
+                setAlphaEventActiveState(!next)
+                setDataError(
+                  'Could not update event setting. Make sure updated firestore.rules are published.'
+                )
+              } finally {
+                setSavingEvent(false)
+              }
+            }}
+            className={`h-9 shrink-0 rounded-lg px-4 text-xs font-semibold transition-colors disabled:opacity-50 ${
+              alphaEventActive
+                ? 'border border-[#ef4444]/40 bg-[#ef4444]/10 text-[#ef4444] hover:bg-[#ef4444]/20'
+                : 'bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)]'
+            }`}
+          >
+            {alphaEventActive ? 'End Event' : 'Restart Event'}
+          </button>
         </div>
 
         {/* Tabs */}
