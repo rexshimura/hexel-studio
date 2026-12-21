@@ -1,0 +1,416 @@
+import { useEffect, useState } from 'react'
+import { ArrowLeft, Check, FolderKanban, Globe, MessageSquare, Moon, Sun, X } from 'lucide-react'
+import type { UserProfile } from '@/components/AuthModal'
+import { HexTokenBadge } from '@/components/HexTokenBadge'
+import { NotificationsBell } from '@/components/NotificationsBell'
+import { subscribeUserWallet } from '@/io/notificationsAndProfiles'
+import { useEditorStore } from '@/store/useEditorStore'
+
+interface TokensPageProps {
+  user: UserProfile | null
+  onGoProjects: () => void
+  onGoCommunity: () => void
+  onBackToLanding: () => void
+  onOpenAuth: () => void
+  onOpenMyProfile: () => void
+  onOpenFeedback?: () => void
+  onOpenProfile?: (uid: string) => void
+  onOpenPostFromNotif?: (postId: string) => void
+}
+
+interface TokenPack {
+  id: string
+  name: string
+  amount: number
+  bonus: string
+  priceLabel: string
+  tagline: string
+  highlight?: boolean
+}
+
+const TOKEN_PACKS: TokenPack[] = [
+  {
+    id: 'starter',
+    name: 'Starter Pack',
+    amount: 300,
+    bonus: '',
+    priceLabel: '$2.99',
+    tagline: 'Enough to unlock 1 custom profile banner.',
+  },
+  {
+    id: 'creator',
+    name: 'Creator Pack',
+    amount: 600,
+    bonus: '+50 bonus',
+    priceLabel: '$4.99',
+    tagline: 'Unlock any animated profile background or 2 banners.',
+    highlight: true,
+  },
+  {
+    id: 'studio',
+    name: 'Studio Pack',
+    amount: 1500,
+    bonus: '+200 bonus',
+    priceLabel: '$9.99',
+    tagline: 'Best value for mixing borders, banners, and backgrounds.',
+  },
+  {
+    id: 'pro',
+    name: 'Collector Pack',
+    amount: 3500,
+    bonus: '+600 bonus',
+    priceLabel: '$19.99',
+    tagline: 'Built for collectors who want every seasonal drop.',
+  },
+]
+
+export function TokensPage({
+  user,
+  onGoProjects,
+  onGoCommunity,
+  onBackToLanding,
+  onOpenAuth,
+  onOpenMyProfile,
+  onOpenFeedback,
+  onOpenProfile,
+  onOpenPostFromNotif,
+}: TokensPageProps) {
+  const theme = useEditorStore((s) => s.theme)
+  const toggleTheme = useEditorStore((s) => s.toggleTheme)
+  const isSignedIn = Boolean(user && user.provider === 'google')
+  const [balance, setBalance] = useState(0)
+  const [selectedPack, setSelectedPack] = useState<TokenPack | null>(null)
+
+  useEffect(() => {
+    document.title = 'Hex Tokens — Hexel'
+    return () => {
+      document.title = 'Hexel — Sprite & Paint Maker Studio'
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!isSignedIn || !user) {
+      setBalance(0)
+      return
+    }
+    return subscribeUserWallet(user.uid, (w) => setBalance(w.hexTokens))
+  }, [isSignedIn, user])
+
+  useEffect(() => {
+    if (!selectedPack) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedPack(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [selectedPack])
+
+  return (
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
+      {/* Header matching Projects / Community / Profile */}
+      <header className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--bg-panel)] px-6">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onBackToLanding}
+            className="flex items-center gap-2 rounded-lg py-1 pr-1.5 text-left transition-opacity hover:opacity-80"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 128 128"
+              fill="none"
+              className="h-6 w-6 shrink-0 text-[var(--text-primary)]"
+              aria-hidden="true"
+            >
+              <path
+                d="M64 10L111 37V91L64 118L17 91V37L64 10Z"
+                stroke="currentColor"
+                strokeWidth="10"
+                strokeLinejoin="round"
+              />
+              <rect x="41" y="38" width="13" height="52" rx="1.5" fill="currentColor" />
+              <rect x="74" y="38" width="13" height="52" rx="1.5" fill="currentColor" />
+              <rect x="54" y="57.5" width="20" height="13" fill="currentColor" />
+              <rect x="61" y="42" width="6" height="6" fill="currentColor" />
+            </svg>
+            <span className="text-base font-semibold tracking-tight">Hexel</span>
+          </button>
+          <span className="alpha-badge rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1.5 py-0.5 text-[9px] font-normal tracking-widest text-[var(--text-primary)] uppercase leading-none">
+            Alpha
+          </span>
+          <span className="text-[10px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
+            1.2.8
+          </span>
+
+          <div className="ml-2 hidden items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-0.5 sm:flex">
+            <button
+              type="button"
+              onClick={onGoProjects}
+              className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            >
+              <FolderKanban className="h-3.5 w-3.5" />
+              <span>Projects</span>
+            </button>
+            <button
+              type="button"
+              onClick={onGoCommunity}
+              className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            >
+              <Globe className="h-3.5 w-3.5" />
+              <span>Community</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {isSignedIn && user && (
+            <HexTokenBadge uid={user.uid} showPlus={false} />
+          )}
+          {onOpenFeedback && (
+            <button
+              type="button"
+              onClick={onOpenFeedback}
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              title="Send feedback"
+              aria-label="Send feedback"
+            >
+              <MessageSquare className="h-4 w-4" />
+            </button>
+          )}
+          {isSignedIn && user && (
+            <NotificationsBell
+              uid={user.uid}
+              onOpenPost={(postId) => onOpenPostFromNotif?.(postId)}
+              onOpenProfile={(uid) => onOpenProfile?.(uid)}
+            />
+          )}
+          <button
+            type="button"
+            onClick={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect()
+              toggleTheme({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
+            }}
+            className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            aria-label="Toggle theme"
+          >
+            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
+          {!isSignedIn && (
+            <button
+              type="button"
+              onClick={onOpenAuth}
+              className="h-9 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            >
+              Sign in
+            </button>
+          )}
+        </div>
+      </header>
+
+      <main className="flex-1 overflow-y-auto px-6 py-10">
+        <div className="mx-auto max-w-5xl">
+          {/* Top navigation + Balance Hero */}
+          <button
+            type="button"
+            onClick={isSignedIn ? onOpenMyProfile : onGoProjects}
+            className="mb-6 inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>{isSignedIn ? 'Back to profile' : 'Back to projects'}</span>
+          </button>
+
+          <div className="mb-8 flex flex-col justify-between gap-6 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-6 sm:flex-row sm:items-center">
+            <div className="flex items-center gap-4">
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-2.5 shadow-sm">
+                <img
+                  src="/images/hex-token.png"
+                  alt="Hex Token"
+                  className="h-full w-full object-contain"
+                />
+              </div>
+              <div>
+                <h1 className="text-xl font-bold tracking-tight text-[var(--text-primary)]">
+                  Hex Tokens
+                </h1>
+                <p className="mt-1 max-w-md text-xs leading-relaxed text-[var(--text-secondary)]">
+                  Unlock custom profile borders, banners, and animated WebGL backgrounds across Hexel Studio.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 flex-col items-start rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-5 py-3 sm:items-end">
+              <span className="text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+                Your balance
+              </span>
+              <div className="mt-1 flex items-center gap-2">
+                <img
+                  src="/images/hex-token.png"
+                  alt=""
+                  className="h-5 w-5 object-contain"
+                />
+                <span className="text-2xl font-bold tabular-nums tracking-tight text-[var(--text-primary)]">
+                  {balance.toLocaleString()}
+                </span>
+              </div>
+              {!isSignedIn && (
+                <button
+                  type="button"
+                  onClick={onOpenAuth}
+                  className="mt-1.5 text-[11px] font-medium text-[var(--accent)] hover:underline"
+                >
+                  Sign in to sync balance
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Token Packs Grid */}
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+              Token Bundles
+            </h2>
+            <span className="rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">
+              Checkout preview · Coming soon
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {TOKEN_PACKS.map((pack) => (
+              <div
+                key={pack.id}
+                className={`relative flex flex-col justify-between rounded-2xl border p-5 transition-colors ${
+                  pack.highlight
+                    ? 'border-[var(--accent)]/60 bg-[var(--bg-panel)] ring-1 ring-[var(--accent)]/25'
+                    : 'border-[var(--border)] bg-[var(--bg-panel)] hover:border-[var(--border-strong)]'
+                }`}
+              >
+                {pack.highlight && (
+                  <span className="absolute -top-2.5 left-4 inline-flex items-center rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-[9px] font-semibold tracking-wider text-white uppercase">
+                    Popular!
+                  </span>
+                )}
+
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[var(--text-secondary)]">
+                      {pack.name}
+                    </span>
+                    {pack.bonus && (
+                      <span className="rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[9px] font-semibold text-[var(--text-primary)]">
+                        {pack.bonus}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="mt-4 flex items-center gap-2.5">
+                    <img
+                      src="/images/hex-token.png"
+                      alt=""
+                      className="h-8 w-8 shrink-0 object-contain"
+                    />
+                    <span className="text-2xl font-bold tabular-nums tracking-tight text-[var(--text-primary)]">
+                      {pack.amount.toLocaleString()}
+                    </span>
+                  </div>
+
+                  <p className="mt-3 text-[11px] leading-relaxed text-[var(--text-muted)]">
+                    {pack.tagline}
+                  </p>
+                </div>
+
+                <div className="mt-5 pt-4 border-t border-[var(--border)]">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPack(pack)}
+                    className={`flex h-9 w-full items-center justify-center rounded-lg text-xs font-semibold transition-colors ${
+                      pack.highlight
+                        ? 'bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)]'
+                        : 'border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                    }`}
+                  >
+                    {pack.priceLabel}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* What you can unlock */}
+          <div className="mt-8 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-5">
+            <h3 className="text-xs font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+              What Hex Tokens unlock
+            </h3>
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {[
+                { label: 'Avatar Borders', desc: 'Custom & seasonal frames (admin-priced)' },
+                { label: 'Profile Banners', desc: 'Starting at 300 Hex Tokens' },
+                { label: 'Animated Backgrounds', desc: 'WebGL shaders · 599 Hex Tokens' },
+              ].map((item) => (
+                <div
+                  key={item.label}
+                  className="flex items-start gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-3"
+                >
+                  <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                  <div>
+                    <div className="text-xs font-semibold text-[var(--text-primary)]">
+                      {item.label}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                      {item.desc}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </main>
+
+      {/* Display-only notice modal when clicking a bundle */}
+      {selectedPack && (
+        <div className="animate-modal-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-[2px]">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={selectedPack.name}
+            className="animate-modal-pop-in w-full max-w-sm rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-5 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <img src="/images/hex-token.png" alt="" className="h-5 w-5 object-contain" />
+                <span className="text-sm font-semibold text-[var(--text-primary)]">
+                  {selectedPack.name}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedPack(null)}
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                aria-label="Close modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="mt-3 text-xs leading-relaxed text-[var(--text-secondary)]">
+              Online payments aren&apos;t connected yet — this is a preview of the{' '}
+              <strong className="text-[var(--text-primary)]">
+                {selectedPack.amount.toLocaleString()} Hex Token
+              </strong>{' '}
+              bundle ({selectedPack.priceLabel}).
+            </p>
+            <p className="mt-2 text-[11px] text-[var(--text-muted)]">
+              Once a payment provider (like Stripe, Lemon Squeezy, or PayMongo) is connected, tokens will credit automatically to your account.
+            </p>
+            <button
+              type="button"
+              onClick={() => setSelectedPack(null)}
+              className="mt-5 h-9 w-full rounded-lg bg-[var(--accent)] text-xs font-semibold text-white hover:bg-[var(--accent-hover)]"
+            >
+              Got it
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

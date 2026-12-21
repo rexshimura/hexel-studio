@@ -484,14 +484,131 @@ body,
   animation: feedback-content-in 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes token-shine-sweep {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateX(240%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+@keyframes token-pop-gain {
+  0% {
+    transform: scale(1);
+  }
+  30% {
+    transform: scale(1.09);
+  }
+  65% {
+    transform: scale(0.98);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes token-pop-spend {
+  0% {
+    transform: scale(1);
+  }
+  25% {
+    transform: scale(0.95) translateX(-1.5px);
+  }
+  55% {
+    transform: scale(1.02) translateX(1.5px);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes token-delta-float {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -2px) scale(0.84);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, 6px) scale(1.03);
+  }
+  75% {
+    opacity: 1;
+    transform: translate(-50%, 9px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, 15px) scale(0.94);
+  }
+}
+
+@keyframes token-particle-absorb {
+  0% {
+    opacity: 0;
+    transform: translate(var(--px, 0px), var(--py, 0px)) scale(0.4) rotate(45deg);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(calc(var(--px, 0px) * 0.92), calc(var(--py, 0px) * 0.92)) scale(1.05) rotate(45deg);
+  }
+  80% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(0px, 0px) scale(0.15) rotate(135deg);
+  }
+}
+
+.animate-token-shine {
+  animation: token-shine-sweep 760ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-token-pop-gain {
+  animation: token-pop-gain 480ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-token-pop-spend {
+  animation: token-pop-spend 400ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-token-delta {
+  animation: token-delta-float 1550ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-token-absorb {
+  animation: token-particle-absorb 720ms cubic-bezier(0.32, 0, 0.24, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-modal-backdrop-in,
   .animate-modal-pop-in,
   .animate-success-pop,
   .animate-success-ring,
-  .animate-feedback-content {
+  .animate-feedback-content,
+  .animate-token-shine,
+  .animate-token-pop-gain,
+  .animate-token-pop-spend,
+  .animate-token-delta,
+  .animate-token-absorb {
     animation: none !important;
   }
+}
+
+/* Auto-invert the light 3D Hex Token icon on light-mode surfaces for crisp contrast */
+:root[data-theme='light'] img[src='/images/hex-token.png'] {
+  filter: invert(1) contrast(1.08);
+}
+
+/* Keep the Hex Token icon bright inside dark/accent pill overlays */
+:root[data-theme='light'] .bg-black\/65 img[src='/images/hex-token.png'],
+:root[data-theme='light'] .bg-\[var\(--accent\)\] img[src='/images/hex-token.png'] {
+  filter: none;
 }
 
 /* Minimal studio scrollbars */

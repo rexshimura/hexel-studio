@@ -2,6 +2,7 @@ export type AppRoute =
   | { name: 'landing' }
   | { name: 'projects' }
   | { name: 'community' }
+  | { name: 'tokens' }
   | { name: 'profile'; uid: string }
   | { name: 'editor'; projectId: string }
   | { name: 'admin' }
@@ -17,6 +18,9 @@ export function parseRoute(pathname = window.location.pathname): AppRoute {
   }
   if (clean === '/community') {
     return { name: 'community' }
+  }
+  if (clean === '/tokens') {
+    return { name: 'tokens' }
   }
   if (clean === '/admin') {
     return { name: 'admin' }
@@ -40,6 +44,8 @@ export function routeToPath(route: AppRoute): string {
       return '/projects'
     case 'community':
       return '/community'
+    case 'tokens':
+      return '/tokens'
     case 'profile':
       return `/u/${encodeURIComponent(route.uid)}`
     case 'admin':

@@ -35,6 +35,9 @@ const PublishModal = lazy(() =>
 const NotFoundPage = lazy(() =>
   import('@/components/NotFoundPage').then((m) => ({ default: m.NotFoundPage }))
 )
+const TokensPage = lazy(() =>
+  import('@/components/TokensPage').then((m) => ({ default: m.TokensPage }))
+)
 const UserProfilePage = lazy(() =>
   import('@/components/UserProfilePage').then((m) => ({ default: m.UserProfilePage }))
 )
@@ -90,13 +93,15 @@ export default function App() {
   const panelSide = useEditorStore((s) => s.panelSide)
   const initialRoute = parseRoute()
   const [view, setView] = useState<
-    'landing' | 'home' | 'community' | 'profile' | 'editor' | 'admin' | 'notfound'
+    'landing' | 'home' | 'community' | 'tokens' | 'profile' | 'editor' | 'admin' | 'notfound'
   >(() =>
     initialRoute.name === 'projects'
       ? 'home'
       : initialRoute.name === 'community'
         ? 'community'
-        : initialRoute.name === 'profile'
+        : initialRoute.name === 'tokens'
+          ? 'tokens'
+          : initialRoute.name === 'profile'
           ? 'profile'
           : initialRoute.name === 'editor'
             ? 'editor'
@@ -189,6 +194,11 @@ export default function App() {
     setView('community')
   }, [])
 
+  const goTokens = useCallback((replace = false) => {
+    navigateTo({ name: 'tokens' }, replace)
+    setView('tokens')
+  }, [])
+
   const goUserProfile = useCallback((uid: string, replace = false) => {
     setAccessDeniedProject(false)
     setProfileUid(uid)
@@ -265,6 +275,10 @@ export default function App() {
       if (route.name === 'community') {
         setAccessDeniedProject(false)
         setView('community')
+        return
+      }
+      if (route.name === 'tokens') {
+        setView('tokens')
         return
       }
       if (route.name === 'profile') {
@@ -708,6 +722,48 @@ export default function App() {
     )
   }
 
+  if (view === 'tokens') {
+    return (
+      <div key="tokens">
+        <Suspense fallback={<RouteFallback />}>
+          <TokensPage
+            user={user}
+            onGoProjects={() => goProjects()}
+            onGoCommunity={() => goCommunity()}
+            onBackToLanding={() => goLanding()}
+            onOpenAuth={() => setAuthModal({ open: true, mode: 'signin', reason: null })}
+            onOpenMyProfile={() => {
+              if (user) goUserProfile(user.uid)
+              else goProjects()
+            }}
+            onOpenFeedback={() => setFeedbackOpen(true)}
+            onOpenProfile={(uid) => goUserProfile(uid)}
+            onOpenPostFromNotif={handleOpenPostFromNotif}
+          />
+        </Suspense>
+        {feedbackOpen && (
+          <Suspense fallback={null}>
+            <FeedbackModal
+              open={feedbackOpen}
+              user={user}
+              onClose={() => setFeedbackOpen(false)}
+            />
+          </Suspense>
+        )}
+        <AuthModal
+          open={authModal.open}
+          initialMode={authModal.mode}
+          reason={authModal.reason}
+          onClose={() => setAuthModal((prev) => ({ ...prev, open: false, reason: null }))}
+          onAuthenticated={(profile) => {
+            setUser(profile)
+            setAuthModal((prev) => ({ ...prev, open: false, reason: null }))
+          }}
+        />
+      </div>
+    )
+  }
+
   if (view === 'profile') {
     return (
       <div key="profile">
@@ -722,8 +778,19 @@ export default function App() {
             onNameUpdated={handleNameUpdated}
             onOpenProfile={(uid) => goUserProfile(uid)}
             onOpenPostFromNotif={handleOpenPostFromNotif}
+            onOpenFeedback={() => setFeedbackOpen(true)}
+            onOpenTokens={() => goTokens()}
           />
         </Suspense>
+        {feedbackOpen && (
+          <Suspense fallback={null}>
+            <FeedbackModal
+              open={feedbackOpen}
+              user={user}
+              onClose={() => setFeedbackOpen(false)}
+            />
+          </Suspense>
+        )}
         <AuthModal
           open={authModal.open}
           initialMode={authModal.mode}
@@ -752,6 +819,7 @@ export default function App() {
             onOpenProfile={() => setEditorProfileOpen(true)}
             onOpenUserProfile={(uid) => goUserProfile(uid)}
             onOpenFeedback={() => setFeedbackOpen(true)}
+            onOpenTokens={() => goTokens()}
             onCreateNew={() => {
               goProjects()
               useEditorStore.getState().setNewCanvasOpen(true)
@@ -807,6 +875,7 @@ export default function App() {
             onNameUpdated={handleNameUpdated}
             onOpenFeedback={() => setFeedbackOpen(true)}
             onGoCommunity={() => goCommunity()}
+            onOpenTokens={() => goTokens()}
             onOpenUserProfile={(uid) => goUserProfile(uid)}
             onOpenPostFromNotif={handleOpenPostFromNotif}
             onPublishProject={(project) => setPublishTarget(project)}
