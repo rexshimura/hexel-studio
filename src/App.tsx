@@ -3,6 +3,7 @@ import { onAuthStateChanged, signOut } from 'firebase/auth'
 import { ImagePlus, Loader2 } from 'lucide-react'
 import { AuthModal, type UserProfile } from '@/components/AuthModal'
 import { syncUserProjectCount, upsertUserProfile } from '@/io/adminAndFeedback'
+import { upsertPublicProfile } from '@/io/notificationsAndProfiles'
 import { auth } from '@/lib/firebase'
 import { navigateTo, parseRoute } from '@/router'
 import { LandingPage } from '@/components/LandingPage'
@@ -24,6 +25,18 @@ const AdminPage = lazy(() =>
 )
 const HomeScreen = lazy(() =>
   import('@/components/HomeScreen').then((m) => ({ default: m.HomeScreen }))
+)
+const CommunityGallery = lazy(() =>
+  import('@/components/CommunityGallery').then((m) => ({ default: m.CommunityGallery }))
+)
+const PublishModal = lazy(() =>
+  import('@/components/PublishModal').then((m) => ({ default: m.PublishModal }))
+)
+const NotFoundPage = lazy(() =>
+  import('@/components/NotFoundPage').then((m) => ({ default: m.NotFoundPage }))
+)
+const UserProfilePage = lazy(() =>
+  import('@/components/UserProfilePage').then((m) => ({ default: m.UserProfilePage }))
 )
 const TopBar = lazy(() =>
   import('@/components/TopBar').then((m) => ({ default: m.TopBar }))
@@ -76,14 +89,29 @@ function RouteFallback() {
 export default function App() {
   const panelSide = useEditorStore((s) => s.panelSide)
   const initialRoute = parseRoute()
-  const [view, setView] = useState<'landing' | 'home' | 'editor' | 'admin'>(() =>
+  const [view, setView] = useState<
+    'landing' | 'home' | 'community' | 'profile' | 'editor' | 'admin' | 'notfound'
+  >(() =>
     initialRoute.name === 'projects'
       ? 'home'
-      : initialRoute.name === 'editor'
-        ? 'editor'
-        : initialRoute.name === 'admin'
-          ? 'admin'
-          : 'landing'
+      : initialRoute.name === 'community'
+        ? 'community'
+        : initialRoute.name === 'profile'
+          ? 'profile'
+          : initialRoute.name === 'editor'
+            ? 'editor'
+            : initialRoute.name === 'admin'
+              ? 'admin'
+              : initialRoute.name === 'notfound'
+                ? 'notfound'
+                : 'landing'
+  )
+  const [profileUid, setProfileUid] = useState<string>(
+    initialRoute.name === 'profile' ? initialRoute.uid : ''
+  )
+  const [pendingOpenPostId, setPendingOpenPostId] = useState<string | null>(null)
+  const [notFoundPath, setNotFoundPath] = useState<string>(
+    initialRoute.name === 'notfound' ? initialRoute.path : ''
   )
   const [projects, setProjects] = useState<ProjectSummary[]>([])
   const [loadingProjects, setLoadingProjects] = useState(true)
@@ -94,6 +122,7 @@ export default function App() {
   const [canvasSettingsOpen, setCanvasSettingsOpen] = useState(false)
   const [editorProfileOpen, setEditorProfileOpen] = useState(false)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
+  const [publishTarget, setPublishTarget] = useState<ProjectSummary | null>(null)
   const [pasteNotice, setPasteNotice] = useState(false)
   const [authModal, setAuthModal] = useState<{
     open: boolean
@@ -148,6 +177,27 @@ export default function App() {
     setView('home')
   }, [])
 
+  const goCommunity = useCallback((replace = false) => {
+    setAccessDeniedProject(false)
+    navigateTo({ name: 'community' }, replace)
+    setView('community')
+  }, [])
+
+  const goUserProfile = useCallback((uid: string, replace = false) => {
+    setAccessDeniedProject(false)
+    setProfileUid(uid)
+    navigateTo({ name: 'profile', uid }, replace)
+    setView('profile')
+  }, [])
+
+  const handleOpenPostFromNotif = useCallback(
+    (postId: string) => {
+      setPendingOpenPostId(postId)
+      goCommunity()
+    },
+    [goCommunity]
+  )
+
   const goEditor = useCallback((projectId: string, replace = false) => {
     setAccessDeniedProject(false)
     navigateTo({ name: 'editor', projectId }, replace)
@@ -177,6 +227,11 @@ export default function App() {
           email: profile.email,
           photoURL: profile.photoURL,
         })
+        void upsertPublicProfile({
+          uid: profile.uid,
+          name: profile.name,
+          photoURL: profile.photoURL,
+        })
       } else {
         setUser(null)
       }
@@ -201,9 +256,26 @@ export default function App() {
         setView('home')
         return
       }
+      if (route.name === 'community') {
+        setAccessDeniedProject(false)
+        setView('community')
+        return
+      }
+      if (route.name === 'profile') {
+        setAccessDeniedProject(false)
+        setProfileUid(route.uid)
+        setView('profile')
+        return
+      }
       if (route.name === 'admin') {
         setAccessDeniedProject(false)
         setView('admin')
+        return
+      }
+      if (route.name === 'notfound') {
+        setAccessDeniedProject(false)
+        setNotFoundPath(route.path)
+        setView('notfound')
         return
       }
       const ok = await loadProjectFromLibrary(route.projectId).catch(() => false)
@@ -236,6 +308,11 @@ export default function App() {
           uid: prev.uid,
           name: nextName,
           email: prev.email,
+          photoURL: prev.photoURL,
+        })
+        void upsertPublicProfile({
+          uid: prev.uid,
+          name: nextName,
           photoURL: prev.photoURL,
         })
       }
@@ -540,6 +617,19 @@ export default function App() {
     }
   }
 
+  if (view === 'notfound') {
+    return (
+      <Suspense fallback={<RouteFallback />}>
+        <NotFoundPage
+          path={notFoundPath || window.location.pathname}
+          onGoHome={() => goLanding()}
+          onGoProjects={() => goProjects()}
+          onGoCommunity={() => goCommunity()}
+        />
+      </Suspense>
+    )
+  }
+
   if (view === 'admin') {
     return (
       <div key="admin">
@@ -608,6 +698,87 @@ export default function App() {
     )
   }
 
+  if (view === 'profile') {
+    return (
+      <div key="profile">
+        <Suspense fallback={<RouteFallback />}>
+          <UserProfilePage
+            profileUid={profileUid}
+            user={user}
+            onGoProjects={() => goProjects()}
+            onGoCommunity={() => goCommunity()}
+            onBackToLanding={() => goLanding()}
+            onOpenAuth={() => setAuthModal({ open: true, mode: 'signin', reason: null })}
+            onNameUpdated={handleNameUpdated}
+            onOpenProfile={(uid) => goUserProfile(uid)}
+            onOpenPostFromNotif={handleOpenPostFromNotif}
+          />
+        </Suspense>
+        <AuthModal
+          open={authModal.open}
+          initialMode={authModal.mode}
+          reason={authModal.reason}
+          onClose={() => setAuthModal((prev) => ({ ...prev, open: false, reason: null }))}
+          onAuthenticated={(profile) => {
+            setUser(profile)
+            setAuthModal((prev) => ({ ...prev, open: false, reason: null }))
+          }}
+        />
+      </div>
+    )
+  }
+
+  if (view === 'community') {
+    return (
+      <div key="community">
+        <Suspense fallback={<RouteFallback />}>
+          <CommunityGallery
+            user={user}
+            initialPostId={pendingOpenPostId}
+            onClearInitialPost={() => setPendingOpenPostId(null)}
+            onGoProjects={() => goProjects()}
+            onBackToLanding={() => goLanding()}
+            onOpenAuth={() => setAuthModal({ open: true, mode: 'signin', reason: null })}
+            onOpenProfile={() => setEditorProfileOpen(true)}
+            onOpenUserProfile={(uid) => goUserProfile(uid)}
+            onOpenFeedback={() => setFeedbackOpen(true)}
+            onCreateNew={() => {
+              goProjects()
+              useEditorStore.getState().setNewCanvasOpen(true)
+            }}
+          />
+          {feedbackOpen && (
+            <FeedbackModal
+              open={feedbackOpen}
+              user={user}
+              onClose={() => setFeedbackOpen(false)}
+            />
+          )}
+          {editorProfileOpen && (
+            <ProfileModal
+              open={editorProfileOpen}
+              user={user}
+              projects={projects}
+              onClose={() => setEditorProfileOpen(false)}
+              onSignOut={() => void handleSignOut()}
+              onNameUpdated={handleNameUpdated}
+            />
+          )}
+        </Suspense>
+        <AuthModal
+          open={authModal.open}
+          initialMode={authModal.mode}
+          reason={authModal.reason}
+          onClose={() => setAuthModal((prev) => ({ ...prev, open: false, reason: null }))}
+          onAuthenticated={(profile) => {
+            setUser(profile)
+            setAuthModal((prev) => ({ ...prev, open: false, reason: null }))
+          }}
+        />
+      </div>
+    )
+  }
+
   if (view === 'home') {
     return (
       <div key="home">
@@ -624,11 +795,23 @@ export default function App() {
             onSignOut={() => void handleSignOut()}
             onNameUpdated={handleNameUpdated}
             onOpenFeedback={() => setFeedbackOpen(true)}
+            onGoCommunity={() => goCommunity()}
+            onOpenUserProfile={(uid) => goUserProfile(uid)}
+            onOpenPostFromNotif={handleOpenPostFromNotif}
+            onPublishProject={(project) => setPublishTarget(project)}
             onImportedProject={() => {
               void refreshProjects()
               goEditor(useEditorStore.getState().projectId)
             }}
           />
+          {publishTarget && (
+            <PublishModal
+              project={publishTarget}
+              user={user}
+              onClose={() => setPublishTarget(null)}
+              onPublished={() => goCommunity()}
+            />
+          )}
           {feedbackOpen && (
             <FeedbackModal
               open={feedbackOpen}

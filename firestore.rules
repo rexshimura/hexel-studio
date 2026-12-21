@@ -20,6 +20,32 @@ service cloud.firestore {
     //   - lastSeenAt: number (required, > 0 epoch ms timestamp)
     //   - createdAt: number (required, immutable, > 0 epoch ms timestamp)
     //
+    // Collection: publicProfiles/{userId}
+    // Document ID: userId (string, matches `uid` field)
+    // Access: Public read (no email/PII); owner create/update; owner or admin delete.
+    //
+    // Fields:
+    //   - uid: string (required, immutable, must equal userId, 1..128 chars)
+    //   - name: string (required, 1..120 chars)
+    //   - photoURL: string (optional, 0..1000 chars)
+    //   - updatedAt: number (required, > 0 epoch ms timestamp)
+    //
+    // Collection: users/{userId}/notifications/{notifId}
+    // Document ID: notifId (auto-generated or client-provided string)
+    // Access: Owner read/update (`read` field only)/delete; any authenticated user except
+    //         owner may create with actorUid == request.auth.uid and read == false.
+    //
+    // Fields:
+    //   - type: string (required, immutable, 'post_like' | 'post_comment' | 'comment_reply' | 'comment_like')
+    //   - actorUid: string (required, immutable, equals request.auth.uid on create, 1..128 chars)
+    //   - actorName: string (required, immutable, 1..120 chars)
+    //   - actorPhotoURL: string (optional, immutable, 0..1000 chars)
+    //   - postId: string (required, immutable, 1..128 chars)
+    //   - postTitle: string (required, immutable, 1..120 chars)
+    //   - commentPreview: string (optional, immutable, 0..160 chars)
+    //   - read: bool (required; must equal false on create)
+    //   - createdAt: number (required, immutable, > 0 epoch ms timestamp)
+    //
     // Collection: users/{userId}/projects/{projectId}
     // Document ID: projectId (string, matches optional `id` field)
     // Access: Authenticated owner only (request.auth.uid == userId)
@@ -55,6 +81,63 @@ service cloud.firestore {
     //   - category: string (required, immutable, 'general' | 'bug' | 'feature')
     //   - message: string (required, immutable, 5..2000 chars)
     //   - status: string (required, 'open' | 'resolved'; must be 'open' on create)
+    //   - createdAt: number (required, immutable, > 0 epoch ms timestamp)
+    //
+    // Collection: posts/{postId}
+    // Document ID: postId (auto-generated or client-provided string)
+    // Access: Public read; authenticated create (authorUid == auth.uid, likeCount == 0);
+    //         owner update (title/caption only) or authenticated like toggle (likeCount +/-1
+    //         with matching likes/{auth.uid} doc creation/deletion); owner or admin delete.
+    //
+    // Fields:
+    //   - projectId: string (required, immutable, 1..128 chars)
+    //   - authorUid: string (required, immutable, must equal request.auth.uid on create, 1..128 chars)
+    //   - authorName: string (required, immutable, 1..120 chars)
+    //   - authorPhotoURL: string (optional, immutable, 0..1000 chars)
+    //   - title: string (required, 1..120 chars)
+    //   - caption: string (optional, 0..280 chars)
+    //   - studioMode: string (required, immutable, 'pixel' | 'sprite' | 'drawing' | 'animation')
+    //   - paperStyle: string (required, immutable, 'warm' | 'white' | 'sketch' | 'slate')
+    //   - width: number (required, immutable, 8..1280)
+    //   - height: number (required, immutable, 8..1280)
+    //   - frameCount: number (required, immutable, 1..500)
+    //   - fps: number (optional, immutable, 1..30)
+    //   - thumbnail: string (required, immutable, 22..250000 chars, PNG data URL)
+    //   - frameThumbnails: list (optional, immutable, 0..30 entries)
+    //   - likeCount: number (required, 0..1000000; must equal 0 on create)
+    //   - createdAt: number (required, immutable, > 0 epoch ms timestamp)
+    //
+    // Collection: posts/{postId}/likes/{userId}
+    // Document ID: userId (string, matches `uid` field)
+    // Access: Public read; owner create/delete only; updates disallowed.
+    //
+    // Fields:
+    //   - uid: string (required, immutable, must equal userId)
+    //   - createdAt: number (required, immutable, > 0 epoch ms timestamp)
+    //
+    // Collection: posts/{postId}/comments/{commentId}
+    // Document ID: commentId (auto-generated or client-provided string)
+    // Access: Public read; authenticated create (authorUid == auth.uid, likeCount == 0);
+    //         comment author update (text/updatedAt only) or authenticated like toggle
+    //         update (likeCount +/-1 synced with comments/{commentId}/likes/{auth.uid});
+    //         comment author, post author, or admin delete.
+    //
+    // Fields:
+    //   - authorUid: string (required, immutable, 1..128 chars, equals request.auth.uid on create)
+    //   - authorName: string (required, immutable, 1..120 chars)
+    //   - authorPhotoURL: string (optional, immutable, 0..1000 chars)
+    //   - text: string (required, 1..1000 chars)
+    //   - parentId: string (optional, immutable, 0..128 chars; '' for top-level comment, parent commentId for reply)
+    //   - likeCount: number (required, 0..100000; must equal 0 on create)
+    //   - createdAt: number (required, immutable, > 0 epoch ms timestamp)
+    //   - updatedAt: number (optional, > 0 epoch ms timestamp)
+    //
+    // Collection: posts/{postId}/comments/{commentId}/likes/{userId}
+    // Document ID: userId (string, matches `uid` field)
+    // Access: Public read; owner create/delete only; updates disallowed.
+    //
+    // Fields:
+    //   - uid: string (required, immutable, must equal userId)
     //   - createdAt: number (required, immutable, > 0 epoch ms timestamp)
     //
     // Note: Firestore enforces a hard 1 MiB maximum document size.
@@ -102,6 +185,13 @@ service cloud.firestore {
           data[field].size() <= maxLen &&
           (data[field].size() == 0 ||
             (data[field].size() >= 22 && data[field][0:22] == 'data:image/png;base64,')));
+    }
+
+    function isValidRequiredPngDataUrl(value, maxLen) {
+      return value is string &&
+        value.size() >= 22 &&
+        value.size() <= maxLen &&
+        value[0:22] == 'data:image/png;base64,';
     }
 
     // ===============================================================
@@ -196,6 +286,64 @@ service cloud.firestore {
         data.createdAt is number && data.createdAt > 0;
     }
 
+    function isValidPublicProfile(data, userId) {
+      let allowedFields = [
+        'uid',
+        'name',
+        'photoURL',
+        'updatedAt'
+      ];
+
+      let requiredFields = [
+        'uid',
+        'name',
+        'updatedAt'
+      ];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(requiredFields) &&
+        isValidString(data.uid, 1, 128) && data.uid == userId &&
+        isValidString(data.name, 1, 120) &&
+        (!('photoURL' in data) || isValidString(data.photoURL, 0, 1000)) &&
+        data.updatedAt is number && data.updatedAt > 0;
+    }
+
+    function isValidNotification(data) {
+      let allowedFields = [
+        'type',
+        'actorUid',
+        'actorName',
+        'actorPhotoURL',
+        'postId',
+        'postTitle',
+        'commentPreview',
+        'read',
+        'createdAt'
+      ];
+
+      let requiredFields = [
+        'type',
+        'actorUid',
+        'actorName',
+        'postId',
+        'postTitle',
+        'read',
+        'createdAt'
+      ];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(requiredFields) &&
+        data.type in ['post_like', 'post_comment', 'comment_reply', 'comment_like'] &&
+        isValidString(data.actorUid, 1, 128) &&
+        isValidString(data.actorName, 1, 120) &&
+        (!('actorPhotoURL' in data) || isValidString(data.actorPhotoURL, 0, 1000)) &&
+        isValidString(data.postId, 1, 128) &&
+        isValidString(data.postTitle, 1, 120) &&
+        (!('commentPreview' in data) || isValidString(data.commentPreview, 0, 160)) &&
+        data.read is bool &&
+        data.createdAt is number && data.createdAt > 0;
+    }
+
     function isValidFeedback(data) {
       let allowedFields = [
         'uid',
@@ -232,6 +380,120 @@ service cloud.firestore {
         : (!('uid' in data) || data.uid == '');
     }
 
+    function isValidPost(data) {
+      let allowedFields = [
+        'projectId',
+        'authorUid',
+        'authorName',
+        'authorPhotoURL',
+        'title',
+        'caption',
+        'studioMode',
+        'paperStyle',
+        'width',
+        'height',
+        'frameCount',
+        'fps',
+        'thumbnail',
+        'frameThumbnails',
+        'likeCount',
+        'createdAt'
+      ];
+
+      let requiredFields = [
+        'projectId',
+        'authorUid',
+        'authorName',
+        'title',
+        'studioMode',
+        'paperStyle',
+        'width',
+        'height',
+        'frameCount',
+        'thumbnail',
+        'likeCount',
+        'createdAt'
+      ];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(requiredFields) &&
+        isValidString(data.projectId, 1, 128) &&
+        isValidString(data.authorUid, 1, 128) &&
+        isValidString(data.authorName, 1, 120) &&
+        (!('authorPhotoURL' in data) || isValidString(data.authorPhotoURL, 0, 1000)) &&
+        isValidString(data.title, 1, 120) &&
+        (!('caption' in data) || isValidString(data.caption, 0, 280)) &&
+        data.studioMode in ['pixel', 'sprite', 'drawing', 'animation'] &&
+        data.paperStyle in ['warm', 'white', 'sketch', 'slate'] &&
+        data.width is number && data.width >= 8 && data.width <= 1280 &&
+        data.height is number && data.height >= 8 && data.height <= 1280 &&
+        data.frameCount is number && data.frameCount >= 1 && data.frameCount <= 500 &&
+        (!('fps' in data) || (data.fps is number && data.fps >= 1 && data.fps <= 30)) &&
+        isValidRequiredPngDataUrl(data.thumbnail, 250000) &&
+        (!('frameThumbnails' in data) || (data.frameThumbnails is list && data.frameThumbnails.size() <= 30)) &&
+        data.likeCount is number && data.likeCount >= 0 && data.likeCount <= 1000000 &&
+        data.createdAt is number && data.createdAt > 0;
+    }
+
+    function isValidLikeToggle(postId) {
+      let likePath = /databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid);
+      let diff = request.resource.data.likeCount - resource.data.likeCount;
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likeCount']) &&
+        (
+          (diff == 1 && !exists(likePath) && existsAfter(likePath)) ||
+          (diff == -1 && exists(likePath) && !existsAfter(likePath))
+        );
+    }
+
+    function isValidPostLike(data, userId) {
+      return hasOnlyAllowedFields(['uid', 'createdAt']) &&
+        hasRequiredFields(['uid', 'createdAt']) &&
+        isValidString(data.uid, 1, 128) && data.uid == userId &&
+        data.createdAt is number && data.createdAt > 0;
+    }
+
+    function isValidComment(data) {
+      let allowedFields = [
+        'authorUid',
+        'authorName',
+        'authorPhotoURL',
+        'text',
+        'parentId',
+        'likeCount',
+        'createdAt',
+        'updatedAt'
+      ];
+
+      let requiredFields = [
+        'authorUid',
+        'authorName',
+        'text',
+        'likeCount',
+        'createdAt'
+      ];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(requiredFields) &&
+        isValidString(data.authorUid, 1, 128) &&
+        isValidString(data.authorName, 1, 120) &&
+        (!('authorPhotoURL' in data) || isValidString(data.authorPhotoURL, 0, 1000)) &&
+        isValidString(data.text, 1, 1000) &&
+        (!('parentId' in data) || isValidString(data.parentId, 0, 128)) &&
+        data.likeCount is number && data.likeCount >= 0 && data.likeCount <= 100000 &&
+        data.createdAt is number && data.createdAt > 0 &&
+        (!('updatedAt' in data) || (data.updatedAt is number && data.updatedAt > 0));
+    }
+
+    function isValidCommentLikeToggle(postId, commentId) {
+      let likePath = /databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid);
+      let diff = request.resource.data.likeCount - resource.data.likeCount;
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likeCount']) &&
+        (
+          (diff == 1 && !exists(likePath) && existsAfter(likePath)) ||
+          (diff == -1 && exists(likePath) && !existsAfter(likePath))
+        );
+    }
+
     // ===============================================================
     // User Profiles
     // ===============================================================
@@ -248,6 +510,44 @@ service cloud.firestore {
         areImmutableFieldsUnchanged(['uid', 'createdAt']);
 
       allow delete: if isAdmin();
+    }
+
+    // ===============================================================
+    // Public Profiles (No Email/PII)
+    // ===============================================================
+
+    match /publicProfiles/{userId} {
+      // Public display summary (contains no email/private PII).
+      allow read: if true;
+
+      allow create: if isOwner(userId) &&
+        isValidPublicProfile(request.resource.data, userId);
+
+      allow update: if isOwner(userId) &&
+        isValidPublicProfile(request.resource.data, userId) &&
+        areImmutableFieldsUnchanged(['uid']);
+
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    // ===============================================================
+    // User Notifications
+    // ===============================================================
+
+    match /users/{userId}/notifications/{notifId} {
+      allow read: if isOwner(userId);
+
+      allow create: if isAuthenticated() &&
+        isValidNotification(request.resource.data) &&
+        request.resource.data.actorUid == request.auth.uid &&
+        request.auth.uid != userId &&
+        request.resource.data.read == false;
+
+      allow update: if isOwner(userId) &&
+        isValidNotification(request.resource.data) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+
+      allow delete: if isOwner(userId);
     }
 
     // ===============================================================
@@ -288,6 +588,80 @@ service cloud.firestore {
         areImmutableFieldsUnchanged(['createdAt', 'message', 'category', 'userName', 'userEmail', 'uid']);
 
       allow delete: if isAdmin();
+    }
+
+    // ===============================================================
+    // Community Gallery Posts & Likes
+    // ===============================================================
+
+    match /posts/{postId} {
+      // Public community gallery (contains no email/private PII).
+      allow read: if true;
+
+      allow create: if isAuthenticated() &&
+        isValidPost(request.resource.data) &&
+        request.resource.data.authorUid == request.auth.uid &&
+        request.resource.data.likeCount == 0;
+
+      // Owner may update title/caption only; any authenticated user may toggle their own like
+      // by atomically changing likeCount by +1/-1 in sync with likes/{request.auth.uid}.
+      allow update: if isAuthenticated() &&
+        isValidPost(request.resource.data) &&
+        (
+          (resource.data.authorUid == request.auth.uid &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'caption'])) ||
+          isValidLikeToggle(postId)
+        );
+
+      allow delete: if isAuthenticated() &&
+        (resource.data.authorUid == request.auth.uid || isAdmin());
+
+      match /likes/{userId} {
+        allow read: if true;
+
+        allow create: if isOwner(userId) &&
+          isValidPostLike(request.resource.data, userId);
+
+        allow update: if false;
+
+        allow delete: if isOwner(userId);
+      }
+
+      match /comments/{commentId} {
+        allow read: if true;
+
+        allow create: if isAuthenticated() &&
+          isValidComment(request.resource.data) &&
+          request.resource.data.authorUid == request.auth.uid &&
+          request.resource.data.likeCount == 0;
+
+        // Comment author may update text/updatedAt only; any authenticated user may toggle
+        // their own like by atomically changing likeCount by +1/-1 in sync with
+        // comments/{commentId}/likes/{request.auth.uid}.
+        allow update: if isAuthenticated() &&
+          isValidComment(request.resource.data) &&
+          (
+            (resource.data.authorUid == request.auth.uid &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'updatedAt'])) ||
+            isValidCommentLikeToggle(postId, commentId)
+          );
+
+        allow delete: if isAuthenticated() &&
+          (resource.data.authorUid == request.auth.uid ||
+            get(/databases/$(database)/documents/posts/$(postId)).data.authorUid == request.auth.uid ||
+            isAdmin());
+
+        match /likes/{userId} {
+          allow read: if true;
+
+          allow create: if isOwner(userId) &&
+            isValidPostLike(request.resource.data, userId);
+
+          allow update: if false;
+
+          allow delete: if isOwner(userId);
+        }
+      }
     }
 
     // ===============================================================

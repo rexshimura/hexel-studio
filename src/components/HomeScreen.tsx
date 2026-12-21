@@ -1,19 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   CloudUpload,
+  FolderKanban,
   FolderOpen,
+  Globe,
   HardDrive,
   MessageSquare,
   Moon,
   Pencil,
   Plus,
   Search,
+  Share2,
   Sun,
   Trash2,
   Undo2,
   X,
 } from 'lucide-react'
 import type { UserProfile } from '@/components/AuthModal'
+import { NotificationsBell } from '@/components/NotificationsBell'
 import { ProfileModal } from '@/components/ProfileModal'
 import {
   deleteProjectFromLibrary,
@@ -62,6 +66,10 @@ interface HomeScreenProps {
   onNameUpdated: (nextName: string) => void
   onImportedProject: () => void
   onOpenFeedback: () => void
+  onGoCommunity: () => void
+  onOpenUserProfile: (uid: string) => void
+  onOpenPostFromNotif: (postId: string) => void
+  onPublishProject: (project: ProjectSummary) => void
 }
 
 export function HomeScreen({
@@ -77,6 +85,10 @@ export function HomeScreen({
   onNameUpdated,
   onImportedProject,
   onOpenFeedback,
+  onGoCommunity,
+  onOpenUserProfile,
+  onOpenPostFromNotif,
+  onPublishProject,
 }: HomeScreenProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const toastTimerRef = useRef<number | null>(null)
@@ -240,11 +252,27 @@ export function HomeScreen({
             Alpha
           </span>
           <span className="text-[10px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
-            1.1.0
+            1.2.0
           </span>
-          <span className="ml-1 rounded bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium tabular-nums text-[var(--text-secondary)]">
-            {projects.length} project{projects.length === 1 ? '' : 's'}
-          </span>
+
+          {/* Projects | Community tab switcher */}
+          <div className="ml-2 flex items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-0.5">
+            <button
+              type="button"
+              className="flex h-7 items-center gap-1.5 rounded-md bg-[var(--bg-active)] px-2.5 text-xs font-medium text-[var(--text-primary)]"
+            >
+              <FolderKanban className="h-3.5 w-3.5" />
+              <span>Projects</span>
+            </button>
+            <button
+              type="button"
+              onClick={onGoCommunity}
+              className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+            >
+              <Globe className="h-3.5 w-3.5" />
+              <span>Community</span>
+            </button>
+          </div>
         </div>
 
         <div className="flex items-center gap-2">
@@ -273,6 +301,14 @@ export function HomeScreen({
           >
             <MessageSquare className="h-4 w-4" />
           </button>
+
+          {isSignedIn && user && (
+            <NotificationsBell
+              uid={user.uid}
+              onOpenPost={onOpenPostFromNotif}
+              onOpenProfile={onOpenUserProfile}
+            />
+          )}
 
           <button
             type="button"
@@ -339,10 +375,13 @@ export function HomeScreen({
       <main className="flex-1 overflow-y-auto px-6 py-8">
         <div className="mx-auto max-w-6xl">
           <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-baseline gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-lg font-semibold tracking-tight text-[var(--text-primary)]">
                 Recent projects
               </h1>
+              <span className="rounded bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium tabular-nums text-[var(--text-secondary)]">
+                {projects.length} project{projects.length === 1 ? '' : 's'}
+              </span>
               <span className="text-xs text-[var(--text-muted)]">
                 {user && user.provider === 'google'
                   ? 'Synced to your Google account'
@@ -519,6 +558,20 @@ export function HomeScreen({
                       </div>
 
                       <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+                        {isSignedIn && project.thumbnail && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              onPublishProject(project)
+                            }}
+                            className="flex h-7 w-7 items-center justify-center rounded-md bg-black/65 text-white/90 hover:bg-[var(--accent)] hover:text-white"
+                            title={`Publish ${project.name} to Community`}
+                            aria-label={`Publish ${project.name} to Community`}
+                          >
+                            <Share2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                         {isSignedIn && project.source === 'local' && (
                           <button
                             type="button"

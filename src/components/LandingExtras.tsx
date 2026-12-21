@@ -401,8 +401,20 @@ export function LoopingSpriteDemo() {
 
 const CHANGELOG_ITEMS = [
   {
-    version: '1.1.0',
+    version: '1.2.0',
     tag: 'Latest',
+    items: [
+      'Community showcase tab with animated sprite/drawing previews & PulseHeart reactions',
+      'Publish modal with live card preview, mode-locked categories & confetti celebration',
+      'Threaded comments with replies, reactions, inline editing & undo-delete fuse',
+      'Notifications bell for post hearts, comments, replies, and comment hearts',
+      'Public creator profiles (/u/:uid) with stats, shareable links & works grid',
+      'Interactive pixel-art 404 page and Open Graph / Twitter Card SEO meta tags',
+    ],
+  },
+  {
+    version: '1.1.0',
+    tag: 'Alpha',
     items: [
       'Draggable timeline frames with live insertion indicator',
       'Local-to-account claiming for projects created before signing in',
