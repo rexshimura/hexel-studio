@@ -1,20 +1,26 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ArrowLeft,
+  Check,
   CheckCircle2,
   ExternalLink,
   FolderKanban,
+  LayoutDashboard,
+  Loader2,
   Lock,
   MessageSquare,
+  Palette,
   RefreshCw,
   Search,
   ShieldCheck,
+  Tags,
   Trash2,
   Users,
   X,
 } from 'lucide-react'
 import type { UserProfile } from '@/components/AuthModal'
 import {
+  adminSetUserHexTokens,
   deleteFeedback,
   listAllFeedbackForAdmin,
   listAllUsersForAdmin,
@@ -22,6 +28,8 @@ import {
   type AdminUserRecord,
   type FeedbackRecord,
 } from '@/io/adminAndFeedback'
+import { AdminAssetManagement } from '@/components/AdminAssetManagement'
+import { AdminBordersEditor } from '@/components/AdminBordersEditor'
 import { getAlphaEventActive, setAlphaEventActive } from '@/io/notificationsAndProfiles'
 
 const ADMIN_EMAIL = 'mortpauljpm03@gmail.com'
@@ -36,19 +44,44 @@ function formatDateTime(timestamp: number): string {
   })
 }
 
+function formatDateWithYear(timestamp: number): string {
+  if (!timestamp) return '—'
+  return new Date(timestamp).toLocaleString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+function formatRelativeActive(timestamp: number): { label: string; isOnline: boolean } {
+  if (!timestamp) return { label: '—', isOnline: false }
+  const diffMs = Math.max(0, Date.now() - timestamp)
+  const mins = Math.floor(diffMs / 60_000)
+  if (mins < 5) return { label: 'Active now', isOnline: true }
+  if (mins < 60) return { label: `${mins}m ago`, isOnline: false }
+  const hrs = Math.floor(mins / 60)
+  if (hrs < 24) return { label: `${hrs}h ago`, isOnline: false }
+  const days = Math.floor(hrs / 24)
+  if (days < 30) return { label: `${days}d ago`, isOnline: false }
+  const months = Math.floor(days / 30)
+  return { label: `${months}mo ago`, isOnline: false }
+}
+
 interface AdminPageProps {
   user: UserProfile | null
   onBackHome: () => void
   onRequestGoogleSignIn: () => void
 }
 
-type AdminTab = 'users' | 'feedback'
+type AdminTab = 'dashboard' | 'users' | 'feedback' | 'assets' | 'management'
 
 export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPageProps) {
   const isAdmin =
     Boolean(user && user.provider === 'google' && user.email.toLowerCase() === ADMIN_EMAIL)
 
-  const [tab, setTab] = useState<AdminTab>('users')
+  const [tab, setTab] = useState<AdminTab>('dashboard')
   const [users, setUsers] = useState<AdminUserRecord[]>([])
   const [feedbacks, setFeedbacks] = useState<FeedbackRecord[]>([])
   const [loadingData, setLoadingData] = useState(false)
@@ -59,6 +92,30 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
   const [alphaEventActive, setAlphaEventActiveState] = useState(true)
   const [savingEvent, setSavingEvent] = useState(false)
   const [selectedUser, setSelectedUser] = useState<AdminUserRecord | null>(null)
+  const [tokenModalUser, setTokenModalUser] = useState<AdminUserRecord | null>(null)
+  const [tokenActionMode, setTokenActionMode] = useState<'add' | 'set'>('add')
+  const [draftTokens, setDraftTokens] = useState('100')
+  const [savingTokens, setSavingTokens] = useState(false)
+  const [tokenError, setTokenError] = useState<string | null>(null)
+  const [tokenSuccess, setTokenSuccess] = useState<{
+    name: string
+    delta: number
+    newBalance: number
+    mode: 'add' | 'set'
+  } | null>(null)
+
+  useEffect(() => {
+    if (!tokenModalUser) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !savingTokens) {
+        setTokenModalUser(null)
+        setTokenSuccess(null)
+        setTokenError(null)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [tokenModalUser, savingTokens])
 
   useEffect(() => {
     if (!selectedUser) return
@@ -134,6 +191,56 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
     )
   }
 
+  const handleOpenTokenModal = (u: AdminUserRecord) => {
+    setTokenModalUser(u)
+    setTokenActionMode('add')
+    setDraftTokens('100')
+    setTokenError(null)
+    setTokenSuccess(null)
+  }
+
+  const handleCloseTokenModal = () => {
+    if (savingTokens) return
+    setTokenModalUser(null)
+    setTokenSuccess(null)
+    setTokenError(null)
+  }
+
+  const handleSubmitTokens = async () => {
+    if (!tokenModalUser) return
+    const current = tokenModalUser.hexTokens ?? 0
+    const raw = Math.max(0, Math.round(Number(draftTokens) || 0))
+    if (tokenActionMode === 'add' && raw <= 0) {
+      setTokenError('Enter an amount greater than 0.')
+      return
+    }
+    const nextVal =
+      tokenActionMode === 'add'
+        ? Math.max(0, Math.min(10_000_000, current + raw))
+        : Math.max(0, Math.min(10_000_000, raw))
+    setSavingTokens(true)
+    setTokenError(null)
+    try {
+      const saved = await adminSetUserHexTokens(tokenModalUser.uid, nextVal)
+      setUsers((prev) =>
+        prev.map((u) => (u.uid === tokenModalUser.uid ? { ...u, hexTokens: saved } : u))
+      )
+      setTokenModalUser((prev) => (prev ? { ...prev, hexTokens: saved } : prev))
+      setTokenSuccess({
+        name: tokenModalUser.name,
+        delta: tokenActionMode === 'add' ? raw : saved - current,
+        newBalance: saved,
+        mode: tokenActionMode,
+      })
+    } catch {
+      setTokenError(
+        'Could not update Hex Tokens. Make sure updated firestore.rules are published.'
+      )
+    } finally {
+      setSavingTokens(false)
+    }
+  }
+
   const handleDeleteFeedback = async (id: string) => {
     await deleteFeedback(id).catch(() => {})
     setFeedbacks((prev) => prev.filter((f) => f.id !== id))
@@ -194,10 +301,51 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
     )
   }
 
+  const navItems: {
+    id: AdminTab
+    label: string
+    icon: typeof LayoutDashboard
+    badge?: number
+  }[] = [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'users', label: 'User Management', icon: Users, badge: users.length },
+    {
+      id: 'feedback',
+      label: 'Feedback Reports',
+      icon: MessageSquare,
+      badge: openFeedbackCount > 0 ? openFeedbackCount : feedbacks.length,
+    },
+    { id: 'assets', label: 'Asset Creation', icon: Palette },
+    { id: 'management', label: 'Asset Management', icon: Tags },
+  ]
+
+  const pageTitle: Record<AdminTab, { title: string; subtitle: string }> = {
+    dashboard: {
+      title: 'Dashboard',
+      subtitle: 'Overview of Hexel creators, projects, feedback, and active events.',
+    },
+    users: {
+      title: 'User Management',
+      subtitle: 'Monitor registered creators, account creation dates, and activity.',
+    },
+    feedback: {
+      title: 'Feedback Reports',
+      subtitle: 'Review, resolve, and manage bug reports and feature requests.',
+    },
+    assets: {
+      title: 'Asset Creation',
+      subtitle: 'Manage avatar border positions, resizing, and upload custom PNG borders.',
+    },
+    management: {
+      title: 'Asset Management',
+      subtitle: 'Set Hex Token prices for avatar borders, banners, and profile backgrounds.',
+    },
+  }
+
   return (
-    <div className="flex min-h-screen w-screen flex-col bg-[var(--bg-app)] text-[var(--text-primary)]">
-      {/* Admin Header */}
-      <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--bg-panel)] px-6">
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
+      {/* Top Admin Header */}
+      <header className="z-20 flex h-14 shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--bg-panel)] px-5">
         <div className="flex items-center gap-2.5">
           <button
             type="button"
@@ -229,302 +377,512 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-8">
-        {dataError && (
-          <div className="mb-6 rounded-xl border border-[#ef4444]/35 bg-[#ef4444]/10 p-4 text-xs text-[var(--text-primary)]">
-            {dataError}
+      {/* Body with Left Sidebar */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
+        <aside className="shrink-0 border-b border-[var(--border)] bg-[var(--bg-panel)] p-3 md:w-60 md:overflow-y-auto md:border-r md:border-b-0">
+          <div className="mb-2 hidden px-2.5 pt-1 text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase md:block">
+            Navigation
           </div>
-        )}
-
-        {/* Stats row */}
-        <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-4">
-            <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
-              <span>Total Users</span>
-              <Users className="h-4 w-4 text-[var(--text-muted)]" />
-            </div>
-            <div className="mt-2 text-2xl font-semibold tabular-nums">{users.length}</div>
-          </div>
-
-          <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-4">
-            <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
-              <span>Total Projects</span>
-              <FolderKanban className="h-4 w-4 text-[var(--text-muted)]" />
-            </div>
-            <div className="mt-2 text-2xl font-semibold tabular-nums">{totalProjects}</div>
-          </div>
-
-          <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-4">
-            <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
-              <span>Total Feedback</span>
-              <MessageSquare className="h-4 w-4 text-[var(--text-muted)]" />
-            </div>
-            <div className="mt-2 text-2xl font-semibold tabular-nums">{feedbacks.length}</div>
-          </div>
-
-          <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-4">
-            <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
-              <span>Open Feedback</span>
-              <CheckCircle2 className="h-4 w-4 text-[var(--accent)]" />
-            </div>
-            <div className="mt-2 text-2xl font-semibold tabular-nums">{openFeedbackCount}</div>
-          </div>
-        </div>
-
-        {/* Events control */}
-        <div className="mb-6 flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-semibold text-[var(--text-primary)]">
-                Alpha Badge Event
-              </span>
-              <span className="alpha-badge rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1.5 py-0.5 text-[9px] font-medium tracking-widest text-[var(--text-primary)] uppercase leading-none">
-                Alpha
-              </span>
-              <span
-                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                  alphaEventActive
-                    ? 'bg-[#22c55e]/15 text-[#22c55e]'
-                    : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
-                }`}
-              >
-                {alphaEventActive ? 'Active' : 'Ended'}
-              </span>
-            </div>
-            <p className="mt-1 text-xs text-[var(--text-secondary)]">
-              {alphaEventActive
-                ? 'New accounts automatically receive the Alpha badge beside their name.'
-                : 'Event ended. Existing holders keep their badge; new accounts will not receive it.'}
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={savingEvent}
-            onClick={async () => {
-              const next = !alphaEventActive
-              setSavingEvent(true)
-              setAlphaEventActiveState(next)
-              try {
-                await setAlphaEventActive(next)
-              } catch {
-                setAlphaEventActiveState(!next)
-                setDataError(
-                  'Could not update event setting. Make sure updated firestore.rules are published.'
-                )
-              } finally {
-                setSavingEvent(false)
-              }
-            }}
-            className={`h-9 shrink-0 rounded-lg px-4 text-xs font-semibold transition-colors disabled:opacity-50 ${
-              alphaEventActive
-                ? 'border border-[#ef4444]/40 bg-[#ef4444]/10 text-[#ef4444] hover:bg-[#ef4444]/20'
-                : 'bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)]'
-            }`}
-          >
-            {alphaEventActive ? 'End Event' : 'Restart Event'}
-          </button>
-        </div>
-
-        {/* Tabs */}
-        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex w-fit items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] p-0.5">
-            <button
-              type="button"
-              onClick={() => setTab('users')}
-              className={`flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors ${
-                tab === 'users'
-                  ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              <Users className="h-3.5 w-3.5" />
-              <span>Users</span>
-              <span className="text-[10px] tabular-nums opacity-70">{users.length}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('feedback')}
-              className={`flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors ${
-                tab === 'feedback'
-                  ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              <MessageSquare className="h-3.5 w-3.5" />
-              <span>Feedback</span>
-              <span className="text-[10px] tabular-nums opacity-70">{feedbacks.length}</span>
-            </button>
-          </div>
-
-          {tab === 'users' ? (
-            <div className="relative flex items-center">
-              <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" />
-              <input
-                type="text"
-                value={userSearch}
-                onChange={(e) => setUserSearch(e.target.value)}
-                placeholder="Search users…"
-                className="h-8 w-56 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] pr-3 pl-8 text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:border-[var(--accent)]"
-              />
-            </div>
-          ) : (
-            <div className="flex w-fit items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] p-0.5">
-              {(['all', 'open', 'resolved'] as const).map((status) => (
+          <nav className="flex gap-1 overflow-x-auto md:flex-col md:overflow-visible">
+            {navItems.map((item) => {
+              const Icon = item.icon
+              const active = tab === item.id
+              return (
                 <button
-                  key={status}
+                  key={item.id}
                   type="button"
-                  onClick={() => setFeedbackFilter(status)}
-                  className={`h-7 rounded-md px-2.5 text-xs font-medium capitalize transition-colors ${
-                    feedbackFilter === status
-                      ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  onClick={() => setTab(item.id)}
+                  className={`flex h-9 shrink-0 items-center justify-between gap-2.5 rounded-lg px-3 text-xs font-medium transition-colors md:w-full ${
+                    active
+                      ? 'bg-[var(--bg-active)] text-[var(--text-primary)] ring-1 ring-[var(--border-strong)]'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  {status}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Users Table */}
-        {tab === 'users' && (
-          <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-[var(--border)] bg-[var(--bg-surface)] text-[11px] font-medium text-[var(--text-secondary)]">
-                    <th className="px-4 py-2.5">User</th>
-                    <th className="px-4 py-2.5">Email</th>
-                    <th className="px-4 py-2.5 text-right">Projects</th>
-                    <th className="px-4 py-2.5 text-right">Last active</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border)]">
-                  {filteredUsers.map((u) => (
-                    <tr
-                      key={u.uid}
-                      onClick={() => setSelectedUser(u)}
-                      className="cursor-pointer transition-colors hover:bg-[var(--bg-hover)]/60"
-                      title={`View ${u.name}'s profile`}
-                    >
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2.5">
-                          {u.photoURL && !failedAvatars[u.uid] ? (
-                            <img
-                              src={u.photoURL}
-                              alt={u.name}
-                              referrerPolicy="no-referrer"
-                              onError={() =>
-                                setFailedAvatars((prev) => ({ ...prev, [u.uid]: true }))
-                              }
-                              className="h-7 w-7 rounded-full object-cover"
-                            />
-                          ) : (
-                            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--accent)] text-[11px] font-bold text-white">
-                              {u.name.slice(0, 1).toUpperCase()}
-                            </span>
-                          )}
-                          <span className="font-medium text-[var(--text-primary)]">{u.name}</span>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 text-[var(--text-secondary)]">
-                        {u.email || '—'}
-                      </td>
-                      <td className="px-4 py-3 text-right font-semibold tabular-nums text-[var(--text-primary)]">
-                        {u.projectCount}
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums text-[var(--text-muted)]">
-                        {formatDateTime(u.lastSeenAt)}
-                      </td>
-                    </tr>
-                  ))}
-                  {!loadingData && filteredUsers.length === 0 && (
-                    <tr>
-                      <td
-                        colSpan={4}
-                        className="px-4 py-10 text-center text-xs text-[var(--text-muted)]"
-                      >
-                        {users.length === 0
-                          ? 'No user profiles recorded yet. Profiles appear automatically when users sign in.'
-                          : 'No users match your search.'}
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* Feedback List */}
-        {tab === 'feedback' && (
-          <div className="space-y-3">
-            {filteredFeedbacks.map((item) => (
-              <article
-                key={item.id}
-                className="rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-4"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold text-[var(--text-primary)]">
-                      {item.userName}
-                    </span>
-                    {item.userEmail && (
-                      <span className="text-xs text-[var(--text-muted)]">{item.userEmail}</span>
-                    )}
-                    <span className="rounded border border-[var(--border)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] font-medium capitalize text-[var(--text-secondary)]">
-                      {item.category}
-                    </span>
+                  <span className="flex items-center gap-2.5">
+                    <Icon
+                      className={`h-4 w-4 shrink-0 ${
+                        active ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'
+                      }`}
+                    />
+                    <span className="whitespace-nowrap">{item.label}</span>
+                  </span>
+                  {typeof item.badge === 'number' && (
                     <span
-                      className={`rounded px-1.5 py-0.5 text-[10px] font-semibold capitalize ${
-                        item.status === 'resolved'
-                          ? 'bg-[#22c55e]/15 text-[#22c55e]'
-                          : 'bg-[var(--accent)]/15 text-[var(--accent)]'
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums leading-none ${
+                        item.id === 'feedback' && openFeedbackCount > 0
+                          ? 'bg-[var(--accent)]/20 text-[var(--accent)] font-semibold'
+                          : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
                       }`}
                     >
-                      {item.status}
+                      {item.badge}
                     </span>
-                  </div>
+                  )}
+                </button>
+              )
+            })}
+          </nav>
+        </aside>
 
-                  <div className="flex items-center gap-1.5">
-                    <span className="mr-1 text-[11px] tabular-nums text-[var(--text-muted)]">
-                      {formatDateTime(item.createdAt)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void handleToggleFeedback(item)}
-                      className="h-7 rounded-md border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-                    >
-                      {item.status === 'open' ? 'Mark resolved' : 'Reopen'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteFeedback(item.id)}
-                      className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[#ef4444]/15 hover:text-[#ef4444]"
-                      title="Delete feedback"
-                      aria-label="Delete feedback"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-                <p className="mt-2.5 whitespace-pre-wrap text-xs leading-relaxed text-[var(--text-secondary)]">
-                  {item.message}
+        <main className="min-w-0 flex-1 overflow-y-auto px-6 py-7">
+          <div className="mx-auto w-full max-w-6xl">
+            {/* Section Header */}
+            <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+              <div>
+                <h1 className="text-lg font-semibold tracking-tight text-[var(--text-primary)]">
+                  {pageTitle[tab].title}
+                </h1>
+                <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                  {pageTitle[tab].subtitle}
                 </p>
-              </article>
-            ))}
+              </div>
 
-            {!loadingData && filteredFeedbacks.length === 0 && (
-              <div className="rounded-xl border border-dashed border-[var(--border)] py-12 text-center text-xs text-[var(--text-muted)]">
-                {feedbacks.length === 0
-                  ? 'No feedback submitted yet.'
-                  : `No ${feedbackFilter} feedback items.`}
+              {tab === 'users' && (
+                <div className="relative flex items-center">
+                  <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" />
+                  <input
+                    type="text"
+                    value={userSearch}
+                    onChange={(e) => setUserSearch(e.target.value)}
+                    placeholder="Search users…"
+                    className="h-8 w-60 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] pr-3 pl-8 text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:border-[var(--accent)]"
+                  />
+                </div>
+              )}
+
+              {tab === 'feedback' && (
+                <div className="flex w-fit items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] p-0.5">
+                  {(['all', 'open', 'resolved'] as const).map((status) => (
+                    <button
+                      key={status}
+                      type="button"
+                      onClick={() => setFeedbackFilter(status)}
+                      className={`h-7 rounded-md px-2.5 text-xs font-medium capitalize transition-colors ${
+                        feedbackFilter === status
+                          ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {status}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {dataError && (
+              <div className="mb-6 rounded-xl border border-[#ef4444]/35 bg-[#ef4444]/10 p-4 text-xs text-[var(--text-primary)]">
+                {dataError}
               </div>
             )}
+
+            {/* DASHBOARD */}
+            {tab === 'dashboard' && (
+              <div className="space-y-6">
+                {/* Stats row */}
+                <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-4">
+                    <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
+                      <span>Total Users</span>
+                      <Users className="h-4 w-4 text-[var(--text-muted)]" />
+                    </div>
+                    <div className="mt-2 text-2xl font-semibold tabular-nums">{users.length}</div>
+                  </div>
+
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-4">
+                    <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
+                      <span>Total Projects</span>
+                      <FolderKanban className="h-4 w-4 text-[var(--text-muted)]" />
+                    </div>
+                    <div className="mt-2 text-2xl font-semibold tabular-nums">{totalProjects}</div>
+                  </div>
+
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-4">
+                    <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
+                      <span>Total Feedback</span>
+                      <MessageSquare className="h-4 w-4 text-[var(--text-muted)]" />
+                    </div>
+                    <div className="mt-2 text-2xl font-semibold tabular-nums">{feedbacks.length}</div>
+                  </div>
+
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-4">
+                    <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
+                      <span>Open Feedback</span>
+                      <CheckCircle2 className="h-4 w-4 text-[var(--accent)]" />
+                    </div>
+                    <div className="mt-2 text-2xl font-semibold tabular-nums">{openFeedbackCount}</div>
+                  </div>
+                </div>
+
+                {/* Alpha Badge Event control */}
+                <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-semibold text-[var(--text-primary)]">
+                        Alpha Badge Event
+                      </span>
+                      <span className="alpha-badge rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1.5 py-0.5 text-[9px] font-medium tracking-widest text-[var(--text-primary)] uppercase leading-none">
+                        Alpha
+                      </span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          alphaEventActive
+                            ? 'bg-[#22c55e]/15 text-[#22c55e]'
+                            : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                        }`}
+                      >
+                        {alphaEventActive ? 'Active' : 'Ended'}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                      {alphaEventActive
+                        ? 'New accounts automatically receive the Alpha badge beside their name.'
+                        : 'Event ended. Existing holders keep their badge; new accounts will not receive it.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={savingEvent}
+                    onClick={async () => {
+                      const next = !alphaEventActive
+                      setSavingEvent(true)
+                      setAlphaEventActiveState(next)
+                      try {
+                        await setAlphaEventActive(next)
+                      } catch {
+                        setAlphaEventActiveState(!next)
+                        setDataError(
+                          'Could not update event setting. Make sure updated firestore.rules are published.'
+                        )
+                      } finally {
+                        setSavingEvent(false)
+                      }
+                    }}
+                    className={`h-9 shrink-0 rounded-lg px-4 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                      alphaEventActive
+                        ? 'border border-[#ef4444]/40 bg-[#ef4444]/10 text-[#ef4444] hover:bg-[#ef4444]/20'
+                        : 'bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)]'
+                    }`}
+                  >
+                    {alphaEventActive ? 'End Event' : 'Restart Event'}
+                  </button>
+                </div>
+
+                {/* Quick Snapshot Grid */}
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-4">
+                    <div className="mb-3 flex items-center justify-between">
+                      <span className="text-xs font-semibold text-[var(--text-primary)]">
+                        Recent Active Users
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setTab('users')}
+                        className="text-[11px] font-medium text-[var(--accent)] hover:underline"
+                      >
+                        View all
+                      </button>
+                    </div>
+                    <div className="space-y-2.5">
+                      {users.slice(0, 5).map((u) => {
+                        const rel = formatRelativeActive(u.lastSeenAt)
+                        return (
+                          <button
+                            key={u.uid}
+                            type="button"
+                            onClick={() => setSelectedUser(u)}
+                            className="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-[var(--bg-hover)]"
+                          >
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              {u.photoURL && !failedAvatars[u.uid] ? (
+                                <img
+                                  src={u.photoURL}
+                                  alt={u.name}
+                                  referrerPolicy="no-referrer"
+                                  onError={() =>
+                                    setFailedAvatars((prev) => ({ ...prev, [u.uid]: true }))
+                                  }
+                                  className="h-7 w-7 shrink-0 rounded-full object-cover"
+                                />
+                              ) : (
+                                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[11px] font-bold text-white">
+                                  {u.name.slice(0, 1).toUpperCase()}
+                                </span>
+                              )}
+                              <div className="min-w-0">
+                                <div className="truncate text-xs font-medium text-[var(--text-primary)]">
+                                  {u.name}
+                                </div>
+                                <div className="truncate text-[10px] text-[var(--text-muted)]">
+                                  {u.projectCount} project{u.projectCount === 1 ? '' : 's'}
+                                </div>
+                              </div>
+                            </div>
+                            <span
+                              className={`inline-flex shrink-0 items-center gap-1.5 text-[10px] font-medium ${
+                                rel.isOnline ? 'text-emerald-400' : 'text-[var(--text-muted)]'
+                              }`}
+                            >
+                              {rel.isOnline && (
+                                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                              )}
+                              {rel.label}
+                            </span>
+                          </button>
+                        )
+                      })}
+                      {!loadingData && users.length === 0 && (
+                        <p className="py-4 text-center text-xs text-[var(--text-muted)]">
+                          No users recorded yet.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-4">
+                    <div className="mb-3 flex items-center justify-between">
+                      <span className="text-xs font-semibold text-[var(--text-primary)]">
+                        Latest Feedback
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setTab('feedback')}
+                        className="text-[11px] font-medium text-[var(--accent)] hover:underline"
+                      >
+                        View all
+                      </button>
+                    </div>
+                    <div className="space-y-2.5">
+                      {feedbacks.slice(0, 4).map((item) => (
+                        <div
+                          key={item.id}
+                          className="rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate text-xs font-medium text-[var(--text-primary)]">
+                              {item.userName}
+                            </span>
+                            <span
+                              className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-semibold capitalize ${
+                                item.status === 'resolved'
+                                  ? 'bg-[#22c55e]/15 text-[#22c55e]'
+                                  : 'bg-[var(--accent)]/15 text-[var(--accent)]'
+                              }`}
+                            >
+                              {item.status}
+                            </span>
+                          </div>
+                          <p className="mt-1 line-clamp-1 text-[11px] text-[var(--text-secondary)]">
+                            {item.message}
+                          </p>
+                        </div>
+                      ))}
+                      {!loadingData && feedbacks.length === 0 && (
+                        <p className="py-4 text-center text-xs text-[var(--text-muted)]">
+                          No feedback submitted yet.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* USER MANAGEMENT */}
+            {tab === 'users' && (
+              <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-[var(--border)] bg-[var(--bg-surface)] text-[11px] font-medium text-[var(--text-secondary)]">
+                        <th className="px-4 py-2.5">User</th>
+                        <th className="px-4 py-2.5">Email</th>
+                        <th className="px-4 py-2.5 text-right">Projects</th>
+                        <th className="px-4 py-2.5 text-right">Hex Tokens</th>
+                        <th className="px-4 py-2.5 text-right">Created</th>
+                        <th className="px-4 py-2.5 text-right">Last active</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border)]">
+                      {filteredUsers.map((u) => {
+                        const rel = formatRelativeActive(u.lastSeenAt)
+                        return (
+                          <tr
+                            key={u.uid}
+                            onClick={() => setSelectedUser(u)}
+                            className="cursor-pointer transition-colors hover:bg-[var(--bg-hover)]/60"
+                            title={`View ${u.name}'s profile`}
+                          >
+                            <td className="px-4 py-3">
+                              <div className="flex items-center gap-2.5">
+                                {u.photoURL && !failedAvatars[u.uid] ? (
+                                  <img
+                                    src={u.photoURL}
+                                    alt={u.name}
+                                    referrerPolicy="no-referrer"
+                                    onError={() =>
+                                      setFailedAvatars((prev) => ({ ...prev, [u.uid]: true }))
+                                    }
+                                    className="h-7 w-7 rounded-full object-cover"
+                                  />
+                                ) : (
+                                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--accent)] text-[11px] font-bold text-white">
+                                    {u.name.slice(0, 1).toUpperCase()}
+                                  </span>
+                                )}
+                                <span className="font-medium text-[var(--text-primary)]">{u.name}</span>
+                              </div>
+                            </td>
+                            <td className="px-4 py-3 text-[var(--text-secondary)]">
+                              {u.email || '—'}
+                            </td>
+                            <td className="px-4 py-3 text-right font-semibold tabular-nums text-[var(--text-primary)]">
+                              {u.projectCount}
+                            </td>
+                            <td
+                              className="whitespace-nowrap px-4 py-3 text-right tabular-nums"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <div className="inline-flex items-center gap-1.5">
+                                <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--text-primary)]">
+                                  <img
+                                    src="/images/hex-token.png"
+                                    alt=""
+                                    className="h-3.5 w-3.5 shrink-0 object-contain"
+                                  />
+                                  <span>{(u.hexTokens ?? 0).toLocaleString()}</span>
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenTokenModal(u)}
+                                  className="h-6 rounded-md border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 text-[10px] font-semibold text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                                  title={`Give Hex Tokens to ${u.name}`}
+                                >
+                                  Give
+                                </button>
+                              </div>
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-[var(--text-secondary)]">
+                              {formatDateWithYear(u.createdAt)}
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
+                              <div className="flex flex-col items-end leading-tight">
+                                <span
+                                  className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${
+                                    rel.isOnline ? 'text-emerald-400' : 'text-[var(--text-secondary)]'
+                                  }`}
+                                >
+                                  {rel.isOnline && (
+                                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                                  )}
+                                  {rel.label}
+                                </span>
+                                <span className="text-[10px] text-[var(--text-muted)]">
+                                  {formatDateTime(u.lastSeenAt)}
+                                </span>
+                              </div>
+                            </td>
+                          </tr>
+                        )
+                      })}
+                      {!loadingData && filteredUsers.length === 0 && (
+                        <tr>
+                          <td
+                            colSpan={6}
+                            className="px-4 py-10 text-center text-xs text-[var(--text-muted)]"
+                          >
+                            {users.length === 0
+                              ? 'No user profiles recorded yet. Profiles appear automatically when users sign in.'
+                              : 'No users match your search.'}
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* FEEDBACK REPORTS */}
+            {tab === 'feedback' && (
+              <div className="space-y-3">
+                {filteredFeedbacks.map((item) => (
+                  <article
+                    key={item.id}
+                    className="rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-4"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-[var(--text-primary)]">
+                          {item.userName}
+                        </span>
+                        {item.userEmail && (
+                          <span className="text-xs text-[var(--text-muted)]">{item.userEmail}</span>
+                        )}
+                        <span className="rounded border border-[var(--border)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] font-medium capitalize text-[var(--text-secondary)]">
+                          {item.category}
+                        </span>
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-semibold capitalize ${
+                            item.status === 'resolved'
+                              ? 'bg-[#22c55e]/15 text-[#22c55e]'
+                              : 'bg-[var(--accent)]/15 text-[var(--accent)]'
+                          }`}
+                        >
+                          {item.status}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <span className="mr-1 text-[11px] tabular-nums text-[var(--text-muted)]">
+                          {formatDateTime(item.createdAt)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleFeedback(item)}
+                          className="h-7 rounded-md border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                        >
+                          {item.status === 'open' ? 'Mark resolved' : 'Reopen'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteFeedback(item.id)}
+                          className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[#ef4444]/15 hover:text-[#ef4444]"
+                          title="Delete feedback"
+                          aria-label="Delete feedback"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    <p className="mt-2.5 whitespace-pre-wrap text-xs leading-relaxed text-[var(--text-secondary)]">
+                      {item.message}
+                    </p>
+                  </article>
+                ))}
+
+                {!loadingData && filteredFeedbacks.length === 0 && (
+                  <div className="rounded-xl border border-dashed border-[var(--border)] py-12 text-center text-xs text-[var(--text-muted)]">
+                    {feedbacks.length === 0
+                      ? 'No feedback submitted yet.'
+                      : `No ${feedbackFilter} feedback items.`}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ASSET CREATION */}
+            {tab === 'assets' && (
+              <AdminBordersEditor
+                samplePhotoURL={user.photoURL || undefined}
+                sampleName={user.name}
+              />
+            )}
+
+            {/* ASSET MANAGEMENT */}
+            {tab === 'management' && <AdminAssetManagement />}
           </div>
-        )}
-      </main>
+        </main>
+      </div>
 
       {/* Embedded user profile modal */}
       {selectedUser && (
@@ -575,6 +933,263 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
           </div>
         </div>
       )}
+
+      {/* Give Hex Tokens Modal (close with X / Escape only) */}
+      {tokenModalUser && (() => {
+        const currentBal = tokenModalUser.hexTokens ?? 0
+        const rawAmount = Math.max(0, Math.round(Number(draftTokens) || 0))
+        const previewNext =
+          tokenActionMode === 'add'
+            ? Math.min(10_000_000, currentBal + rawAmount)
+            : Math.min(10_000_000, rawAmount)
+        return (
+          <div className="animate-modal-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-[2px]">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Give Hex Tokens to ${tokenModalUser.name}`}
+              className="animate-modal-pop-in w-full max-w-md overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-2xl"
+            >
+              <div className="flex h-12 items-center justify-between border-b border-[var(--border)] px-5">
+                <div className="flex items-center gap-2">
+                  <img
+                    src="/images/hex-token.png"
+                    alt=""
+                    className="h-4 w-4 shrink-0 object-contain"
+                  />
+                  <span className="text-sm font-semibold text-[var(--text-primary)]">
+                    Give Hex Tokens
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={savingTokens}
+                  onClick={handleCloseTokenModal}
+                  className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
+                  aria-label="Close modal"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {tokenSuccess ? (
+                <div className="flex flex-col items-center px-6 py-8 text-center">
+                  <div className="animate-success-pop relative flex h-14 w-14 items-center justify-center rounded-full bg-[#22c55e]/15 text-[#16a34a]">
+                    <span className="animate-success-ring pointer-events-none absolute inset-0 rounded-full border-2 border-[#22c55e]" />
+                    <Check className="h-7 w-7 stroke-[2.5]" />
+                  </div>
+                  <h3 className="mt-4 text-base font-semibold text-[var(--text-primary)]">
+                    {tokenSuccess.mode === 'add' ? 'Tokens sent!' : 'Balance updated!'}
+                  </h3>
+                  <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+                    {tokenSuccess.mode === 'add' ? (
+                      <>
+                        Sent{' '}
+                        <strong className="font-semibold text-[var(--text-primary)]">
+                          +{tokenSuccess.delta.toLocaleString()} Hex Tokens
+                        </strong>{' '}
+                        to <strong className="text-[var(--text-primary)]">{tokenSuccess.name}</strong>.
+                      </>
+                    ) : (
+                      <>
+                        Updated <strong className="text-[var(--text-primary)]">{tokenSuccess.name}</strong>
+                        &apos;s balance.
+                      </>
+                    )}
+                  </p>
+                  <div className="mt-4 inline-flex items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-2 text-xs font-semibold tabular-nums text-[var(--text-primary)]">
+                    <span className="text-[var(--text-muted)] font-normal">New balance:</span>
+                    <img
+                      src="/images/hex-token.png"
+                      alt=""
+                      className="h-4 w-4 shrink-0 object-contain"
+                    />
+                    <span>{tokenSuccess.newBalance.toLocaleString()}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCloseTokenModal}
+                    className="mt-6 h-9 w-full rounded-lg bg-[var(--accent)] text-xs font-semibold text-white hover:bg-[var(--accent-hover)]"
+                  >
+                    Done
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-4 p-5">
+                  {/* Recipient summary card */}
+                  <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      {tokenModalUser.photoURL && !failedAvatars[tokenModalUser.uid] ? (
+                        <img
+                          src={tokenModalUser.photoURL}
+                          alt={tokenModalUser.name}
+                          referrerPolicy="no-referrer"
+                          className="h-10 w-10 shrink-0 rounded-full object-cover"
+                        />
+                      ) : (
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-sm font-bold text-white">
+                          {tokenModalUser.name.slice(0, 1).toUpperCase()}
+                        </span>
+                      )}
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                          {tokenModalUser.name}
+                        </div>
+                        <div className="truncate text-[11px] text-[var(--text-muted)]">
+                          {tokenModalUser.email || '—'}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <div className="text-[9px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+                        Current
+                      </div>
+                      <div className="mt-0.5 inline-flex items-center gap-1 text-xs font-bold tabular-nums text-[var(--text-primary)]">
+                        <img
+                          src="/images/hex-token.png"
+                          alt=""
+                          className="h-3.5 w-3.5 shrink-0 object-contain"
+                        />
+                        {currentBal.toLocaleString()}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Mode toggle */}
+                  <div className="grid grid-cols-2 gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTokenActionMode('add')
+                        setDraftTokens('100')
+                        setTokenError(null)
+                      }}
+                      className={`h-8 rounded-md text-xs font-semibold transition-colors ${
+                        tokenActionMode === 'add'
+                          ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      + Add Tokens
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTokenActionMode('set')
+                        setDraftTokens(String(currentBal))
+                        setTokenError(null)
+                      }}
+                      className={`h-8 rounded-md text-xs font-semibold transition-colors ${
+                        tokenActionMode === 'set'
+                          ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      Set Exact Balance
+                    </button>
+                  </div>
+
+                  {/* Amount input + presets */}
+                  <div className="space-y-2">
+                    <label className="block text-xs font-medium text-[var(--text-secondary)]">
+                      {tokenActionMode === 'add' ? 'Amount to give' : 'Exact token balance'}
+                    </label>
+                    <div className="flex h-11 items-center gap-2.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-app)] px-3 focus-within:border-[var(--accent)]">
+                      <img
+                        src="/images/hex-token.png"
+                        alt=""
+                        className="h-5 w-5 shrink-0 object-contain"
+                      />
+                      <input
+                        autoFocus
+                        type="number"
+                        min="0"
+                        max="10000000"
+                        value={draftTokens}
+                        onChange={(e) => {
+                          setDraftTokens(e.target.value)
+                          setTokenError(null)
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !savingTokens) void handleSubmitTokens()
+                        }}
+                        className="h-full w-full bg-transparent text-base font-bold tabular-nums text-[var(--text-primary)] outline-none"
+                      />
+                    </div>
+
+                    {tokenActionMode === 'add' && (
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {[100, 300, 599, 1000].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => {
+                              setDraftTokens(String(preset))
+                              setTokenError(null)
+                            }}
+                            className="h-7 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] text-[11px] font-semibold tabular-nums text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
+                          >
+                            +{preset}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Preview summary */}
+                  <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--bg-app)]/70 px-3.5 py-2.5 text-xs">
+                    <span className="text-[var(--text-secondary)]">New balance preview</span>
+                    <span className="inline-flex items-center gap-1.5 font-semibold tabular-nums text-[var(--text-primary)]">
+                      <span className="text-[var(--text-muted)] font-normal">
+                        {currentBal.toLocaleString()}
+                      </span>
+                      <span className="text-[var(--text-muted)]">→</span>
+                      <img
+                        src="/images/hex-token.png"
+                        alt=""
+                        className="h-3.5 w-3.5 shrink-0 object-contain"
+                      />
+                      <span>{previewNext.toLocaleString()}</span>
+                    </span>
+                  </div>
+
+                  {tokenError && (
+                    <p className="rounded-lg border border-[#ef4444]/35 bg-[#ef4444]/10 px-3 py-2 text-xs text-[#ef4444]">
+                      {tokenError}
+                    </p>
+                  )}
+
+                  <div className="flex items-center justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={savingTokens}
+                      onClick={handleCloseTokenModal}
+                      className="h-9 rounded-lg border border-[var(--border)] px-4 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingTokens}
+                      onClick={() => void handleSubmitTokens()}
+                      className="flex h-9 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 text-xs font-semibold text-white hover:bg-[var(--accent-hover)] disabled:opacity-60"
+                    >
+                      {savingTokens && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                      <span>
+                        {savingTokens
+                          ? 'Sending…'
+                          : tokenActionMode === 'add'
+                            ? `Send +${rawAmount.toLocaleString()} Hex`
+                            : 'Update balance'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )
+      })()}
     </div>
   )
 }
