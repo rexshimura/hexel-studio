@@ -3,7 +3,7 @@ import { onAuthStateChanged, signOut } from 'firebase/auth'
 import { ImagePlus, Loader2 } from 'lucide-react'
 import { AuthModal, type UserProfile } from '@/components/AuthModal'
 import { syncUserProjectCount, upsertUserProfile } from '@/io/adminAndFeedback'
-import { upsertPublicProfile } from '@/io/notificationsAndProfiles'
+import { touchPublicPresence, upsertPublicProfile } from '@/io/notificationsAndProfiles'
 import { auth } from '@/lib/firebase'
 import { navigateTo, parseRoute } from '@/router'
 import { LandingPage } from '@/components/LandingPage'
@@ -259,6 +259,28 @@ export default function App() {
     })
     return () => unsub()
   }, [refreshProjects])
+
+  // Broadcast lightweight online presence to publicProfiles while tab is active
+  useEffect(() => {
+    const uid = user && user.provider === 'google' ? user.uid : ''
+    if (!uid) return
+    void touchPublicPresence(uid)
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void touchPublicPresence(uid)
+      }
+    }, 60_000)
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void touchPublicPresence(uid)
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [user?.uid, user?.provider])
 
   // Sync URL → view on initial load (once auth resolves) and browser Back/Forward
   useEffect(() => {

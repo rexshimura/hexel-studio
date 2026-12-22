@@ -34,6 +34,7 @@ import {
   getPublicProfilesMap,
   listFollowers,
   listFollowing,
+  subscribeToPublicProfile,
   type PublicProfile,
 } from '@/io/notificationsAndProfiles'
 import { CUSTOM_EMOJIS, renderCommentWithEmojis } from '@/utils/customEmojis'
@@ -48,6 +49,26 @@ interface PeerTarget {
 interface ChatDockProps {
   user: UserProfile
   onOpenProfile: (uid: string) => void
+}
+
+const ONLINE_THRESHOLD_MS = 2 * 60 * 1000
+
+function isUserOnline(lastSeenAt: number | undefined, now: number): boolean {
+  return typeof lastSeenAt === 'number' && lastSeenAt > 0 && now - lastSeenAt < ONLINE_THRESHOLD_MS
+}
+
+function formatPresence(lastSeenAt: number | undefined, now: number): { online: boolean; label: string } {
+  if (!lastSeenAt || lastSeenAt <= 0) return { online: false, label: 'Offline' }
+  const diffMs = Math.max(0, now - lastSeenAt)
+  if (diffMs < ONLINE_THRESHOLD_MS) return { online: true, label: 'Active now' }
+  const sec = Math.floor(diffMs / 1000)
+  if (sec < 60) return { online: false, label: `Active ${sec}s ago` }
+  const min = Math.floor(sec / 60)
+  if (min < 60) return { online: false, label: `Active ${min}m ago` }
+  const hr = Math.floor(min / 60)
+  if (hr < 24) return { online: false, label: `Active ${hr}h ago` }
+  const days = Math.floor(hr / 24)
+  return { online: false, label: `Active ${days}d ago` }
 }
 
 function formatShortDate(ts: number): string {
@@ -92,6 +113,23 @@ export function ChatDock({ user, onOpenProfile }: ChatDockProps) {
   const [editDraft, setEditDraft] = useState('')
   const [savingEdit, setSavingEdit] = useState(false)
   const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({})
+  const [nowTs, setNowTs] = useState(() => Date.now())
+
+  // Tick relative presence labels every 15s
+  useEffect(() => {
+    const id = window.setInterval(() => setNowTs(Date.now()), 15_000)
+    return () => window.clearInterval(id)
+  }, [])
+
+  // Live-subscribe to active peer's public profile for real-time online/last-seen status
+  useEffect(() => {
+    if (!activePeer?.uid) return
+    const unsub = subscribeToPublicProfile(activePeer.uid, (prof) => {
+      if (!prof) return
+      setProfiles((prev) => ({ ...prev, [prof.uid]: prof }))
+    })
+    return () => unsub?.()
+  }, [activePeer?.uid])
 
   const searchInputRef = useRef<HTMLInputElement>(null)
   const msgEndRef = useRef<HTMLDivElement>(null)
@@ -310,6 +348,7 @@ export function ChatDock({ user, onOpenProfile }: ChatDockProps) {
   const renderAvatar = (uid: string, name: string, photoURL: string, sizeClass: string) => {
     const borderId = profiles[uid]?.border
     const border = borderId ? borderMap.get(borderId) : undefined
+    const online = isUserOnline(profiles[uid]?.lastSeenAt ?? profiles[uid]?.updatedAt, nowTs)
     return (
       <span className={`relative flex shrink-0 items-center justify-center ${sizeClass}`}>
         {photoURL && !failedAvatars[uid] ? (
@@ -335,6 +374,12 @@ export function ChatDock({ user, onOpenProfile }: ChatDockProps) {
             className="pointer-events-none absolute max-w-none select-none"
           />
         )}
+        {online && (
+          <span
+            aria-label="Online"
+            className="absolute -right-0.5 -bottom-0.5 z-10 h-2.5 w-2.5 rounded-full bg-[#22c55e] ring-2 ring-[var(--bg-panel)]"
+          />
+        )}
       </span>
     )
   }
@@ -342,6 +387,10 @@ export function ChatDock({ user, onOpenProfile }: ChatDockProps) {
   const activePeerProfile = activePeer ? profiles[activePeer.uid] : undefined
   const activePeerName = activePeerProfile?.name || activePeer?.name || 'Creator'
   const activePeerPhoto = activePeerProfile?.photoURL || activePeer?.photoURL || ''
+  const activePeerPresence = formatPresence(
+    activePeerProfile?.lastSeenAt ?? activePeerProfile?.updatedAt,
+    nowTs
+  )
 
   return (
     <div className="pointer-events-none fixed right-4 bottom-0 z-40 flex items-end gap-2.5">
@@ -353,13 +402,22 @@ export function ChatDock({ user, onOpenProfile }: ChatDockProps) {
             <button
               type="button"
               onClick={() => onOpenProfile(activePeer.uid)}
-              className="flex min-w-0 items-center gap-2.5 rounded-lg py-1 pr-2 text-left transition-opacity hover:opacity-85"
+              className="flex min-w-0 items-center gap-3 rounded-lg py-1 pr-2 pl-1 text-left transition-opacity hover:opacity-85"
               title={`View ${activePeerName}'s profile`}
             >
               {renderAvatar(activePeer.uid, activePeerName, activePeerPhoto, 'h-7 w-7')}
-              <span className="truncate text-xs font-semibold text-[var(--text-primary)]">
-                {activePeerName}
-              </span>
+              <div className="min-w-0 leading-tight">
+                <div className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                  {activePeerName}
+                </div>
+                <div
+                  className={`truncate text-[10px] font-medium tabular-nums ${
+                    activePeerPresence.online ? 'text-[var(--online)]' : 'text-[var(--text-muted)]'
+                  }`}
+                >
+                  {activePeerPresence.label}
+                </div>
+              </div>
             </button>
             <button
               type="button"
@@ -747,7 +805,7 @@ export function ChatDock({ user, onOpenProfile }: ChatDockProps) {
                         key={c.id}
                         type="button"
                         onClick={() => openPeerChat({ uid: peerUid, name: peerName, photoURL: peerPhoto })}
-                        className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors ${
+                        className={`flex w-full items-center gap-3 rounded-lg py-2 pr-2.5 pl-3 text-left transition-colors ${
                           selected
                             ? 'bg-[var(--bg-active)]'
                             : 'hover:bg-[var(--bg-hover)]/70'

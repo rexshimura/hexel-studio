@@ -15,6 +15,7 @@
   --accent: #3b82f6;
   --accent-hover: #2563eb;
   --danger: #ef4444;
+  --online: #22c55e;
   --checker-a: #1f1f23;
   --checker-b: #2a2a30;
   --canvas-ring: rgba(255, 255, 255, 0.08);
@@ -37,6 +38,7 @@
   --accent: #2563eb;
   --accent-hover: #1d4ed8;
   --danger: #dc2626;
+  --online: #15803d;
   --checker-a: #ffffff;
   --checker-b: #e5e7eb;
   --canvas-ring: rgba(0, 0, 0, 0.14);

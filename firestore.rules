@@ -44,6 +44,7 @@ service cloud.firestore {
     //   - bannerColor: string (optional, 0..16 chars)
     //   - background: string (optional, 0..64 chars)
     //   - badges: list (optional, 0..10 items; owner may only grant 'alpha' during active event)
+    //   - lastSeenAt: number (optional, > 0 epoch ms timestamp)
     //   - updatedAt: number (required, > 0 epoch ms timestamp)
     //
     // Collection: publicProfiles/{userId}/followers/{followerId}
@@ -498,6 +499,7 @@ service cloud.firestore {
         'bannerColor',
         'background',
         'badges',
+        'lastSeenAt',
         'updatedAt'
       ];
 
@@ -518,6 +520,7 @@ service cloud.firestore {
         (!('bannerColor' in data) || isValidString(data.bannerColor, 0, 16)) &&
         (!('background' in data) || isValidString(data.background, 0, 64)) &&
         (!('badges' in data) || (data.badges is list && data.badges.size() <= 10)) &&
+        (!('lastSeenAt' in data) || (data.lastSeenAt is number && data.lastSeenAt > 0)) &&
         data.updatedAt is number && data.updatedAt > 0;
     }
 

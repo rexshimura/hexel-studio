@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import type { UserProfile } from '@/components/AuthModal'
 import {
+  adminSetUserDeveloperRole,
   adminSetUserHexTokens,
   deleteFeedback,
   listAllFeedbackForAdmin,
@@ -32,7 +33,11 @@ import {
 import { AdminAssetManagement } from '@/components/AdminAssetManagement'
 import { AdminBordersEditor } from '@/components/AdminBordersEditor'
 import { AdminSendGiftModal } from '@/components/AdminSendGiftModal'
-import { getAlphaEventActive, setAlphaEventActive } from '@/io/notificationsAndProfiles'
+import {
+  getAlphaEventActive,
+  getPublicProfilesMap,
+  setAlphaEventActive,
+} from '@/io/notificationsAndProfiles'
 
 const ADMIN_EMAIL = 'mortpauljpm03@gmail.com'
 
@@ -95,6 +100,8 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
   const [savingEvent, setSavingEvent] = useState(false)
   const [selectedUser, setSelectedUser] = useState<AdminUserRecord | null>(null)
   const [giftModalUser, setGiftModalUser] = useState<AdminUserRecord | null>(null)
+  const [userBadgesMap, setUserBadgesMap] = useState<Record<string, string[]>>({})
+  const [savingRoleUid, setSavingRoleUid] = useState<string | null>(null)
   const [tokenModalUser, setTokenModalUser] = useState<AdminUserRecord | null>(null)
   const [tokenActionMode, setTokenActionMode] = useState<'add' | 'set'>('add')
   const [draftTokens, setDraftTokens] = useState('100')
@@ -141,6 +148,15 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
       setUsers(u)
       setFeedbacks(f)
       setAlphaEventActiveState(alphaActive)
+      if (u.length > 0) {
+        void getPublicProfilesMap(u.map((x) => x.uid)).then((map) => {
+          const next: Record<string, string[]> = {}
+          for (const [uid, prof] of Object.entries(map)) {
+            next[uid] = prof.badges
+          }
+          setUserBadgesMap(next)
+        })
+      }
     } catch (err) {
       const code = (err as { code?: string })?.code
       if (code === 'permission-denied') {
@@ -699,6 +715,7 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
                       <tr className="border-b border-[var(--border)] bg-[var(--bg-surface)] text-[11px] font-medium text-[var(--text-secondary)]">
                         <th className="px-4 py-2.5">User</th>
                         <th className="px-4 py-2.5">Email</th>
+                        <th className="px-4 py-2.5">Role</th>
                         <th className="px-4 py-2.5 text-right">Projects</th>
                         <th className="px-4 py-2.5 text-right">Hex Tokens</th>
                         <th className="px-4 py-2.5 text-right">Created</th>
@@ -737,6 +754,56 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
                             </td>
                             <td className="px-4 py-3 text-[var(--text-secondary)]">
                               {u.email || '—'}
+                            </td>
+                            <td
+                              className="whitespace-nowrap px-4 py-3"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              {(() => {
+                                const isPrimaryAdmin = u.email.toLowerCase() === ADMIN_EMAIL
+                                const isDev =
+                                  isPrimaryAdmin || (userBadgesMap[u.uid]?.includes('developer') ?? false)
+                                const busy = savingRoleUid === u.uid
+                                return (
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <select
+                                      value={isDev ? 'developer' : 'user'}
+                                      disabled={isPrimaryAdmin || busy}
+                                      aria-label={`Role for ${u.name}`}
+                                      onChange={async (e) => {
+                                        const nextDev = e.target.value === 'developer'
+                                        setSavingRoleUid(u.uid)
+                                        try {
+                                          const nextBadges = await adminSetUserDeveloperRole(
+                                            u.uid,
+                                            nextDev
+                                          )
+                                          setUserBadgesMap((prev) => ({
+                                            ...prev,
+                                            [u.uid]: nextBadges,
+                                          }))
+                                        } catch {
+                                          setDataError(
+                                            'Could not update user role. Make sure updated firestore.rules are published.'
+                                          )
+                                        } finally {
+                                          setSavingRoleUid(null)
+                                        }
+                                      }}
+                                      className="h-7 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 text-[11px] font-medium text-[var(--text-primary)] outline-none focus:border-[var(--accent)] disabled:opacity-60"
+                                    >
+                                      <option value="user">User</option>
+                                      <option value="developer">Developer</option>
+                                    </select>
+                                    {isDev && (
+                                      <span className="dev-badge rounded border px-1.5 py-[2px] text-[8px] font-semibold tracking-wider uppercase leading-none">
+                                        Dev
+                                      </span>
+                                    )}
+                                    {busy && <Loader2 className="h-3 w-3 animate-spin text-[var(--text-muted)]" />}
+                                  </div>
+                                )
+                              })()}
                             </td>
                             <td className="px-4 py-3 text-right font-semibold tabular-nums text-[var(--text-primary)]">
                               {u.projectCount}
@@ -799,7 +866,7 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
                       {!loadingData && filteredUsers.length === 0 && (
                         <tr>
                           <td
-                            colSpan={6}
+                            colSpan={7}
                             className="px-4 py-10 text-center text-xs text-[var(--text-muted)]"
                           >
                             {users.length === 0

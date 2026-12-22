@@ -325,7 +325,7 @@ export function CommunityGallery({
             Alpha
           </span>
           <span className="text-[10px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
-            1.3.0
+            1.3.4
           </span>
 
           {/* Projects | Community tab switcher */}

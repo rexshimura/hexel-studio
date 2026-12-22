@@ -401,8 +401,19 @@ export function LoopingSpriteDemo() {
 
 const CHANGELOG_ITEMS = [
   {
-    version: '1.3.0',
+    version: '1.3.4',
     tag: 'Latest',
+    items: [
+      'Docked bottom-right 1-on-1 Chat with Mutuals list, creator search, online dots & live last-active status',
+      'Edit, delete, and react to chat messages with 5 custom reaction icons (Heart, Like, Haha, Wow, Angry)',
+      'Admin System Gifts with Activity | System notifications, animated gift reveal modal & atomic claiming',
+      'Admin User Management Role selector (User / Developer) granting the shining Developer tag',
+      'Avatar borders & improved light-mode contrast across notifications, follow toasts, chat & community',
+    ],
+  },
+  {
+    version: '1.3.0',
+    tag: 'Alpha',
     items: [
       'Hex Token currency with real-time animated balance badge and /tokens store page',
       '13 avatar borders including 5 new Christmas editions (Elf, Festive Berries, Snowflake, Festive Candy, Fairy Lights)',

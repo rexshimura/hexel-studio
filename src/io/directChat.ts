@@ -297,6 +297,7 @@ export async function listDiscoverableCreators(myUid: string): Promise<PublicPro
       bannerColor: d.bannerColor || '',
       background: d.background || '',
       updatedAt: typeof d.updatedAt === 'number' ? d.updatedAt : 0,
+      ...(typeof d.lastSeenAt === 'number' ? { lastSeenAt: d.lastSeenAt } : {}),
     })
   })
   return out.sort((a, b) => a.name.localeCompare(b.name))

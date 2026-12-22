@@ -15,11 +15,13 @@ import {
 import {
   claimGiftNotification,
   deleteNotification,
+  getPublicProfilesMap,
   listMyNotifications,
   markAllNotificationsRead,
   markNotificationRead,
   subscribeToMyNotifications,
   type AppNotification,
+  type PublicProfile,
 } from '@/io/notificationsAndProfiles'
 import {
   PROFILE_BACKGROUND_MAP,
@@ -77,6 +79,7 @@ export function NotificationsBell({
   const [open, setOpen] = useState(false)
   const [activeTab, setActiveTab] = useState<'activity' | 'system'>('activity')
   const [items, setItems] = useState<AppNotification[]>([])
+  const [actorProfiles, setActorProfiles] = useState<Record<string, PublicProfile>>({})
   const [toasts, setToasts] = useState<AppNotification[]>([])
   const [loading, setLoading] = useState(false)
   const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({})
@@ -113,6 +116,12 @@ export function NotificationsBell({
     const timers = toastTimersRef.current
     const unsub = subscribeToMyNotifications(uid, (list, newlyAdded) => {
       setItems(list)
+      const uids = list.map((n) => n.actorUid).filter((id) => id && id !== 'system')
+      if (uids.length > 0) {
+        void getPublicProfilesMap(uids).then((map) =>
+          setActorProfiles((prev) => ({ ...prev, ...map }))
+        )
+      }
       setLoading(false)
       if (newlyAdded.length > 0) {
         setToasts((prev) => {
@@ -414,30 +423,49 @@ export function NotificationsBell({
                         setOpen(false)
                         onOpenProfile?.(n.actorUid)
                       }}
-                      className="relative mt-0.5 shrink-0"
+                      className="relative mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center"
                     >
-                      {n.actorPhotoURL && !failedAvatars[n.id] ? (
-                        <img
-                          src={n.actorPhotoURL}
-                          alt={n.actorName}
-                          referrerPolicy="no-referrer"
-                          onError={() =>
-                            setFailedAvatars((prev) => ({ ...prev, [n.id]: true }))
-                          }
-                          className="h-7 w-7 rounded-full object-cover"
-                        />
-                      ) : (
-                        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-white">
-                          {n.actorName.slice(0, 1).toUpperCase()}
-                        </span>
-                      )}
-                      <span className="absolute -right-0.5 -bottom-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[var(--bg-panel)]">
+                      {(() => {
+                        const prof = actorProfiles[n.actorUid]
+                        const photo = prof?.photoURL || n.actorPhotoURL
+                        const border = prof?.border ? borderMap.get(prof.border) : undefined
+                        return (
+                          <>
+                            {photo && !failedAvatars[n.id] ? (
+                              <img
+                                src={photo}
+                                alt={n.actorName}
+                                referrerPolicy="no-referrer"
+                                onError={() =>
+                                  setFailedAvatars((prev) => ({ ...prev, [n.id]: true }))
+                                }
+                                className="h-7 w-7 rounded-full object-cover"
+                              />
+                            ) : (
+                              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-white">
+                                {n.actorName.slice(0, 1).toUpperCase()}
+                              </span>
+                            )}
+                            {border && (
+                              <img
+                                src={border.src}
+                                alt=""
+                                aria-hidden="true"
+                                draggable={false}
+                                style={getBorderOverlayStyle(border, borderTransforms)}
+                                className="pointer-events-none absolute max-w-none select-none"
+                              />
+                            )}
+                          </>
+                        )
+                      })()}
+                      <span className="absolute -right-0.5 -bottom-0.5 z-10 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[var(--bg-panel)] ring-1 ring-[var(--border)]">
                         {n.type === 'post_like' || n.type === 'comment_like' ? (
                           <Heart className="h-2.5 w-2.5 fill-[#ff4d6d] text-[#ff4d6d]" />
                         ) : n.type === 'comment_reply' ? (
                           <CornerDownRight className="h-2.5 w-2.5 text-[var(--accent)]" />
                         ) : n.type === 'follow' ? (
-                          <UserPlus className="h-2.5 w-2.5 text-[#22c55e]" />
+                          <UserPlus className="h-2.5 w-2.5 text-[var(--text-primary)]" />
                         ) : (
                           <MessageSquare className="h-2.5 w-2.5 text-[var(--accent)]" />
                         )}
@@ -501,84 +529,99 @@ export function NotificationsBell({
           aria-live="polite"
           className="pointer-events-none fixed top-16 right-4 z-[70] flex w-[min(92vw,320px)] flex-col gap-2"
         >
-          {toasts.map((n) => (
-            <div
-              key={n.id}
-              onClick={() => {
-                dismissToast(n.id)
-                handleOpenItem(n)
-              }}
-              className="animate-modal-pop-in pointer-events-auto relative cursor-pointer overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-2xl transition-colors hover:border-[var(--accent)]/60"
-            >
-              <div className="flex items-start gap-2.5 p-3">
-                {n.type === 'gift' ? (
-                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent)]/15 text-[var(--accent)]">
-                    <Gift className="h-4 w-4" />
-                  </div>
-                ) : (
-                  <div className="relative mt-0.5 shrink-0">
-                    {n.actorPhotoURL && !failedAvatars[n.id] ? (
-                      <img
-                        src={n.actorPhotoURL}
-                        alt={n.actorName}
-                        referrerPolicy="no-referrer"
-                        onError={() =>
-                          setFailedAvatars((prev) => ({ ...prev, [n.id]: true }))
-                        }
-                        className="h-8 w-8 rounded-full object-cover"
-                      />
-                    ) : (
-                      <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent)] text-xs font-bold text-white">
-                        {n.actorName.slice(0, 1).toUpperCase()}
+          {toasts.map((n) => {
+            const prof = actorProfiles[n.actorUid]
+            const photo = prof?.photoURL || n.actorPhotoURL
+            const border = prof?.border ? borderMap.get(prof.border) : undefined
+            return (
+              <div
+                key={n.id}
+                onClick={() => {
+                  dismissToast(n.id)
+                  handleOpenItem(n)
+                }}
+                className="animate-modal-pop-in pointer-events-auto relative cursor-pointer rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-2xl transition-colors hover:border-[var(--accent)]/60"
+              >
+                <div className={`flex gap-3 px-3.5 py-3 ${n.commentPreview || n.type === 'gift' ? 'items-start' : 'items-center'}`}>
+                  {n.type === 'gift' ? (
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent)]/15 text-[var(--accent)]">
+                      <Gift className="h-4 w-4" />
+                    </div>
+                  ) : (
+                    <div className={`relative flex h-8 w-8 shrink-0 items-center justify-center ${border ? 'mx-1' : ''}`}>
+                      {photo && !failedAvatars[n.id] ? (
+                        <img
+                          src={photo}
+                          alt={n.actorName}
+                          referrerPolicy="no-referrer"
+                          onError={() =>
+                            setFailedAvatars((prev) => ({ ...prev, [n.id]: true }))
+                          }
+                          className="h-8 w-8 rounded-full object-cover"
+                        />
+                      ) : (
+                        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent)] text-xs font-bold text-white">
+                          {n.actorName.slice(0, 1).toUpperCase()}
+                        </span>
+                      )}
+                      {border && (
+                        <img
+                          src={border.src}
+                          alt=""
+                          aria-hidden="true"
+                          draggable={false}
+                          style={getBorderOverlayStyle(border, borderTransforms)}
+                          className="pointer-events-none absolute max-w-none select-none"
+                        />
+                      )}
+                      <span className="absolute -right-0.5 -bottom-0.5 z-10 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--bg-panel)] ring-1 ring-[var(--border)]">
+                        {n.type === 'post_like' || n.type === 'comment_like' ? (
+                          <Heart className="h-2.5 w-2.5 fill-[#ff4d6d] text-[#ff4d6d]" />
+                        ) : n.type === 'comment_reply' ? (
+                          <CornerDownRight className="h-2.5 w-2.5 text-[var(--accent)]" />
+                        ) : n.type === 'follow' ? (
+                          <UserPlus className="h-2.5 w-2.5 text-[var(--text-primary)]" />
+                        ) : (
+                          <MessageSquare className="h-2.5 w-2.5 text-[var(--accent)]" />
+                        )}
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs leading-snug text-[var(--text-secondary)]">
+                      <span className="font-semibold text-[var(--text-primary)]">
+                        {prof?.name || n.actorName}
+                      </span>{' '}
+                      {describeNotification(n)}
+                    </p>
+                    {n.commentPreview && (
+                      <p className="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
+                        &ldquo;{n.commentPreview}&rdquo;
+                      </p>
+                    )}
+                    {n.type === 'gift' && (
+                      <span className="mt-1 inline-block text-[10px] font-semibold text-[var(--accent)]">
+                        Click to open your gift →
                       </span>
                     )}
-                    <span className="absolute -right-0.5 -bottom-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--bg-panel)]">
-                      {n.type === 'post_like' || n.type === 'comment_like' ? (
-                        <Heart className="h-2.5 w-2.5 fill-[#ff4d6d] text-[#ff4d6d]" />
-                      ) : n.type === 'comment_reply' ? (
-                        <CornerDownRight className="h-2.5 w-2.5 text-[var(--accent)]" />
-                      ) : n.type === 'follow' ? (
-                        <UserPlus className="h-2.5 w-2.5 text-[#22c55e]" />
-                      ) : (
-                        <MessageSquare className="h-2.5 w-2.5 text-[var(--accent)]" />
-                      )}
-                    </span>
                   </div>
-                )}
 
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs leading-snug text-[var(--text-secondary)]">
-                    <span className="font-semibold text-[var(--text-primary)]">
-                      {n.actorName}
-                    </span>{' '}
-                    {describeNotification(n)}
-                  </p>
-                  {n.commentPreview && (
-                    <p className="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
-                      &ldquo;{n.commentPreview}&rdquo;
-                    </p>
-                  )}
-                  {n.type === 'gift' && (
-                    <span className="mt-1 inline-block text-[10px] font-semibold text-[var(--accent)]">
-                      Click to open your gift →
-                    </span>
-                  )}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      dismissToast(n.id)
+                    }}
+                    className="shrink-0 rounded-md p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                    aria-label="Dismiss notification"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    dismissToast(n.id)
-                  }}
-                  className="shrink-0 rounded-md p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-                  aria-label="Dismiss notification"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
               </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
       )}
 

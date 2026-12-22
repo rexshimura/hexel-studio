@@ -187,3 +187,22 @@ export async function adminSetUserHexTokens(uid: string, hexTokens: number): Pro
   await updateDoc(doc(db, 'users', uid), { hexTokens: safe })
   return safe
 }
+
+export async function adminSetUserDeveloperRole(
+  uid: string,
+  isDeveloper: boolean
+): Promise<string[]> {
+  if (!db || !uid) throw new Error('Database unavailable')
+  const ref = doc(db, 'publicProfiles', uid)
+  const snap = await getDoc(ref)
+  const currentBadges: string[] =
+    snap.exists() && Array.isArray((snap.data() as { badges?: unknown }).badges)
+      ? ((snap.data() as { badges: unknown[] }).badges).filter(
+          (b): b is string => typeof b === 'string'
+        )
+      : []
+  const withoutDev = currentBadges.filter((b) => b !== 'developer')
+  const nextBadges = isDeveloper ? [...withoutDev, 'developer'] : withoutDev
+  await updateDoc(ref, { badges: nextBadges })
+  return nextBadges
+}

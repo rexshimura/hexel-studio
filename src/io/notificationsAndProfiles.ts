@@ -40,6 +40,7 @@ export interface PublicProfile {
   bannerColor: string
   background: string
   updatedAt: number
+  lastSeenAt?: number
 }
 
 export interface FollowEntry {
@@ -332,7 +333,48 @@ export async function getPublicProfile(uid: string): Promise<PublicProfile | nul
     bannerColor: typeof d.bannerColor === 'string' ? d.bannerColor : '',
     background: typeof d.background === 'string' ? d.background : '',
     updatedAt: typeof d.updatedAt === 'number' ? d.updatedAt : 0,
+    ...(typeof d.lastSeenAt === 'number' ? { lastSeenAt: d.lastSeenAt } : {}),
   }
+}
+
+export async function touchPublicPresence(uid: string): Promise<void> {
+  if (!db || !uid) return
+  const now = Date.now()
+  await updateDoc(doc(db, 'publicProfiles', uid), {
+    lastSeenAt: now,
+    updatedAt: now,
+  }).catch(() => {})
+}
+
+export function subscribeToPublicProfile(
+  uid: string,
+  onUpdate: (profile: PublicProfile | null) => void
+): Unsubscribe | null {
+  if (!db || !uid) return null
+  return onSnapshot(
+    doc(db, 'publicProfiles', uid),
+    (snap) => {
+      if (!snap.exists()) {
+        onUpdate(null)
+        return
+      }
+      const d = snap.data() as Partial<PublicProfile>
+      onUpdate({
+        uid: d.uid || uid,
+        name: d.name || 'Creator',
+        photoURL: d.photoURL || '',
+        bio: typeof d.bio === 'string' ? d.bio : '',
+        badges: Array.isArray(d.badges) ? d.badges.filter((b): b is string => typeof b === 'string') : [],
+        border: typeof d.border === 'string' ? d.border : '',
+        banner: typeof d.banner === 'string' ? d.banner : '',
+        bannerColor: typeof d.bannerColor === 'string' ? d.bannerColor : '',
+        background: typeof d.background === 'string' ? d.background : '',
+        updatedAt: typeof d.updatedAt === 'number' ? d.updatedAt : 0,
+        ...(typeof d.lastSeenAt === 'number' ? { lastSeenAt: d.lastSeenAt } : {}),
+      })
+    },
+    () => {}
+  )
 }
 
 export async function getPublicProfilesMap(
