@@ -1,6 +1,29 @@
 export type StudioMode = 'pixel' | 'drawing'
 
-export type PenType = 'ballpoint' | 'marker' | 'highlighter' | 'pencil' | 'brushpen'
+export type PenType =
+  | 'ballpoint'
+  | 'brushpen'
+  | 'highlighter'
+  | 'pencil'
+  | 'crayon'
+  | 'wiggle-solid'
+  | 'wiggle-ink'
+  | 'wiggle-highlighter'
+  | 'wiggle-graphite'
+  | 'wiggle-crayon'
+
+export type WigglePenStyle = 'solid' | 'ink' | 'highlighter' | 'graphite' | 'crayon'
+
+export interface WiggleStroke {
+  id: string
+  frameId: string
+  layerId: string
+  style?: WigglePenStyle
+  color: string
+  size: number
+  opacity: number
+  points: Array<{ x: number; y: number }>
+}
 
 export type PaperStyle = 'warm' | 'white' | 'sketch' | 'slate'
 
@@ -12,11 +35,16 @@ export interface PenPreset {
 }
 
 export const PEN_PRESETS: PenPreset[] = [
-  { id: 'ballpoint', label: 'Ballpoint', defaultSize: 3, description: 'Crisp, steady ink line' },
-  { id: 'brushpen', label: 'Brush Pen', defaultSize: 7, description: 'Expressive speed-sensitive ink' },
-  { id: 'marker', label: 'Marker', defaultSize: 12, description: 'Bold translucent felt tip' },
-  { id: 'highlighter', label: 'Highlighter', defaultSize: 20, description: 'Wide soft tint stroke' },
-  { id: 'pencil', label: 'Pencil', defaultSize: 5, description: 'Soft grainy graphite' },
+  { id: 'ballpoint', label: 'Solid Pen', defaultSize: 5, description: 'Clean, solid everyday ink line' },
+  { id: 'brushpen', label: 'Ink Pen', defaultSize: 7, description: 'Expressive speed-sensitive ink' },
+  { id: 'highlighter', label: 'Highlighter', defaultSize: 22, description: 'One smooth, even translucent stroke' },
+  { id: 'pencil', label: 'Graphite Pencil', defaultSize: 6, description: 'Bold textured graphite sketching' },
+  { id: 'crayon', label: 'Crayon', defaultSize: 12, description: 'Rich waxy textured crayon stroke' },
+  { id: 'wiggle-solid', label: 'Wiggle Solid Pen', defaultSize: 6, description: 'Animated boiling solid line' },
+  { id: 'wiggle-ink', label: 'Wiggle Ink Pen', defaultSize: 8, description: 'Animated boiling tapered ink' },
+  { id: 'wiggle-highlighter', label: 'Wiggle Highlighter', defaultSize: 22, description: 'Animated boiling translucent tint' },
+  { id: 'wiggle-graphite', label: 'Wiggle Graphite', defaultSize: 7, description: 'Animated boiling graphite texture' },
+  { id: 'wiggle-crayon', label: 'Wiggle Crayon', defaultSize: 12, description: 'Animated boiling waxy crayon' },
 ]
 
 export const PAPER_PRESETS: Array<{ id: PaperStyle; label: string; color: string }> = [

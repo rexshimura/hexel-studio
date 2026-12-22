@@ -14,6 +14,7 @@ import {
   type PenType,
   type StudioMode,
   type ToolId,
+  type WiggleStroke,
 } from '@/types'
 
 let uidCounter = 1
@@ -97,6 +98,11 @@ export interface EditorState {
   saveError: string | null
   selectionActive: boolean
   selectionTone: ToneSettings
+  wiggleStrokes: WiggleStroke[]
+
+  addWiggleStroke: (stroke: Omit<WiggleStroke, 'id'>) => void
+  removeLastWiggleStroke: (frameId: string, layerId: string) => void
+  clearWiggleStrokes: () => void
 
   bumpRender: () => void
   syncHistoryFlags: () => void
@@ -225,6 +231,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   studioMode: 'pixel',
   penType: 'ballpoint',
   paperStyle: 'warm',
+  wiggleStrokes: [],
   color: '#3b82f6',
   palette: DEFAULT_PALETTE,
   savedPalette: getInitialSavedPalette(),
@@ -311,6 +318,26 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       ...(preset ? { brushSize: preset.defaultSize } : {}),
     })
   },
+
+  addWiggleStroke: (stroke) =>
+    set((s) => ({
+      wiggleStrokes: [...s.wiggleStrokes, { ...stroke, id: uid('wig') }],
+    })),
+
+  removeLastWiggleStroke: (frameId, layerId) =>
+    set((s) => {
+      for (let i = s.wiggleStrokes.length - 1; i >= 0; i--) {
+        const st = s.wiggleStrokes[i]
+        if (st.frameId === frameId && st.layerId === layerId) {
+          const next = s.wiggleStrokes.slice()
+          next.splice(i, 1)
+          return { wiggleStrokes: next }
+        }
+      }
+      return s
+    }),
+
+  clearWiggleStrokes: () => set({ wiggleStrokes: [] }),
   setPaperStyle: (paperStyle) => set({ paperStyle }),
   setColor: (color) => set({ color }),
   addPaletteColor: (color) =>
@@ -390,6 +417,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       brushSize: studioMode === 'drawing' ? 10 : 2,
       ...(studioMode === 'drawing' ? { color: '#000000' } : {}),
       penType: 'ballpoint',
+      wiggleStrokes: [],
       showGrid: studioMode === 'pixel',
       frames: [frame],
       activeFrameId: frame.id,

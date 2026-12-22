@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Check,
   Copy,
@@ -17,13 +17,220 @@ import {
 } from 'lucide-react'
 import { spriteEngine } from '@/engine/spriteEngine'
 import { useEditorStore } from '@/store/useEditorStore'
-import { PAPER_PRESETS, type SelectionRect } from '@/types'
+import { PAPER_PRESETS, type PenType, type SelectionRect, type WigglePenStyle } from '@/types'
 import { applyToneToCanvas } from '@/utils/toneAdjust'
+
+function getWiggleStyle(pen: PenType): WigglePenStyle | null {
+  switch (pen) {
+    case 'wiggle-solid':
+      return 'solid'
+    case 'wiggle-ink':
+      return 'ink'
+    case 'wiggle-highlighter':
+      return 'highlighter'
+    case 'wiggle-graphite':
+      return 'graphite'
+    case 'wiggle-crayon':
+      return 'crayon'
+    default:
+      return null
+  }
+}
+
+function wiggleHash(n: number): number {
+  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453
+  return (x - Math.floor(x)) * 2 - 1 // -1..1
+}
+
+function traceSmoothPath(
+  ctx: CanvasRenderingContext2D,
+  pts: Array<{ x: number; y: number }>
+) {
+  ctx.beginPath()
+  ctx.moveTo(pts[0].x, pts[0].y)
+  if (pts.length === 2) {
+    ctx.lineTo(pts[1].x, pts[1].y)
+    return
+  }
+  for (let i = 1; i < pts.length - 1; i++) {
+    const mx = (pts[i].x + pts[i + 1].x) / 2
+    const my = (pts[i].y + pts[i + 1].y) / 2
+    ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my)
+  }
+  ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y)
+}
+
+function drawCleanHighlighterPath(
+  ctx: CanvasRenderingContext2D,
+  points: Array<{ x: number; y: number }>,
+  size: number,
+  color: string,
+  opacity: number
+) {
+  if (points.length === 0) return
+  ctx.save()
+  ctx.globalAlpha = 0.34 * opacity
+  ctx.strokeStyle = color
+  ctx.fillStyle = color
+  ctx.lineWidth = Math.max(4, size * 1.25)
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  if (points.length === 1) {
+    ctx.beginPath()
+    ctx.arc(points[0].x, points[0].y, Math.max(2, (size * 1.25) / 2), 0, Math.PI * 2)
+    ctx.fill()
+  } else {
+    traceSmoothPath(ctx, points)
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
+function drawWigglePath(
+  ctx: CanvasRenderingContext2D,
+  points: Array<{ x: number; y: number }>,
+  size: number,
+  color: string,
+  opacity: number,
+  boilFrame: number,
+  seed: number,
+  style: WigglePenStyle = 'solid'
+) {
+  if (points.length === 0) return
+  const amp = Math.max(1.4, Math.min(4.2, 1.4 + size * 0.14))
+  const jPts = points.map((p, idx) => ({
+    x: p.x + wiggleHash(seed + idx * 13.7 + boilFrame * 97.3) * amp,
+    y: p.y + wiggleHash(seed + idx * 29.1 + boilFrame * 131.7 + 53.9) * amp,
+  }))
+
+  ctx.save()
+  ctx.strokeStyle = color
+  ctx.fillStyle = color
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+
+  if (style === 'highlighter') {
+    drawCleanHighlighterPath(ctx, jPts, size, color, opacity)
+    ctx.restore()
+    return
+  }
+
+  if (style === 'ink') {
+    if (jPts.length === 1) {
+      ctx.globalAlpha = 0.98 * opacity
+      ctx.beginPath()
+      ctx.arc(jPts[0].x, jPts[0].y, Math.max(0.6, size / 2), 0, Math.PI * 2)
+      ctx.fill()
+      ctx.restore()
+      return
+    }
+    ctx.globalAlpha = 0.98 * opacity
+    for (let i = 0; i < jPts.length - 1; i++) {
+      const t = jPts.length > 2 ? i / (jPts.length - 2) : 0.5
+      // Expressive ink taper at start and end of stroke
+      const taper = 0.5 + 0.85 * Math.sin(t * Math.PI)
+      ctx.lineWidth = Math.max(1, size * taper)
+      ctx.beginPath()
+      ctx.moveTo(jPts[i].x, jPts[i].y)
+      ctx.lineTo(jPts[i + 1].x, jPts[i + 1].y)
+      ctx.stroke()
+    }
+    ctx.restore()
+    return
+  }
+
+  if (style === 'graphite') {
+    ctx.globalAlpha = 0.3 * opacity
+    ctx.lineWidth = Math.max(1, size * 0.78)
+    if (jPts.length === 1) {
+      ctx.beginPath()
+      ctx.arc(jPts[0].x, jPts[0].y, Math.max(0.8, size * 0.4), 0, Math.PI * 2)
+      ctx.fill()
+    } else {
+      traceSmoothPath(ctx, jPts)
+      ctx.stroke()
+    }
+    const radius = Math.max(1, size * 0.46)
+    const dotSize = Math.max(1, Math.min(2.4, size * 0.22))
+    for (let i = 0; i < jPts.length; i++) {
+      for (let g = 0; g < 6; g++) {
+        const a = (wiggleHash(seed + i * 19.3 + g * 7.7 + boilFrame * 41.1) + 1) * Math.PI
+        const r = ((wiggleHash(seed + i * 31.7 + g * 11.3 + boilFrame * 23.9) + 1) * 0.5) * radius
+        ctx.globalAlpha = (0.32 + ((wiggleHash(seed + i * 5.3 + g * 17.1) + 1) * 0.16)) * opacity
+        ctx.fillRect(jPts[i].x + Math.cos(a) * r, jPts[i].y + Math.sin(a) * r, dotSize, dotSize)
+      }
+    }
+    ctx.restore()
+    return
+  }
+
+  if (style === 'crayon') {
+    ctx.globalAlpha = 0.45 * opacity
+    ctx.lineWidth = Math.max(2, size * 0.88)
+    if (jPts.length === 1) {
+      ctx.beginPath()
+      ctx.arc(jPts[0].x, jPts[0].y, Math.max(1, size * 0.44), 0, Math.PI * 2)
+      ctx.fill()
+    } else {
+      traceSmoothPath(ctx, jPts)
+      ctx.stroke()
+    }
+    const radius = Math.max(1.5, size * 0.52)
+    const dotSize = Math.max(1.4, Math.min(3.4, size * 0.24))
+    for (let i = 0; i < jPts.length; i++) {
+      for (let g = 0; g < 9; g++) {
+        const a = (wiggleHash(seed + i * 23.1 + g * 9.3 + boilFrame * 59.7) + 1) * Math.PI
+        const r = ((wiggleHash(seed + i * 37.9 + g * 13.7 + boilFrame * 29.3) + 1) * 0.5) * radius
+        ctx.globalAlpha = (0.38 + ((wiggleHash(seed + i * 8.1 + g * 19.7) + 1) * 0.22)) * opacity
+        ctx.fillRect(
+          jPts[i].x + Math.cos(a) * r - dotSize * 0.5,
+          jPts[i].y + Math.sin(a) * r - dotSize * 0.5,
+          dotSize,
+          dotSize * 0.9
+        )
+      }
+    }
+    ctx.restore()
+    return
+  }
+
+  // Default: solid boiling stroke
+  ctx.globalAlpha = opacity
+  ctx.lineWidth = Math.max(1, size)
+  if (jPts.length === 1) {
+    ctx.beginPath()
+    ctx.arc(jPts[0].x, jPts[0].y, Math.max(0.5, size / 2), 0, Math.PI * 2)
+    ctx.fill()
+    ctx.restore()
+    return
+  }
+  traceSmoothPath(ctx, jPts)
+  ctx.stroke()
+  ctx.restore()
+}
 
 export function Viewport() {
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const wiggleCanvasRef = useRef<HTMLCanvasElement>(null)
   const previewCanvasRef = useRef<HTMLCanvasElement>(null)
+  const activeWiggleRef = useRef<{
+    points: Array<{ x: number; y: number }>
+    style: WigglePenStyle
+    color: string
+    size: number
+    opacity: number
+    layerId: string
+  } | null>(null)
+  const activeHighlighterRef = useRef<{
+    points: Array<{ x: number; y: number }>
+    color: string
+    size: number
+    opacity: number
+    layerId: string
+    snapshot: ImageData
+  } | null>(null)
+  const [boilFrame, setBoilFrame] = useState(0)
 
   const width = useEditorStore((s) => s.width)
   const height = useEditorStore((s) => s.height)
@@ -34,6 +241,8 @@ export function Viewport() {
   const tool = useEditorStore((s) => s.tool)
   const studioMode = useEditorStore((s) => s.studioMode)
   const penType = useEditorStore((s) => s.penType)
+  const wiggleStrokes = useEditorStore((s) => s.wiggleStrokes)
+  const addWiggleStroke = useEditorStore((s) => s.addWiggleStroke)
   const paperStyle = useEditorStore((s) => s.paperStyle)
   const color = useEditorStore((s) => s.color)
   const brushSize = useEditorStore((s) => s.brushSize)
@@ -65,6 +274,51 @@ export function Viewport() {
   const deleteFrame = useEditorStore((s) => s.deleteFrame)
   const flipActiveLayer = useEditorStore((s) => s.flipActiveLayer)
   const clearActiveLayer = useEditorStore((s) => s.clearActiveLayer)
+
+  // Live 7 FPS hand-drawn line boil animation loop for Wiggle Pen strokes
+  const frameWiggles = useMemo(
+    () => wiggleStrokes.filter((s) => s.frameId === activeFrameId),
+    [wiggleStrokes, activeFrameId]
+  )
+
+  useEffect(() => {
+    if (frameWiggles.length === 0) return
+    const id = window.setInterval(() => {
+      setBoilFrame((f) => (f + 1) % 3)
+    }, 140)
+    return () => window.clearInterval(id)
+  }, [frameWiggles.length])
+
+  useEffect(() => {
+    const wc = wiggleCanvasRef.current
+    if (!wc) return
+    if (wc.width !== width || wc.height !== height) {
+      wc.width = width
+      wc.height = height
+    }
+    const wCtx = wc.getContext('2d')!
+    wCtx.clearRect(0, 0, width, height)
+    const frame = frames.find((f) => f.id === activeFrameId)
+    const layerMap = new Map(frame?.layers.map((l) => [l.id, l]) ?? [])
+    frameWiggles.forEach((stroke, idx) => {
+      const layer = layerMap.get(stroke.layerId)
+      if (!layer || !layer.visible) return
+      drawWigglePath(
+        wCtx,
+        stroke.points,
+        stroke.size,
+        stroke.color,
+        stroke.opacity * layer.opacity,
+        boilFrame,
+        idx * 17.3 + 7.1,
+        stroke.style ?? 'solid'
+      )
+    })
+    if (activeWiggleRef.current) {
+      const aw = activeWiggleRef.current
+      drawWigglePath(wCtx, aw.points, aw.size, aw.color, aw.opacity, boilFrame, 999, aw.style)
+    }
+  }, [frameWiggles, frames, activeFrameId, boilFrame, width, height])
   const setCursorPos = useEditorStore((s) => s.setCursorPos)
   const bumpRender = useEditorStore((s) => s.bumpRender)
   const syncHistoryFlags = useEditorStore((s) => s.syncHistoryFlags)
@@ -770,6 +1024,71 @@ export function Viewport() {
     if (tool === 'pencil' || tool === 'eraser') {
       const before = spriteEngine.snapshotLayer(activeLayer.id)
       const isErase = tool === 'eraser'
+      const wiggleStyle = !isErase && studioMode === 'drawing' ? getWiggleStyle(penType) : null
+      if (wiggleStyle) {
+        activeWiggleRef.current = {
+          points: [{ x: pt.x, y: pt.y }],
+          style: wiggleStyle,
+          color,
+          size: brushSize,
+          opacity: brushOpacity,
+          layerId: activeLayer.id,
+        }
+        interactionRef.current = {
+          active: true,
+          mode: 'draw',
+          startX: pt.x,
+          startY: pt.y,
+          lastX: pt.x,
+          lastY: pt.y,
+          panStartX: panX,
+          panStartY: panY,
+          selStartX: 0,
+          selStartY: 0,
+          snapshot: null,
+          groupSnapshots: null,
+          groupLayerIds: [],
+          layerId: activeLayer.id,
+          erase: false,
+          lastTime: performance.now(),
+        }
+        return
+      }
+      if (studioMode === 'drawing' && !isErase && penType === 'highlighter') {
+        activeHighlighterRef.current = {
+          points: [{ x: pt.x, y: pt.y }],
+          color,
+          size: brushSize,
+          opacity: brushOpacity,
+          layerId: activeLayer.id,
+          snapshot: before,
+        }
+        const pCanvas = previewCanvasRef.current
+        if (pCanvas) {
+          const pCtx = pCanvas.getContext('2d')!
+          pCtx.clearRect(0, 0, width, height)
+          drawCleanHighlighterPath(pCtx, activeHighlighterRef.current.points, brushSize, color, brushOpacity)
+        }
+        interactionRef.current = {
+          active: true,
+          mode: 'draw',
+          startX: pt.x,
+          startY: pt.y,
+          lastX: pt.x,
+          lastY: pt.y,
+          panStartX: panX,
+          panStartY: panY,
+          selStartX: 0,
+          selStartY: 0,
+          snapshot: before,
+          groupSnapshots: null,
+          groupLayerIds: [],
+          layerId: activeLayer.id,
+          erase: false,
+          lastTime: performance.now(),
+        }
+        return
+      }
       if (studioMode === 'drawing' && !isErase) {
         spriteEngine.drawPenSegment(activeLayer.id, pt.x, pt.y, pt.x, pt.y, brushSize, color, penType, 1, brushOpacity)
       } else {
@@ -995,6 +1314,37 @@ export function Viewport() {
     }
 
     if (st.mode === 'draw' && st.layerId) {
+      if (activeWiggleRef.current) {
+        const aw = activeWiggleRef.current
+        const prevPt = aw.points[aw.points.length - 1]
+        if (!prevPt || Math.hypot(pt.x - prevPt.x, pt.y - prevPt.y) >= 2.5) {
+          aw.points.push({ x: pt.x, y: pt.y })
+          const wc = wiggleCanvasRef.current
+          if (wc) {
+            const wCtx = wc.getContext('2d')!
+            drawWigglePath(wCtx, aw.points, aw.size, aw.color, aw.opacity, boilFrame, 999, aw.style)
+          }
+        }
+        st.lastX = pt.x
+        st.lastY = pt.y
+        return
+      }
+      if (activeHighlighterRef.current) {
+        const ah = activeHighlighterRef.current
+        const prevPt = ah.points[ah.points.length - 1]
+        if (!prevPt || Math.hypot(pt.x - prevPt.x, pt.y - prevPt.y) >= 1.5) {
+          ah.points.push({ x: pt.x, y: pt.y })
+          const pCanvas = previewCanvasRef.current
+          if (pCanvas) {
+            const pCtx = pCanvas.getContext('2d')!
+            pCtx.clearRect(0, 0, width, height)
+            drawCleanHighlighterPath(pCtx, ah.points, ah.size, ah.color, ah.opacity)
+          }
+        }
+        st.lastX = pt.x
+        st.lastY = pt.y
+        return
+      }
       const now = performance.now()
       const dt = Math.max(8, now - st.lastTime)
       const dist = Math.hypot(pt.x - st.lastX, pt.y - st.lastY)
@@ -1084,6 +1434,28 @@ export function Viewport() {
       floatingRef.current.sourceCanvas = floatingRef.current.canvas
     } else if (st.mode === 'select-create') {
       setSelection((prev) => (prev && prev.w >= 2 && prev.h >= 2 ? prev : null))
+    } else if (st.mode === 'draw' && activeWiggleRef.current) {
+      const aw = activeWiggleRef.current
+      activeWiggleRef.current = null
+      addWiggleStroke({
+        frameId: activeFrameId,
+        layerId: aw.layerId,
+        style: aw.style,
+        color: aw.color,
+        size: aw.size,
+        opacity: aw.opacity,
+        points: aw.points,
+      })
+      bumpRender()
+    } else if (st.mode === 'draw' && activeHighlighterRef.current) {
+      const ah = activeHighlighterRef.current
+      activeHighlighterRef.current = null
+      const ctx = spriteEngine.getContext(ah.layerId)
+      drawCleanHighlighterPath(ctx, ah.points, ah.size, ah.color, ah.opacity)
+      clearPreview()
+      spriteEngine.pushHistory(ah.layerId, ah.snapshot)
+      syncHistoryFlags()
+      bumpRender()
     } else if (st.mode === 'draw' && st.layerId && st.snapshot) {
       spriteEngine.pushHistory(st.layerId, st.snapshot)
       syncHistoryFlags()
@@ -1236,6 +1608,13 @@ export function Viewport() {
             width={width}
             height={height}
             className="block h-full w-full"
+            style={{ imageRendering: isDrawing ? 'auto' : 'pixelated' }}
+          />
+          <canvas
+            ref={wiggleCanvasRef}
+            width={width}
+            height={height}
+            className="pointer-events-none absolute inset-0 h-full w-full"
             style={{ imageRendering: isDrawing ? 'auto' : 'pixelated' }}
           />
           <canvas

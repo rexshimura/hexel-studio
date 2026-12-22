@@ -526,15 +526,19 @@ export default function App() {
             store.setTool('pencil')
             return
           case '3':
-            store.setPenType('marker')
-            store.setTool('pencil')
-            return
-          case '4':
             store.setPenType('highlighter')
             store.setTool('pencil')
             return
-          case '5':
+          case '4':
             store.setPenType('pencil')
+            store.setTool('pencil')
+            return
+          case '5':
+            store.setPenType('crayon')
+            store.setTool('pencil')
+            return
+          case 'w':
+            store.setPenType('wiggle-solid')
             store.setTool('pencil')
             return
           case 'g':

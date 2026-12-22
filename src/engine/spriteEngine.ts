@@ -495,9 +495,11 @@ export class SpriteEngine {
       return
     }
 
-    if (pen === 'marker') {
-      ctx.globalAlpha = 0.42 * opacity
-      ctx.lineWidth = size
+    if (pen === 'highlighter') {
+      // Static highlighter is normally committed as one smooth path from Viewport,
+      // but keep a clean fallback segment here as well.
+      ctx.globalAlpha = 0.28 * opacity
+      ctx.lineWidth = size * 1.25
       ctx.lineCap = 'round'
       ctx.beginPath()
       ctx.moveTo(x0, y0)
@@ -507,37 +509,70 @@ export class SpriteEngine {
       return
     }
 
-    if (pen === 'highlighter') {
-      ctx.globalAlpha = 0.22 * opacity
-      ctx.lineWidth = size * 1.35
-      ctx.lineCap = 'square'
+    if (pen === 'crayon') {
+      const dx = x1 - x0
+      const dy = y1 - y0
+      const dist = Math.hypot(dx, dy)
+      const steps = Math.max(1, Math.ceil(dist / Math.max(1, size * 0.22)))
+      const radius = Math.max(1.4, size * 0.52)
+
+      // Rich waxy core so crayon strokes are immediately bold and visible
+      ctx.globalAlpha = 0.42 * opacity
+      ctx.lineWidth = size * 0.88
+      ctx.lineCap = 'round'
       ctx.beginPath()
       ctx.moveTo(x0, y0)
       ctx.lineTo(x1, y1)
       ctx.stroke()
+
+      // Textured wax tooth flecks along the stroke
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps
+        const cx = x0 + dx * t
+        const cy = y0 + dy * t
+        const grains = Math.max(6, Math.min(18, Math.round(size * 1.35)))
+        for (let g = 0; g < grains; g++) {
+          const angle = Math.random() * Math.PI * 2
+          const r = Math.pow(Math.random(), 0.65) * radius
+          const gx = cx + Math.cos(angle) * r
+          const gy = cy + Math.sin(angle) * r
+          ctx.globalAlpha = (0.35 + Math.random() * 0.42) * opacity
+          const dot = Math.max(1.1, Math.min(3.2, size * 0.22))
+          ctx.fillRect(gx - dot * 0.5, gy - dot * 0.5, dot, dot * (0.7 + Math.random() * 0.7))
+        }
+      }
       ctx.restore()
       return
     }
 
-    // Pencil: soft grainy graphite texture along segment
+    // Graphite Pencil: bold, clearly visible textured sketching stroke
     const dx = x1 - x0
     const dy = y1 - y0
     const dist = Math.hypot(dx, dy)
-    const steps = Math.max(1, Math.ceil(dist / Math.max(0.8, size * 0.25)))
-    const radius = Math.max(0.8, size * 0.45)
+    const steps = Math.max(1, Math.ceil(dist / Math.max(0.75, size * 0.22)))
+    const radius = Math.max(1, size * 0.46)
+
+    // Subtle soft graphite core so strokes read clearly at any size
+    ctx.globalAlpha = 0.28 * opacity
+    ctx.lineWidth = Math.max(1, size * 0.75)
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    ctx.moveTo(x0, y0)
+    ctx.lineTo(x1, y1)
+    ctx.stroke()
 
     for (let i = 0; i <= steps; i++) {
       const t = i / steps
       const cx = x0 + dx * t
       const cy = y0 + dy * t
-      const grains = Math.max(3, Math.min(10, Math.round(size * 0.9)))
+      const grains = Math.max(5, Math.min(14, Math.round(size * 1.25)))
       for (let g = 0; g < grains; g++) {
         const angle = Math.random() * Math.PI * 2
         const r = Math.sqrt(Math.random()) * radius
         const gx = cx + Math.cos(angle) * r
         const gy = cy + Math.sin(angle) * r
-        ctx.globalAlpha = (0.14 + Math.random() * 0.18) * opacity
-        const dot = Math.max(0.7, Math.min(1.8, size * 0.16))
+        ctx.globalAlpha = (0.28 + Math.random() * 0.34) * opacity
+        const dot = Math.max(0.9, Math.min(2.4, size * 0.2))
         ctx.fillRect(gx, gy, dot, dot)
       }
     }

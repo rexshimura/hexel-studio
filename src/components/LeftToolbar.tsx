@@ -3,6 +3,7 @@ import {
   Brush,
   Circle,
   Eraser,
+  Feather,
   FlipHorizontal2,
   FlipVertical2,
   Highlighter,
@@ -10,13 +11,13 @@ import {
   MousePointer2,
   Move,
   PaintBucket,
-  Pen,
+  PenLine,
   Pencil,
-  PenTool,
   Pipette,
   Square,
   Trash2,
   WandSparkles,
+  Waves,
   X,
 } from 'lucide-react'
 import { useEditorStore } from '@/store/useEditorStore'
@@ -38,6 +39,8 @@ interface DrawingToolDef {
   icon: typeof Pencil
   pen?: PenType
   tool: ToolId
+  isWiggle?: boolean
+  dividerBefore?: boolean
 }
 
 const PIXEL_TOOLS: PixelToolDef[] = [
@@ -53,12 +56,22 @@ const PIXEL_TOOLS: PixelToolDef[] = [
 ]
 
 const DRAWING_TOOLS: DrawingToolDef[] = [
-  { key: 'ballpoint', label: 'Ballpoint Pen', shortcut: '1', description: 'Smooth, consistent everyday ink line.', icon: Pen, pen: 'ballpoint', tool: 'pencil' },
-  { key: 'brushpen', label: 'Brush Pen', shortcut: '2', description: 'Tapered stroke with expressive flow.', icon: PenTool, pen: 'brushpen', tool: 'pencil' },
-  { key: 'marker', label: 'Marker', shortcut: '3', description: 'Bold, solid broad-tip coverage.', icon: Brush, pen: 'marker', tool: 'pencil' },
-  { key: 'highlighter', label: 'Highlighter', shortcut: '4', description: 'Translucent flat stroke for tinting.', icon: Highlighter, pen: 'highlighter', tool: 'pencil' },
-  { key: 'pencil', label: 'Graphite Pencil', shortcut: '5', description: 'Soft sketching texture with subtle grain.', icon: Pencil, pen: 'pencil', tool: 'pencil' },
-  { key: 'bucket', label: 'Fill Bucket', shortcut: 'G', description: 'Flood-fill enclosed areas with color.', icon: PaintBucket, tool: 'bucket' },
+  // Static Pens
+  { key: 'ballpoint', label: 'Solid Pen', shortcut: '1', description: 'Clean, solid everyday ink line.', icon: PenLine, pen: 'ballpoint', tool: 'pencil' },
+  { key: 'brushpen', label: 'Ink Pen', shortcut: '2', description: 'Expressive speed-sensitive tapered ink.', icon: Feather, pen: 'brushpen', tool: 'pencil' },
+  { key: 'highlighter', label: 'Highlighter', shortcut: '3', description: 'One smooth, uniform translucent stroke.', icon: Highlighter, pen: 'highlighter', tool: 'pencil' },
+  { key: 'pencil', label: 'Graphite Pencil', shortcut: '4', description: 'Bold textured graphite sketching.', icon: Pencil, pen: 'pencil', tool: 'pencil' },
+  { key: 'crayon', label: 'Crayon', shortcut: '5', description: 'Rich waxy textured crayon stroke.', icon: Brush, pen: 'crayon', tool: 'pencil' },
+
+  // Animated Wiggle Pens
+  { key: 'wiggle-solid', label: 'Wiggle Solid Pen', shortcut: 'W', description: 'Animated boiling solid line.', icon: PenLine, pen: 'wiggle-solid', tool: 'pencil', isWiggle: true, dividerBefore: true },
+  { key: 'wiggle-ink', label: 'Wiggle Ink Pen', shortcut: '', description: 'Animated boiling tapered ink.', icon: Feather, pen: 'wiggle-ink', tool: 'pencil', isWiggle: true },
+  { key: 'wiggle-highlighter', label: 'Wiggle Highlighter', shortcut: '', description: 'Animated boiling translucent tint.', icon: Highlighter, pen: 'wiggle-highlighter', tool: 'pencil', isWiggle: true },
+  { key: 'wiggle-graphite', label: 'Wiggle Graphite', shortcut: '', description: 'Animated boiling graphite texture.', icon: Pencil, pen: 'wiggle-graphite', tool: 'pencil', isWiggle: true },
+  { key: 'wiggle-crayon', label: 'Wiggle Crayon', shortcut: '', description: 'Animated boiling waxy crayon.', icon: Brush, pen: 'wiggle-crayon', tool: 'pencil', isWiggle: true },
+
+  // Utility Tools
+  { key: 'bucket', label: 'Fill Bucket', shortcut: 'G', description: 'Flood-fill enclosed areas with color.', icon: PaintBucket, tool: 'bucket', dividerBefore: true },
   { key: 'eraser', label: 'Eraser', shortcut: '6', description: 'Clear strokes from the active layer.', icon: Eraser, tool: 'eraser' },
   { key: 'eyedropper', label: 'Eyedropper', shortcut: '7', description: 'Pick a color directly from the paper.', icon: Pipette, tool: 'eyedropper' },
   { key: 'move', label: 'Move Layer / Group', shortcut: '8', description: 'Reposition the active layer or group.', icon: Move, tool: 'move' },
@@ -152,6 +165,56 @@ function StrokePreview({ kind, color }: { kind: string; color: string }) {
       </svg>
     )
   }
+  if (kind === 'crayon' || kind === 'wiggle-crayon') {
+    const animated = kind === 'wiggle-crayon'
+    return (
+      <svg viewBox="0 0 120 26" className="h-6 w-full" aria-hidden="true">
+        <path
+          d="M8 15 C28 7, 50 21, 72 11 C90 5, 102 18, 112 13"
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth="7.5"
+          strokeLinecap="round"
+          strokeDasharray="3 2 5 1.5"
+          opacity="0.88"
+        >
+          {animated && (
+            <animate
+              attributeName="d"
+              dur="0.45s"
+              repeatCount="indefinite"
+              values="M8 15 C28 7, 50 21, 72 11 C90 5, 102 18, 112 13;M8 13 C28 20, 50 8, 72 16 C90 21, 102 8, 112 14;M8 15 C28 7, 50 21, 72 11 C90 5, 102 18, 112 13"
+            />
+          )}
+        </path>
+      </svg>
+    )
+  }
+  if (kind.startsWith('wiggle-')) {
+    const isHl = kind === 'wiggle-highlighter'
+    const isInk = kind === 'wiggle-ink'
+    const isGraphite = kind === 'wiggle-graphite'
+    return (
+      <svg viewBox="0 0 120 26" className="h-6 w-full" aria-hidden="true">
+        <path
+          d="M8 14 Q18 6, 28 14 T48 14 T68 14 T88 14 T112 14"
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth={isHl ? '12' : isInk ? '6' : '3.4'}
+          strokeLinecap="round"
+          strokeDasharray={isGraphite ? '2 1.8' : undefined}
+          opacity={isHl ? '0.36' : isGraphite ? '0.82' : '0.96'}
+        >
+          <animate
+            attributeName="d"
+            dur="0.45s"
+            repeatCount="indefinite"
+            values="M8 14 Q18 6, 28 14 T48 14 T68 14 T88 14 T112 14;M8 12 Q18 20, 28 12 T48 12 T68 12 T88 12 T112 12;M8 15 Q18 7, 28 15 T48 15 T68 15 T88 15 T112 15;M8 14 Q18 6, 28 14 T48 14 T68 14 T88 14 T112 14"
+          />
+        </path>
+      </svg>
+    )
+  }
   if (kind === 'bucket') {
     return (
       <svg viewBox="0 0 120 26" className="h-6 w-full" aria-hidden="true">
@@ -213,15 +276,19 @@ export function LeftToolbar() {
 
   return (
     <aside className="flex w-14 shrink-0 flex-col items-center justify-between border-r border-[var(--border)] bg-[var(--bg-panel)] py-2 select-none">
-      <div className="flex flex-col items-center gap-1">
+      <div className="flex flex-col items-center gap-0.5">
         {studioMode === 'drawing'
-          ? DRAWING_TOOLS.map(({ key, label, shortcut, description, icon: Icon, pen, tool: targetTool }) => {
+          ? DRAWING_TOOLS.map(({ key, label, shortcut, description, icon: Icon, pen, tool: targetTool, isWiggle, dividerBefore }) => {
               const active = pen
                 ? tool === 'pencil' && penType === pen
                 : tool === targetTool
-              const hasPreview = ['ballpoint', 'brushpen', 'marker', 'highlighter', 'pencil', 'bucket', 'eraser'].includes(key)
+              const hasPreview =
+                Boolean(pen) || ['bucket', 'eraser'].includes(key)
               return (
-                <div key={key} className="group/tool relative">
+                <div key={key} className="group/tool relative flex flex-col items-center">
+                  {dividerBefore && (
+                    <div aria-hidden="true" className="my-1 h-px w-6 bg-[var(--border-strong)]" />
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -230,20 +297,31 @@ export function LeftToolbar() {
                     }}
                     aria-label={label}
                     aria-pressed={active}
-                    className={`relative flex h-10 w-10 items-center justify-center rounded-lg transition-colors ${
+                    className={`relative flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
                       active
                         ? 'bg-[var(--accent)] text-white'
                         : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                     }`}
                   >
-                    <Icon className="h-[19px] w-[19px]" strokeWidth={1.75} />
-                    <span
-                      className={`pointer-events-none absolute right-1 bottom-0.5 text-[9px] font-semibold tabular-nums leading-none ${
-                        active ? 'text-white/90' : 'text-[var(--text-muted)]'
-                      }`}
-                    >
-                      {shortcut}
-                    </span>
+                    <Icon className="h-[16px] w-[16px]" strokeWidth={1.85} />
+                    {isWiggle && (
+                      <Waves
+                        aria-hidden="true"
+                        className={`pointer-events-none absolute top-0.5 left-0.5 h-2.5 w-2.5 ${
+                          active ? 'text-white/95' : 'text-[var(--accent)]'
+                        }`}
+                        strokeWidth={2.4}
+                      />
+                    )}
+                    {shortcut && (
+                      <span
+                        className={`pointer-events-none absolute right-0.5 bottom-0 text-[8px] font-semibold tabular-nums leading-none ${
+                          active ? 'text-white/90' : 'text-[var(--text-muted)]'
+                        }`}
+                      >
+                        {shortcut}
+                      </span>
+                    )}
                   </button>
 
                   {/* Rich hover tooltip with stroke preview */}
