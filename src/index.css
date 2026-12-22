@@ -634,6 +634,11 @@ body,
   filter: invert(1) contrast(1.08);
 }
 
+/* Give white chat reaction icons crisp contrast on light-mode surfaces */
+:root[data-theme='light'] img[src^='/reactions/'] {
+  filter: drop-shadow(0 0 1px rgba(15, 23, 42, 0.7)) drop-shadow(0 1px 1.5px rgba(15, 23, 42, 0.25));
+}
+
 /* Keep the Hex Token icon bright inside dark/accent pill overlays */
 :root[data-theme='light'] .bg-black\/65 img[src='/images/hex-token.png'],
 :root[data-theme='light'] .bg-\[var\(--accent\)\] img[src='/images/hex-token.png'] {

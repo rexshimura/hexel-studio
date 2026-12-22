@@ -77,6 +77,9 @@ const ProfileModal = lazy(() =>
 const FeedbackModal = lazy(() =>
   import('@/components/FeedbackModal').then((m) => ({ default: m.FeedbackModal }))
 )
+const ChatDock = lazy(() =>
+  import('@/components/ChatDock').then((m) => ({ default: m.ChatDock }))
+)
 
 function RouteFallback() {
   return (
@@ -718,6 +721,11 @@ export default function App() {
           onClose={() => setAuthModal((prev) => ({ ...prev, open: false }))}
           onAuthenticated={() => goProjects()}
         />
+        {user && user.provider === 'google' && (
+          <Suspense fallback={null}>
+            <ChatDock user={user} onOpenProfile={(uid) => goUserProfile(uid)} />
+          </Suspense>
+        )}
       </div>
     )
   }
@@ -760,6 +768,11 @@ export default function App() {
             setAuthModal((prev) => ({ ...prev, open: false, reason: null }))
           }}
         />
+        {user && user.provider === 'google' && (
+          <Suspense fallback={null}>
+            <ChatDock user={user} onOpenProfile={(uid) => goUserProfile(uid)} />
+          </Suspense>
+        )}
       </div>
     )
   }
@@ -801,6 +814,11 @@ export default function App() {
             setAuthModal((prev) => ({ ...prev, open: false, reason: null }))
           }}
         />
+        {user && user.provider === 'google' && (
+          <Suspense fallback={null}>
+            <ChatDock user={user} onOpenProfile={(uid) => goUserProfile(uid)} />
+          </Suspense>
+        )}
       </div>
     )
   }
@@ -854,6 +872,11 @@ export default function App() {
             setAuthModal((prev) => ({ ...prev, open: false, reason: null }))
           }}
         />
+        {user && user.provider === 'google' && (
+          <Suspense fallback={null}>
+            <ChatDock user={user} onOpenProfile={(uid) => goUserProfile(uid)} />
+          </Suspense>
+        )}
       </div>
     )
   }
@@ -915,6 +938,11 @@ export default function App() {
           onClose={() => setAuthModal((prev) => ({ ...prev, open: false }))}
           onAuthenticated={() => goProjects()}
         />
+        {user && user.provider === 'google' && (
+          <Suspense fallback={null}>
+            <ChatDock user={user} onOpenProfile={(uid) => goUserProfile(uid)} />
+          </Suspense>
+        )}
       </div>
     )
   }

@@ -203,6 +203,39 @@ service cloud.firestore {
     //   - itemMeta: map (optional, size <= 64; per-item percentage discounts and not-for-sale flags/reasons)
     //   - updatedAt: number (required, > 0 epoch ms timestamp)
     //
+    // Collection: chats/{chatId}
+    // Document ID: deterministic sorted participant UIDs joined with '_' (`[uidA, uidB].sort().join('_')`)
+    // Access: Authenticated participant can get (or check non-existent deterministic chatId);
+    //         list queries restricted to participants; participant can create with valid schema
+    //         and matching chatId; participant can update `lastReadAt` only, send a message
+    //         (`lastSenderUid == request.auth.uid`), or update `lastMessage`/`lastMessageAt`/
+    //         `lastSenderUid` after editing or deleting the last message they sent
+    //         (`resource.data.lastSenderUid == request.auth.uid`); `participants` and
+    //         `createdAt` immutable; delete disallowed.
+    //
+    // Fields:
+    //   - participants: list (required, immutable, exactly 2 distinct UID strings 1..128 chars)
+    //   - participantProfiles: map (optional, max 2 keys in participants; each `{ name: string(0..120), photoURL: string(0..1000) }`)
+    //   - lastMessage: string (required, 0..500 chars)
+    //   - lastMessageAt: number (required, > 0 epoch ms timestamp)
+    //   - lastSenderUid: string (required, 0..128 chars; '' or request.auth.uid on create, request.auth.uid on message update)
+    //   - lastReadAt: map (optional, max 2 keys in participants; epoch ms numbers >= 0)
+    //   - createdAt: number (required, immutable, > 0 epoch ms timestamp)
+    //
+    // Collection: chats/{chatId}/messages/{messageId}
+    // Document ID: messageId (auto-generated or client-provided string)
+    // Access: Authenticated chat participant read; authenticated participant (via getAfter so
+    //         chat + first message can be batched atomically) create with senderUid == request.auth.uid;
+    //         sender can update own message (`text` + `editedAt` only) or delete own message;
+    //         either participant can update only their own key in `reactions`.
+    //
+    // Fields:
+    //   - senderUid: string (required, immutable, equals request.auth.uid on create, 1..128 chars)
+    //   - text: string (required, 1..1000 chars)
+    //   - createdAt: number (required, immutable, > 0 epoch ms timestamp)
+    //   - editedAt: number (optional, > 0 epoch ms timestamp)
+    //   - reactions: map (optional, max 2 keys in participants; values 'heart' | 'like' | 'haha' | 'wow' | 'angry')
+    //
     // Note: Firestore enforces a hard 1 MiB maximum document size.
     // All other paths are denied by default.
     //
@@ -727,6 +760,132 @@ service cloud.firestore {
         );
     }
 
+    function isChatParticipant(chatId) {
+      let chatPath = /databases/$(database)/documents/chats/$(chatId);
+      return exists(chatPath) &&
+        request.auth.uid in get(chatPath).data.participants;
+    }
+
+    function isChatParticipantAfter(chatId) {
+      let chatPath = /databases/$(database)/documents/chats/$(chatId);
+      return existsAfter(chatPath) &&
+        request.auth.uid in getAfter(chatPath).data.participants;
+    }
+
+    function isValidParticipantProfileEntry(profile) {
+      return profile is map &&
+        profile.keys().hasOnly(['name', 'photoURL']) &&
+        (!('name' in profile) || isValidString(profile.name, 0, 120)) &&
+        (!('photoURL' in profile) || isValidString(profile.photoURL, 0, 1000));
+    }
+
+    function isValidParticipantProfiles(data) {
+      return !('participantProfiles' in data) || (
+        data.participantProfiles is map &&
+        data.participantProfiles.size() <= 2 &&
+        data.participantProfiles.keys().hasOnly(data.participants) &&
+        (!(data.participants[0] in data.participantProfiles) || isValidParticipantProfileEntry(data.participantProfiles[data.participants[0]])) &&
+        (!(data.participants[1] in data.participantProfiles) || isValidParticipantProfileEntry(data.participantProfiles[data.participants[1]]))
+      );
+    }
+
+    function isValidLastReadAt(data) {
+      return !('lastReadAt' in data) || (
+        data.lastReadAt is map &&
+        data.lastReadAt.size() <= 2 &&
+        data.lastReadAt.keys().hasOnly(data.participants) &&
+        (!(data.participants[0] in data.lastReadAt) || (data.lastReadAt[data.participants[0]] is number && data.lastReadAt[data.participants[0]] >= 0)) &&
+        (!(data.participants[1] in data.lastReadAt) || (data.lastReadAt[data.participants[1]] is number && data.lastReadAt[data.participants[1]] >= 0))
+      );
+    }
+
+    function isValidChatDoc(data, chatId) {
+      let allowedFields = [
+        'participants',
+        'participantProfiles',
+        'lastMessage',
+        'lastMessageAt',
+        'lastSenderUid',
+        'lastReadAt',
+        'createdAt'
+      ];
+
+      let requiredFields = [
+        'participants',
+        'lastMessage',
+        'lastMessageAt',
+        'lastSenderUid',
+        'createdAt'
+      ];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(requiredFields) &&
+        data.participants is list &&
+        data.participants.size() == 2 &&
+        isValidString(data.participants[0], 1, 128) &&
+        isValidString(data.participants[1], 1, 128) &&
+        data.participants[0] != data.participants[1] &&
+        (chatId == data.participants[0] + '_' + data.participants[1] ||
+          chatId == data.participants[1] + '_' + data.participants[0]) &&
+        isValidParticipantProfiles(data) &&
+        isValidString(data.lastMessage, 0, 500) &&
+        data.lastMessageAt is number && data.lastMessageAt > 0 &&
+        isValidString(data.lastSenderUid, 0, 128) &&
+        isValidLastReadAt(data) &&
+        data.createdAt is number && data.createdAt > 0;
+    }
+
+    function isValidReactionValue(value) {
+      return value is string && value in ['heart', 'like', 'haha', 'wow', 'angry'];
+    }
+
+    function isValidChatMessageReactions(reactions, participants) {
+      return reactions is map &&
+        reactions.size() <= 2 &&
+        reactions.keys().hasOnly(participants) &&
+        (!(participants[0] in reactions) || isValidReactionValue(reactions[participants[0]])) &&
+        (!(participants[1] in reactions) || isValidReactionValue(reactions[participants[1]]));
+    }
+
+    function isValidChatMessage(data) {
+      let allowedFields = [
+        'senderUid',
+        'text',
+        'createdAt',
+        'editedAt',
+        'reactions'
+      ];
+
+      let requiredFields = [
+        'senderUid',
+        'text',
+        'createdAt'
+      ];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(requiredFields) &&
+        isValidString(data.senderUid, 1, 128) &&
+        isValidString(data.text, 1, 1000) &&
+        data.createdAt is number && data.createdAt > 0 &&
+        (!('editedAt' in data) || (data.editedAt is number && data.editedAt > 0)) &&
+        (!('reactions' in data) || (data.reactions is map && data.reactions.size() <= 2));
+    }
+
+    function isValidChatReactionUpdate(chatId) {
+      let chatParticipants = get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
+      let prevReactions = ('reactions' in resource.data && resource.data.reactions is map)
+        ? resource.data.reactions
+        : {};
+      let nextReactions = ('reactions' in request.resource.data && request.resource.data.reactions is map)
+        ? request.resource.data.reactions
+        : {};
+      let affectedMsgFields = request.resource.data.diff(resource.data).affectedKeys();
+      let affectedReactionKeys = nextReactions.diff(prevReactions).affectedKeys();
+      return affectedMsgFields.hasOnly(['reactions']) &&
+        isValidChatMessageReactions(nextReactions, chatParticipants) &&
+        affectedReactionKeys.hasOnly([request.auth.uid]);
+    }
+
     // ===============================================================
     // User Profiles
     // ===============================================================
@@ -990,6 +1149,76 @@ service cloud.firestore {
           isValidBorderConfig(request.resource.data));
 
       allow delete: if isAdmin();
+    }
+
+    // ===============================================================
+    // Direct Messages (1-on-1 Chats)
+    // ===============================================================
+
+    match /chats/{chatId} {
+      // Allow participants to get existing chats or check non-existent deterministic chatIds.
+      allow get: if isAuthenticated() &&
+        (resource == null || request.auth.uid in resource.data.participants);
+
+      // List queries must strictly scope to chats where the caller is a participant.
+      allow list: if isAuthenticated() &&
+        request.auth.uid in resource.data.participants;
+
+      allow create: if isAuthenticated() &&
+        isValidChatDoc(request.resource.data, chatId) &&
+        request.auth.uid in request.resource.data.participants &&
+        (request.resource.data.lastSenderUid == '' ||
+          request.resource.data.lastSenderUid == request.auth.uid);
+
+      // Participants may update `lastReadAt` only, send a message (setting `lastSenderUid`
+      // to their own UID), or update `lastMessage`/`lastMessageAt`/`lastSenderUid` when
+      // editing or deleting the last message they sent. `participants` and `createdAt`
+      // remain immutable.
+      allow update: if isAuthenticated() &&
+        request.auth.uid in resource.data.participants &&
+        isValidChatDoc(request.resource.data, chatId) &&
+        areImmutableFieldsUnchanged(['participants', 'createdAt']) &&
+        (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastReadAt']) ||
+          request.resource.data.lastSenderUid == request.auth.uid ||
+          (resource.data.lastSenderUid == request.auth.uid &&
+            (request.resource.data.lastSenderUid == '' ||
+              request.resource.data.lastSenderUid in resource.data.participants))
+        );
+
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if isAuthenticated() &&
+          isChatParticipant(chatId);
+
+        // Use getAfter so creating a chat and its first message in a single writeBatch succeeds.
+        allow create: if isAuthenticated() &&
+          isChatParticipantAfter(chatId) &&
+          isValidChatMessage(request.resource.data) &&
+          request.resource.data.senderUid == request.auth.uid &&
+          !('editedAt' in request.resource.data) &&
+          (!('reactions' in request.resource.data) || request.resource.data.reactions.size() == 0);
+
+        // Sender may edit own message (`text` + `editedAt` only), or either participant
+        // may add, change, or remove only their own key in `reactions`.
+        allow update: if isAuthenticated() &&
+          isChatParticipant(chatId) &&
+          isValidChatMessage(request.resource.data) &&
+          areImmutableFieldsUnchanged(['senderUid', 'createdAt']) &&
+          (
+            (resource.data.senderUid == request.auth.uid &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'editedAt']) &&
+              'editedAt' in request.resource.data &&
+              request.resource.data.editedAt is number &&
+              request.resource.data.editedAt > 0) ||
+            isValidChatReactionUpdate(chatId)
+          );
+
+        allow delete: if isAuthenticated() &&
+          isChatParticipant(chatId) &&
+          resource.data.senderUid == request.auth.uid;
+      }
     }
 
     // ===============================================================
