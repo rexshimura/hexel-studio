@@ -11,6 +11,7 @@ const MagicRings = lazy(() => import('@/components/backgrounds/MagicRings'))
 const GridScan = lazy(() => import('@/components/backgrounds/GridScan'))
 const Beams = lazy(() => import('@/components/backgrounds/Beams'))
 const PrismaticBurst = lazy(() => import('@/components/backgrounds/PrismaticBurst'))
+const PixelSnow = lazy(() => import('@/components/backgrounds/PixelSnow'))
 
 interface VariantPalette {
   primary: string
@@ -214,6 +215,17 @@ export function ProfileBackground({
               lightMode={isLight}
               mouseInteraction={false}
               clickBurst={false}
+            />
+          )}
+          {baseId === 'pixel-snow' && (
+            <PixelSnow
+              className="h-full w-full"
+              variant="snowflake"
+              color={p ? (isLight ? p.lightPrimary : p.primary) : isLight ? '#475569' : '#f4f4f5'}
+              speed={0.85}
+              density={0.95}
+              lightMode={isLight}
+              mouseInteraction={false}
             />
           )}
         </Suspense>

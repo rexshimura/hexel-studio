@@ -128,7 +128,12 @@ export function CustomizeProfileModal({
             ? (PROFILE_BANNER_MAP.get(id)?.price ?? 0)
             : (PROFILE_BACKGROUND_MAP.get(id)?.price ?? 0)
     const meta = itemMeta[key]
-    const discountPct = meta?.discountPct ?? 0
+    const discountPct =
+      meta?.discountPct !== undefined
+        ? meta.discountPct
+        : kind === 'bg'
+          ? (PROFILE_BACKGROUND_MAP.get(id)?.defaultDiscountPct ?? 0)
+          : 0
     const finalPrice = getDiscountedPrice(basePrice, discountPct)
     const notForSale = Boolean(meta?.notForSale)
     const reason = meta?.reason?.trim() || 'Not currently available'

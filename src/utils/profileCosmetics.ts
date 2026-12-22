@@ -62,6 +62,8 @@ export interface ProfileBackgroundDef {
   previewSrc: string
   /** Cost in Hex Tokens (0 = free) */
   price: number
+  /** Optional default % discount before any admin override (0..99) */
+  defaultDiscountPct?: number
 }
 
 export type BackgroundColorVariant = 'default' | 'purple' | 'red' | 'gold' | 'blue' | 'bw'
@@ -203,6 +205,14 @@ export const PROFILE_BACKGROUNDS: ProfileBackgroundDef[] = [
     description: 'Radiant rotating prism light rays',
     previewSrc: '/backgrounds/prismatic-burst.jpg',
     price: 599,
+  },
+  {
+    id: 'pixel-snow',
+    name: 'Pixel Snow',
+    description: 'Falling retro pixel snowflakes',
+    previewSrc: '/backgrounds/pixel-snow.png',
+    price: 599,
+    defaultDiscountPct: 90,
   },
 ]
 
