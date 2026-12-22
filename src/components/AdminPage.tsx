@@ -4,6 +4,7 @@ import {
   Check,
   CheckCircle2,
   ExternalLink,
+  Flame,
   FolderKanban,
   Gift,
   LayoutDashboard,
@@ -11,6 +12,8 @@ import {
   Lock,
   MessageSquare,
   Palette,
+  PanelLeftClose,
+  PanelLeftOpen,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -20,7 +23,9 @@ import {
   X,
 } from 'lucide-react'
 import type { UserProfile } from '@/components/AuthModal'
+import { navigateTo, parseRoute, type AdminTab } from '@/router'
 import {
+  adminResetUserStreak,
   adminSetUserDeveloperRole,
   adminSetUserHexTokens,
   deleteFeedback,
@@ -32,6 +37,8 @@ import {
 } from '@/io/adminAndFeedback'
 import { AdminAssetManagement } from '@/components/AdminAssetManagement'
 import { AdminBordersEditor } from '@/components/AdminBordersEditor'
+import { AdminRewardsPage } from '@/components/AdminRewardsPage'
+import { GlideSelect } from '@/components/GlideSelect'
 import { AdminSendGiftModal } from '@/components/AdminSendGiftModal'
 import {
   getAlphaEventActive,
@@ -82,13 +89,28 @@ interface AdminPageProps {
   onRequestGoogleSignIn: () => void
 }
 
-type AdminTab = 'dashboard' | 'users' | 'feedback' | 'assets' | 'management'
-
 export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPageProps) {
   const isAdmin =
     Boolean(user && user.provider === 'google' && user.email.toLowerCase() === ADMIN_EMAIL)
 
-  const [tab, setTab] = useState<AdminTab>('dashboard')
+  const [tab, setTabState] = useState<AdminTab>(() => {
+    const r = parseRoute()
+    return r.name === 'admin' ? r.tab : 'dashboard'
+  })
+
+  const setTab = useCallback((nextTab: AdminTab) => {
+    setTabState(nextTab)
+    navigateTo({ name: 'admin', tab: nextTab })
+  }, [])
+
+  useEffect(() => {
+    const onPopState = () => {
+      const r = parseRoute()
+      if (r.name === 'admin') setTabState(r.tab)
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
   const [users, setUsers] = useState<AdminUserRecord[]>([])
   const [feedbacks, setFeedbacks] = useState<FeedbackRecord[]>([])
   const [loadingData, setLoadingData] = useState(false)
@@ -103,8 +125,28 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
   const [userBadgesMap, setUserBadgesMap] = useState<Record<string, string[]>>({})
   const [savingRoleUid, setSavingRoleUid] = useState<string | null>(null)
   const [tokenModalUser, setTokenModalUser] = useState<AdminUserRecord | null>(null)
+  const [resetStreakUser, setResetStreakUser] = useState<AdminUserRecord | null>(null)
+  const [resettingStreak, setResettingStreak] = useState(false)
+  const [resetStreakError, setResetStreakError] = useState<string | null>(null)
   const [tokenActionMode, setTokenActionMode] = useState<'add' | 'set'>('add')
   const [draftTokens, setDraftTokens] = useState('100')
+  const [navCollapsed, setNavCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('hexel:adminNavCollapsed') === '1'
+    } catch {
+      return false
+    }
+  })
+
+  const toggleNavCollapsed = () => {
+    setNavCollapsed((prev) => {
+      const next = !prev
+      try {
+        window.localStorage.setItem('hexel:adminNavCollapsed', next ? '1' : '0')
+      } catch {}
+      return next
+    })
+  }
   const [savingTokens, setSavingTokens] = useState(false)
   const [tokenError, setTokenError] = useState<string | null>(null)
   const [tokenSuccess, setTokenSuccess] = useState<{
@@ -336,6 +378,7 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
     },
     { id: 'assets', label: 'Asset Creation', icon: Palette },
     { id: 'management', label: 'Asset Management', icon: Tags },
+    { id: 'rewards', label: 'Rewards', icon: Gift },
   ]
 
   const pageTitle: Record<AdminTab, { title: string; subtitle: string }> = {
@@ -358,6 +401,10 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
     management: {
       title: 'Asset Management',
       subtitle: 'Set Hex Token prices for avatar borders, banners, and profile backgrounds.',
+    },
+    rewards: {
+      title: 'Rewards',
+      subtitle: 'Customize per-day login rewards, gift types, and item previews.',
     },
   }
 
@@ -398,9 +445,34 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
 
       {/* Body with Left Sidebar */}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
-        <aside className="shrink-0 border-b border-[var(--border)] bg-[var(--bg-panel)] p-3 md:w-60 md:overflow-y-auto md:border-r md:border-b-0">
-          <div className="mb-2 hidden px-2.5 pt-1 text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase md:block">
-            Navigation
+        <aside
+          className={`shrink-0 border-b border-[var(--border)] bg-[var(--bg-panel)] p-3 transition-[width] duration-200 md:overflow-y-auto md:border-r md:border-b-0 ${
+            navCollapsed ? 'md:w-[68px]' : 'md:w-60'
+          }`}
+        >
+          <div
+            className={`mb-2 hidden items-center pt-1 md:flex ${
+              navCollapsed ? 'justify-center' : 'justify-between px-2.5'
+            }`}
+          >
+            {!navCollapsed && (
+              <span className="text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+                Navigation
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={toggleNavCollapsed}
+              title={navCollapsed ? 'Expand navigation' : 'Collapse navigation'}
+              aria-label={navCollapsed ? 'Expand navigation' : 'Collapse navigation'}
+              className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            >
+              {navCollapsed ? (
+                <PanelLeftOpen className="h-3.5 w-3.5" />
+              ) : (
+                <PanelLeftClose className="h-3.5 w-3.5" />
+              )}
+            </button>
           </div>
           <nav className="flex gap-1 overflow-x-auto md:flex-col md:overflow-visible">
             {navItems.map((item) => {
@@ -411,21 +483,25 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
                   key={item.id}
                   type="button"
                   onClick={() => setTab(item.id)}
-                  className={`flex h-9 shrink-0 items-center justify-between gap-2.5 rounded-lg px-3 text-xs font-medium transition-colors md:w-full ${
+                  title={navCollapsed ? item.label : undefined}
+                  aria-label={item.label}
+                  className={`relative flex h-9 shrink-0 items-center rounded-lg text-xs font-medium transition-colors md:w-full ${
+                    navCollapsed ? 'justify-center px-0' : 'justify-between gap-2.5 px-3'
+                  } ${
                     active
                       ? 'bg-[var(--bg-active)] text-[var(--text-primary)] ring-1 ring-[var(--border-strong)]'
                       : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  <span className="flex items-center gap-2.5">
+                  <span className={`flex items-center ${navCollapsed ? '' : 'gap-2.5'}`}>
                     <Icon
                       className={`h-4 w-4 shrink-0 ${
                         active ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'
                       }`}
                     />
-                    <span className="whitespace-nowrap">{item.label}</span>
+                    {!navCollapsed && <span className="whitespace-nowrap">{item.label}</span>}
                   </span>
-                  {typeof item.badge === 'number' && (
+                  {!navCollapsed && typeof item.badge === 'number' && (
                     <span
                       className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums leading-none ${
                         item.id === 'feedback' && openFeedbackCount > 0
@@ -435,6 +511,12 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
                     >
                       {item.badge}
                     </span>
+                  )}
+                  {navCollapsed && item.id === 'feedback' && openFeedbackCount > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[var(--accent)] ring-2 ring-[var(--bg-panel)]"
+                    />
                   )}
                 </button>
               )
@@ -586,6 +668,7 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
                   </button>
                 </div>
 
+                {/* Daily Login Rewards control */}
                 {/* Quick Snapshot Grid */}
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-4">
@@ -717,6 +800,7 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
                         <th className="px-4 py-2.5">Email</th>
                         <th className="px-4 py-2.5">Role</th>
                         <th className="px-4 py-2.5 text-right">Projects</th>
+                        <th className="px-4 py-2.5 text-right">Streak</th>
                         <th className="px-4 py-2.5 text-right">Hex Tokens</th>
                         <th className="px-4 py-2.5 text-right">Created</th>
                         <th className="px-4 py-2.5 text-right">Last active</th>
@@ -766,12 +850,18 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
                                 const busy = savingRoleUid === u.uid
                                 return (
                                   <div className="inline-flex items-center gap-1.5">
-                                    <select
+                                    <GlideSelect
                                       value={isDev ? 'developer' : 'user'}
                                       disabled={isPrimaryAdmin || busy}
-                                      aria-label={`Role for ${u.name}`}
-                                      onChange={async (e) => {
-                                        const nextDev = e.target.value === 'developer'
+                                      ariaLabel={`Role for ${u.name}`}
+                                      className="w-28"
+                                      triggerClassName="h-7 bg-[var(--bg-surface)] text-[11px]"
+                                      options={[
+                                        { value: 'user', label: 'User' },
+                                        { value: 'developer', label: 'Developer' },
+                                      ]}
+                                      onChange={async (nextVal) => {
+                                        const nextDev = nextVal === 'developer'
                                         setSavingRoleUid(u.uid)
                                         try {
                                           const nextBadges = await adminSetUserDeveloperRole(
@@ -790,11 +880,7 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
                                           setSavingRoleUid(null)
                                         }
                                       }}
-                                      className="h-7 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 text-[11px] font-medium text-[var(--text-primary)] outline-none focus:border-[var(--accent)] disabled:opacity-60"
-                                    >
-                                      <option value="user">User</option>
-                                      <option value="developer">Developer</option>
-                                    </select>
+                                    />
                                     {isDev && (
                                       <span className="dev-badge rounded border px-1.5 py-[2px] text-[8px] font-semibold tracking-wider uppercase leading-none">
                                         Dev
@@ -807,6 +893,41 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
                             </td>
                             <td className="px-4 py-3 text-right font-semibold tabular-nums text-[var(--text-primary)]">
                               {u.projectCount}
+                            </td>
+                            <td
+                              className="whitespace-nowrap px-4 py-3 text-right tabular-nums"
+                              onClick={(e) => e.stopPropagation()}
+                              title={
+                                u.lastDailyClaimDay
+                                  ? `Last claimed: ${u.lastDailyClaimDay}`
+                                  : 'No daily login claimed yet'
+                              }
+                            >
+                              {(u.loginStreak ?? 0) > 0 || u.lastDailyClaimDay ? (
+                                <div className="inline-flex items-center gap-1.5">
+                                  {(u.loginStreak ?? 0) > 0 ? (
+                                    <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-400">
+                                      <Flame className="h-3 w-3 shrink-0" />
+                                      <span>{u.loginStreak}d</span>
+                                    </span>
+                                  ) : (
+                                    <span className="text-[var(--text-muted)]">0d</span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setResetStreakError(null)
+                                      setResetStreakUser(u)
+                                    }}
+                                    className="h-6 rounded-md border border-[var(--border)] bg-[var(--bg-surface)] px-2 text-[10px] font-semibold text-[var(--text-secondary)] transition-colors hover:border-[#ef4444]/50 hover:text-[#ef4444]"
+                                    title={`Reset ${u.name}'s daily login streak`}
+                                  >
+                                    Reset
+                                  </button>
+                                </div>
+                              ) : (
+                                <span className="text-[var(--text-muted)]">—</span>
+                              )}
                             </td>
                             <td
                               className="whitespace-nowrap px-4 py-3 text-right tabular-nums"
@@ -959,6 +1080,9 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
 
             {/* ASSET MANAGEMENT */}
             {tab === 'management' && <AdminAssetManagement />}
+
+            {/* REWARDS */}
+            {tab === 'rewards' && <AdminRewardsPage />}
           </div>
         </main>
       </div>
@@ -1269,6 +1393,75 @@ export function AdminPage({ user, onBackHome, onRequestGoogleSignIn }: AdminPage
           </div>
         )
       })()}
+
+      {/* Confirm Reset Streak Modal */}
+      {resetStreakUser && (
+        <div
+          className="animate-modal-backdrop-in fixed inset-0 z-[95] flex items-center justify-center bg-black/75 p-4 backdrop-blur-[2px]"
+          onClick={() => {
+            if (!resettingStreak) setResetStreakUser(null)
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Reset login streak"
+            className="animate-modal-pop-in w-full max-w-sm rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+              Reset login streak?
+            </h3>
+            <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+              Reset <strong className="text-[var(--text-primary)]">{resetStreakUser.name}</strong>’s
+              daily login streak ({resetStreakUser.loginStreak ?? 0}d) and last claim date so they
+              can claim Day 1 again today.
+            </p>
+            {resetStreakError && (
+              <p className="mt-3 rounded-lg border border-[#ef4444]/35 bg-[#ef4444]/10 px-3 py-2 text-xs text-[#ef4444]">
+                {resetStreakError}
+              </p>
+            )}
+            <div className="mt-4 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={resettingStreak}
+                onClick={() => setResetStreakUser(null)}
+                className="h-8 rounded-lg border border-[var(--border)] px-3 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={resettingStreak}
+                onClick={async () => {
+                  setResettingStreak(true)
+                  setResetStreakError(null)
+                  try {
+                    await adminResetUserStreak(resetStreakUser.uid)
+                    setUsers((prev) =>
+                      prev.map((u) =>
+                        u.uid === resetStreakUser.uid
+                          ? { ...u, loginStreak: 0, lastDailyClaimDay: '' }
+                          : u
+                      )
+                    )
+                    setResetStreakUser(null)
+                  } catch {
+                    setResetStreakError('Could not reset streak. Please try again.')
+                  } finally {
+                    setResettingStreak(false)
+                  }
+                }}
+                className="flex h-8 items-center gap-1.5 rounded-lg bg-[#ef4444] px-3.5 text-xs font-semibold text-white hover:bg-[#dc2626] disabled:opacity-60"
+              >
+                {resettingStreak && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>{resettingStreak ? 'Resetting…' : 'Reset streak'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {giftModalUser && (
         <AdminSendGiftModal

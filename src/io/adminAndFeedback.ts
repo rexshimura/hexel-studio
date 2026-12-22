@@ -22,6 +22,8 @@ export interface AdminUserRecord {
   createdAt: number
   hexTokens?: number
   ownedItems?: string[]
+  loginStreak?: number
+  lastDailyClaimDay?: string
 }
 
 export type FeedbackCategory = 'general' | 'bug' | 'feature'
@@ -139,6 +141,11 @@ export async function listAllUsersForAdmin(): Promise<AdminUserRecord[]> {
       ownedItems: Array.isArray(d.ownedItems)
         ? d.ownedItems.filter((x): x is string => typeof x === 'string')
         : [],
+      loginStreak:
+        typeof d.loginStreak === 'number' && Number.isFinite(d.loginStreak)
+          ? Math.max(0, Math.floor(d.loginStreak))
+          : 0,
+      lastDailyClaimDay: typeof d.lastDailyClaimDay === 'string' ? d.lastDailyClaimDay : '',
     })
   })
   return users.sort((a, b) => b.lastSeenAt - a.lastSeenAt)
@@ -186,6 +193,14 @@ export async function adminSetUserHexTokens(uid: string, hexTokens: number): Pro
   const safe = Math.max(0, Math.min(10_000_000, Math.round(hexTokens)))
   await updateDoc(doc(db, 'users', uid), { hexTokens: safe })
   return safe
+}
+
+export async function adminResetUserStreak(uid: string): Promise<void> {
+  if (!db || !uid) throw new Error('Database unavailable')
+  await updateDoc(doc(db, 'users', uid), {
+    loginStreak: 0,
+    lastDailyClaimDay: '',
+  })
 }
 
 export async function adminSetUserDeveloperRole(

@@ -1,4 +1,5 @@
-import type { BrushMode, EraserMode, FrameMeta, LayerMeta, PenType, SelectionRect } from '@/types'
+import { drawWigglePath } from '@/engine/wiggleRenderer'
+import type { BrushMode, EraserMode, FrameMeta, LayerMeta, PenType, SelectionRect, WiggleStroke } from '@/types'
 
 interface HistoryEntry {
   layerId: string
@@ -38,6 +39,8 @@ export class SpriteEngine {
   private canvases = new Map<string, HTMLCanvasElement>()
   private undoStack: HistoryEntry[] = []
   private redoStack: HistoryEntry[] = []
+  private wiggleStrokes: WiggleStroke[] = []
+  onPushHistory: (() => void) | null = null
   private tempCanvas: HTMLCanvasElement
   private tempCtx: CanvasRenderingContext2D
   private tintCanvas: HTMLCanvasElement
@@ -151,6 +154,11 @@ export class SpriteEngine {
     if (this.undoStack.length > MAX_HISTORY) {
       this.undoStack.shift()
     }
+    this.redoStack = []
+    this.onPushHistory?.()
+  }
+
+  clearRedo(): void {
     this.redoStack = []
   }
 
@@ -472,12 +480,19 @@ export class SpriteEngine {
     ctx.lineJoin = 'round'
 
     if (pen === 'ballpoint') {
+      const lw = Math.max(1, size * 0.75)
       ctx.globalAlpha = 0.96 * opacity
-      ctx.lineWidth = Math.max(1, size * 0.75)
-      ctx.beginPath()
-      ctx.moveTo(x0, y0)
-      ctx.lineTo(x1, y1)
-      ctx.stroke()
+      ctx.lineWidth = lw
+      if (Math.hypot(x1 - x0, y1 - y0) < 0.01) {
+        ctx.beginPath()
+        ctx.arc(x0, y0, lw / 2, 0, Math.PI * 2)
+        ctx.fill()
+      } else {
+        ctx.beginPath()
+        ctx.moveTo(x0, y0)
+        ctx.lineTo(x1, y1)
+        ctx.stroke()
+      }
       ctx.restore()
       return
     }
@@ -487,10 +502,16 @@ export class SpriteEngine {
       const dynamicWidth = Math.max(1, size * Math.max(0.35, Math.min(1.5, speedFactor)))
       ctx.globalAlpha = 0.98 * opacity
       ctx.lineWidth = dynamicWidth
-      ctx.beginPath()
-      ctx.moveTo(x0, y0)
-      ctx.lineTo(x1, y1)
-      ctx.stroke()
+      if (Math.hypot(x1 - x0, y1 - y0) < 0.01) {
+        ctx.beginPath()
+        ctx.arc(x0, y0, dynamicWidth / 2, 0, Math.PI * 2)
+        ctx.fill()
+      } else {
+        ctx.beginPath()
+        ctx.moveTo(x0, y0)
+        ctx.lineTo(x1, y1)
+        ctx.stroke()
+      }
       ctx.restore()
       return
     }
@@ -498,13 +519,20 @@ export class SpriteEngine {
     if (pen === 'highlighter') {
       // Static highlighter is normally committed as one smooth path from Viewport,
       // but keep a clean fallback segment here as well.
-      ctx.globalAlpha = 0.28 * opacity
-      ctx.lineWidth = size * 1.25
+      const lw = Math.max(4, size * 1.25)
+      ctx.globalAlpha = 0.34 * opacity
+      ctx.lineWidth = lw
       ctx.lineCap = 'round'
-      ctx.beginPath()
-      ctx.moveTo(x0, y0)
-      ctx.lineTo(x1, y1)
-      ctx.stroke()
+      if (Math.hypot(x1 - x0, y1 - y0) < 0.01) {
+        ctx.beginPath()
+        ctx.arc(x0, y0, lw / 2, 0, Math.PI * 2)
+        ctx.fill()
+      } else {
+        ctx.beginPath()
+        ctx.moveTo(x0, y0)
+        ctx.lineTo(x1, y1)
+        ctx.stroke()
+      }
       ctx.restore()
       return
     }
@@ -756,18 +784,55 @@ export class SpriteEngine {
     return rgbaToHex(pixel[0], pixel[1], pixel[2])
   }
 
-  compositeLayers(ctx: CanvasRenderingContext2D, layers: LayerMeta[]): void {
+  setWiggleStrokes(strokes: WiggleStroke[]): void {
+    this.wiggleStrokes = strokes
+  }
+
+  getWiggleStrokesForLayer(layerId: string): WiggleStroke[] {
+    return this.wiggleStrokes.filter((s) => s.layerId === layerId)
+  }
+
+  drawLayerWiggles(ctx: CanvasRenderingContext2D, layerId: string, opacity = 1, boilFrame = 0): void {
+    let idx = 0
+    for (const stroke of this.wiggleStrokes) {
+      if (stroke.layerId !== layerId) continue
+      drawWigglePath(
+        ctx,
+        stroke.points,
+        stroke.size,
+        stroke.color,
+        stroke.opacity * opacity,
+        boilFrame,
+        idx * 17.3 + 7.1,
+        stroke.style ?? 'solid',
+        stroke.tip ?? 'round'
+      )
+      idx++
+    }
+  }
+
+  compositeLayers(
+    ctx: CanvasRenderingContext2D,
+    layers: LayerMeta[],
+    layerOverlay?: (layer: LayerMeta, ctx: CanvasRenderingContext2D) => void
+  ): void {
     // Bottom-to-top render order (layers array stored top-to-bottom for UI list)
     for (let i = layers.length - 1; i >= 0; i--) {
       const layer = layers[i]
       if (!layer.visible || layer.opacity <= 0) continue
       const canvas = this.canvases.get(layer.id)
-      if (!canvas) continue
       ctx.save()
       ctx.globalAlpha = layer.opacity
       ctx.globalCompositeOperation = layer.blendMode
       ctx.imageSmoothingEnabled = false
-      ctx.drawImage(canvas, 0, 0)
+      if (canvas) {
+        ctx.drawImage(canvas, 0, 0)
+      }
+      if (layerOverlay) {
+        layerOverlay(layer, ctx)
+      } else {
+        this.drawLayerWiggles(ctx, layer.id, layer.opacity, 0)
+      }
       ctx.restore()
     }
   }

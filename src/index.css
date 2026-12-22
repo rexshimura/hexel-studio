@@ -665,3 +665,64 @@ body,
 ::-webkit-scrollbar-thumb:hover {
   background: var(--text-muted);
 }
+
+/* Ultra-thin vertical scrollbar for the drawing tool rail */
+.tool-rail-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+:root[data-theme='light'] .tool-rail-scroll {
+  scrollbar-color: rgba(0, 0, 0, 0.16) transparent;
+}
+.tool-rail-scroll::-webkit-scrollbar {
+  width: 3px;
+}
+.tool-rail-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.tool-rail-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+}
+:root[data-theme='light'] .tool-rail-scroll::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.16);
+}
+.tool-rail-scroll:hover::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+}
+
+/* Hand-drawn 7 FPS boiling wobble for the Squiggly badge */
+@keyframes squiggle-tag-boil {
+  0%   { transform: translate(0px, 0px) rotate(-1.5deg); }
+  33%  { transform: translate(0.7px, -0.6px) rotate(1.4deg); }
+  66%  { transform: translate(-0.7px, 0.5px) rotate(-0.8deg); }
+  100% { transform: translate(0px, 0px) rotate(-1.5deg); }
+}
+
+.animate-squiggle-tag {
+  display: inline-block;
+  animation: squiggle-tag-boil 0.42s steps(1, end) infinite;
+  will-change: transform;
+}
+
+/* Crisp monochrome sheen sweep for the Day 7 Grand Prize card */
+@keyframes grand-prize-sheen {
+  0%   { transform: translateX(-140%) skewX(-22deg); }
+  55%  { transform: translateX(240%) skewX(-22deg); }
+  100% { transform: translateX(240%) skewX(-22deg); }
+}
+
+.grand-prize-sheen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.22) 50%,
+    transparent 100%
+  );
+  animation: grand-prize-sheen 2.8s ease-in-out infinite;
+}

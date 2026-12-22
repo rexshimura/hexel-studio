@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react'
 import type { UserProfile } from '@/components/AuthModal'
+import { DailyLoginButton } from '@/components/DailyLoginModal'
 import { HexTokenBadge } from '@/components/HexTokenBadge'
 import { NotificationsBell } from '@/components/NotificationsBell'
 import { subscribeUserWallet } from '@/io/notificationsAndProfiles'
@@ -178,7 +179,10 @@ export function TokensPage({
 
         <div className="flex items-center gap-2">
           {isSignedIn && user && (
-            <HexTokenBadge uid={user.uid} showPlus={false} />
+            <>
+              <DailyLoginButton uid={user.uid} />
+              <HexTokenBadge uid={user.uid} showPlus={false} />
+            </>
           )}
           {onOpenFeedback && (
             <button

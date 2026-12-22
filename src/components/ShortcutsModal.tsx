@@ -25,19 +25,25 @@ const PIXEL_TOOL_KEYS: ShortcutRow[] = [
 ]
 
 const DRAWING_TOOL_KEYS: ShortcutRow[] = [
-  { keys: '1', action: 'Ballpoint Pen' },
-  { keys: '2', action: 'Brush Pen (speed-sensitive)' },
-  { keys: '3', action: 'Marker' },
-  { keys: '4', action: 'Highlighter' },
-  { keys: '5', action: 'Graphite Pencil' },
-  { keys: '6 / E', action: 'Eraser (Solid or Soft)' },
-  { keys: '7 / I', action: 'Eyedropper' },
-  { keys: '8 / V', action: 'Move Layer / Group' },
-  { keys: '9 / S', action: 'Select & Move Area' },
+  { keys: '1', action: 'Solid Pen' },
+  { keys: '2', action: 'Ink Pen (tapered)' },
+  { keys: '3', action: 'Highlighter (Round / Square)' },
+  { keys: '4', action: 'Graphite Pencil' },
+  { keys: '5', action: 'Crayon' },
+  { keys: '6', action: 'Wiggle Solid Pen' },
+  { keys: '7', action: 'Wiggle Ink Pen' },
+  { keys: '8', action: 'Wiggle Highlighter' },
+  { keys: '9', action: 'Wiggle Graphite' },
+  { keys: '0', action: 'Wiggle Crayon' },
+  { keys: 'B', action: 'Fill Bucket' },
+  { keys: 'E', action: 'Eyedropper' },
+  { keys: 'X', action: 'Eraser (incl. wiggle lines)' },
+  { keys: 'M', action: 'Move Layer / Group' },
+  { keys: 'S', action: 'Select & Move Area' },
 ]
 
 const CANVAS_KEYS: ShortcutRow[] = [
-  { keys: 'Alt + Scroll', action: 'Increase / decrease brush size' },
+  { keys: 'Alt + Scroll', action: 'Increase / decrease brush size (1–120px)' },
   { keys: '[ / ]', action: 'Step brush size down / up' },
   { keys: 'Right-Click', action: 'Quick erase (when enabled)' },
   { keys: 'Alt + Right-Click', action: 'Canvas quick actions menu' },

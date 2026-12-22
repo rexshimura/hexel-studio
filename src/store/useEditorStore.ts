@@ -9,6 +9,7 @@ import {
   type BrushMode,
   type EraserMode,
   type FrameMeta,
+  type HighlighterTip,
   type LayerMeta,
   type PaperStyle,
   type PenType,
@@ -18,6 +19,33 @@ import {
 } from '@/types'
 
 let uidCounter = 1
+
+type UnifiedHistoryItem =
+  | { kind: 'pixel' }
+  | { kind: 'wiggle-add'; stroke: WiggleStroke }
+  | { kind: 'wiggle-replace'; before: WiggleStroke[]; after: WiggleStroke[] }
+
+let historyUndo: UnifiedHistoryItem[] = []
+let historyRedo: UnifiedHistoryItem[] = []
+
+spriteEngine.onPushHistory = () => {
+  historyUndo.push({ kind: 'pixel' })
+  if (historyUndo.length > 100) historyUndo.shift()
+  historyRedo = []
+}
+
+function resetUnifiedHistory() {
+  historyUndo = []
+  historyRedo = []
+}
+
+function hasAnyUndo() {
+  return historyUndo.length > 0 || spriteEngine.canUndo()
+}
+
+function hasAnyRedo() {
+  return historyRedo.length > 0 || spriteEngine.canRedo()
+}
 const uid = (prefix: string) => `${prefix}_${Date.now().toString(36)}_${uidCounter++}`
 
 function makeLayer(name: string): LayerMeta {
@@ -72,6 +100,7 @@ export interface EditorState {
   brushSize: number
   brushOpacity: number // 0.05..1
   brushMode: BrushMode
+  highlighterTip: HighlighterTip
   eraserMode: EraserMode
   shapeFilled: boolean
   rightClickErase: boolean
@@ -101,6 +130,8 @@ export interface EditorState {
   wiggleStrokes: WiggleStroke[]
 
   addWiggleStroke: (stroke: Omit<WiggleStroke, 'id'>) => void
+  setWiggleStrokesLive: (strokes: WiggleStroke[]) => void
+  commitWiggleEraseHistory: (before: WiggleStroke[], after: WiggleStroke[]) => void
   removeLastWiggleStroke: (frameId: string, layerId: string) => void
   clearWiggleStrokes: () => void
 
@@ -125,6 +156,7 @@ export interface EditorState {
   setBrushSize: (size: number) => void
   setBrushOpacity: (opacity: number) => void
   setBrushMode: (mode: BrushMode) => void
+  setHighlighterTip: (tip: HighlighterTip) => void
   setEraserMode: (mode: EraserMode) => void
   setShapeFilled: (filled: boolean) => void
   setRightClickErase: (enabled: boolean) => void
@@ -238,6 +270,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   brushSize: 2,
   brushOpacity: 1,
   brushMode: 'pixel',
+  highlighterTip: 'round',
   eraserMode: 'solid',
   shapeFilled: false,
   rightClickErase: true,
@@ -268,8 +301,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   bumpRender: () => set((s) => ({ renderTick: s.renderTick + 1 })),
   syncHistoryFlags: () =>
     set({
-      canUndo: spriteEngine.canUndo(),
-      canRedo: spriteEngine.canRedo(),
+      canUndo: hasAnyUndo(),
+      canRedo: hasAnyRedo(),
     }),
   setSaveStatus: (status, error = null) =>
     set({ saveStatus: status, saveError: error }),
@@ -319,10 +352,36 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     })
   },
 
-  addWiggleStroke: (stroke) =>
+  addWiggleStroke: (stroke) => {
+    const newStroke: WiggleStroke = { ...stroke, id: uid('wig') }
+    historyUndo.push({ kind: 'wiggle-add', stroke: newStroke })
+    if (historyUndo.length > 100) historyUndo.shift()
+    historyRedo = []
+    spriteEngine.clearRedo()
     set((s) => ({
-      wiggleStrokes: [...s.wiggleStrokes, { ...stroke, id: uid('wig') }],
+      wiggleStrokes: [...s.wiggleStrokes, newStroke],
+      canUndo: true,
+      canRedo: false,
+      renderTick: s.renderTick + 1,
+    }))
+  },
+
+  setWiggleStrokesLive: (wiggleStrokes) =>
+    set((s) => ({
+      wiggleStrokes,
+      renderTick: s.renderTick + 1,
     })),
+
+  commitWiggleEraseHistory: (before, after) => {
+    historyUndo.push({ kind: 'wiggle-replace', before, after })
+    if (historyUndo.length > 100) historyUndo.shift()
+    historyRedo = []
+    spriteEngine.clearRedo()
+    set({
+      canUndo: true,
+      canRedo: false,
+    })
+  },
 
   removeLastWiggleStroke: (frameId, layerId) =>
     set((s) => {
@@ -337,7 +396,14 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       return s
     }),
 
-  clearWiggleStrokes: () => set({ wiggleStrokes: [] }),
+  clearWiggleStrokes: () => {
+    resetUnifiedHistory()
+    set({
+      wiggleStrokes: [],
+      canUndo: spriteEngine.canUndo(),
+      canRedo: spriteEngine.canRedo(),
+    })
+  },
   setPaperStyle: (paperStyle) => set({ paperStyle }),
   setColor: (color) => set({ color }),
   addPaletteColor: (color) =>
@@ -375,9 +441,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       }
       return { savedPalette: next }
     }),
-  setBrushSize: (brushSize) => set({ brushSize: Math.max(1, Math.min(64, Math.round(brushSize))) }),
+  setBrushSize: (brushSize) => set({ brushSize: Math.max(1, Math.min(120, Math.round(brushSize))) }),
   setBrushOpacity: (brushOpacity) => set({ brushOpacity: Math.max(0.05, Math.min(1, brushOpacity)) }),
   setBrushMode: (brushMode) => set({ brushMode }),
+  setHighlighterTip: (highlighterTip) => set({ highlighterTip }),
   setEraserMode: (eraserMode) => set({ eraserMode }),
   setShapeFilled: (shapeFilled) => set({ shapeFilled }),
   setRightClickErase: (rightClickErase) => set({ rightClickErase }),
@@ -405,6 +472,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const paperStyle: PaperStyle = options?.paperStyle ?? get().paperStyle
     spriteEngine.reset(w, h)
     const frame = makeFrame('Layer 1')
+    resetUnifiedHistory()
     set({
       width: w,
       height: h,
@@ -765,13 +833,23 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     })),
 
   clearActiveLayer: () => {
-    const { activeLayerId } = get()
+    const { activeFrameId, activeLayerId, wiggleStrokes } = get()
     const before = spriteEngine.snapshotLayer(activeLayerId)
     spriteEngine.clearLayer(activeLayerId)
     spriteEngine.pushHistory(activeLayerId, before)
+    const nextWiggles = wiggleStrokes.filter(
+      (w) => !(w.frameId === activeFrameId && w.layerId === activeLayerId)
+    )
+    const clearedWiggles = nextWiggles.length !== wiggleStrokes.length
+    if (clearedWiggles) {
+      historyUndo.push({ kind: 'wiggle-replace', before: wiggleStrokes, after: nextWiggles })
+      if (historyUndo.length > 100) historyUndo.shift()
+      historyRedo = []
+    }
     set((s) => ({
-      canUndo: spriteEngine.canUndo(),
-      canRedo: spriteEngine.canRedo(),
+      ...(clearedWiggles ? { wiggleStrokes: nextWiggles } : {}),
+      canUndo: hasAnyUndo(),
+      canRedo: hasAnyRedo(),
       renderTick: s.renderTick + 1,
     }))
   },
@@ -803,8 +881,49 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   undo: () => {
+    const top = historyUndo.pop()
+    if (top?.kind === 'wiggle-replace') {
+      historyRedo.push(top)
+      set((s) => ({
+        wiggleStrokes: top.before,
+        canUndo: hasAnyUndo(),
+        canRedo: hasAnyRedo(),
+        renderTick: s.renderTick + 1,
+      }))
+      return
+    }
+    if (top?.kind === 'wiggle-add') {
+      historyRedo.push(top)
+      set((s) => {
+        const nextWiggles = s.wiggleStrokes.filter((w) => w.id !== top.stroke.id)
+        const ownerFrame = s.frames.find((f) => f.id === top.stroke.frameId)
+        const ownerLayer = ownerFrame?.layers.find((l) => l.id === top.stroke.layerId)
+        return {
+          wiggleStrokes: nextWiggles,
+          ...(ownerFrame && ownerLayer
+            ? {
+                activeFrameId: ownerFrame.id,
+                activeLayerId: ownerLayer.id,
+                selectedLayerIds: [ownerLayer.id],
+              }
+            : {}),
+          canUndo: hasAnyUndo(),
+          canRedo: hasAnyRedo(),
+          renderTick: s.renderTick + 1,
+        }
+      })
+      return
+    }
     const changedLayerId = spriteEngine.undo()
-    if (!changedLayerId) return
+    if (!changedLayerId) {
+      set({ canUndo: hasAnyUndo(), canRedo: hasAnyRedo() })
+      return
+    }
+    if (top?.kind === 'pixel') {
+      historyRedo.push(top)
+    } else {
+      historyRedo.push({ kind: 'pixel' })
+    }
     set((s) => {
       const ownerFrame = s.frames.find((f) =>
         f.layers.some((l) => l.id === changedLayerId)
@@ -817,16 +936,54 @@ export const useEditorStore = create<EditorState>((set, get) => ({
               selectedLayerIds: [changedLayerId],
             }
           : {}),
-        canUndo: spriteEngine.canUndo(),
-        canRedo: spriteEngine.canRedo(),
+        canUndo: hasAnyUndo(),
+        canRedo: hasAnyRedo(),
         renderTick: s.renderTick + 1,
       }
     })
   },
 
   redo: () => {
+    const top = historyRedo.pop()
+    if (top?.kind === 'wiggle-replace') {
+      historyUndo.push(top)
+      set((s) => ({
+        wiggleStrokes: top.after,
+        canUndo: hasAnyUndo(),
+        canRedo: hasAnyRedo(),
+        renderTick: s.renderTick + 1,
+      }))
+      return
+    }
+    if (top?.kind === 'wiggle-add') {
+      historyUndo.push(top)
+      set((s) => {
+        const ownerFrame = s.frames.find((f) => f.id === top.stroke.frameId)
+        const ownerLayer = ownerFrame?.layers.find((l) => l.id === top.stroke.layerId)
+        return {
+          wiggleStrokes: s.wiggleStrokes.some((w) => w.id === top.stroke.id)
+            ? s.wiggleStrokes
+            : [...s.wiggleStrokes, top.stroke],
+          ...(ownerFrame && ownerLayer
+            ? {
+                activeFrameId: ownerFrame.id,
+                activeLayerId: ownerLayer.id,
+                selectedLayerIds: [ownerLayer.id],
+              }
+            : {}),
+          canUndo: hasAnyUndo(),
+          canRedo: hasAnyRedo(),
+          renderTick: s.renderTick + 1,
+        }
+      })
+      return
+    }
     const changedLayerId = spriteEngine.redo()
-    if (!changedLayerId) return
+    if (!changedLayerId) {
+      set({ canUndo: hasAnyUndo(), canRedo: hasAnyRedo() })
+      return
+    }
+    historyUndo.push({ kind: 'pixel' })
     set((s) => {
       const ownerFrame = s.frames.find((f) =>
         f.layers.some((l) => l.id === changedLayerId)
@@ -839,10 +996,20 @@ export const useEditorStore = create<EditorState>((set, get) => ({
               selectedLayerIds: [changedLayerId],
             }
           : {}),
-        canUndo: spriteEngine.canUndo(),
-        canRedo: spriteEngine.canRedo(),
+        canUndo: hasAnyUndo(),
+        canRedo: hasAnyRedo(),
         renderTick: s.renderTick + 1,
       }
     })
   },
 }))
+
+// Keep spriteEngine's compositing engine synced with wiggleStrokes for thumbnails, export, & publish
+spriteEngine.setWiggleStrokes(useEditorStore.getState().wiggleStrokes)
+let lastSyncedWiggles = useEditorStore.getState().wiggleStrokes
+useEditorStore.subscribe((state) => {
+  if (state.wiggleStrokes !== lastSyncedWiggles) {
+    lastSyncedWiggles = state.wiggleStrokes
+    spriteEngine.setWiggleStrokes(state.wiggleStrokes)
+  }
+})

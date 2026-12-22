@@ -52,6 +52,8 @@ export interface ProfileBannerDef {
   src: string
   /** Cost in Hex Tokens (0 = free) */
   price: number
+  /** Marks the banner as a Limited Time seasonal item */
+  limitedTime?: boolean
 }
 
 export interface ProfileBackgroundDef {
@@ -136,6 +138,8 @@ export const DEFAULT_PROFILE_BANNER: ProfileBannerDef = {
 export const PROFILE_BANNERS: ProfileBannerDef[] = [
   DEFAULT_PROFILE_BANNER,
   { id: 'hexel', name: 'Hexel', src: '/banners/hexel.png', price: 0 },
+  { id: 'festive-green', name: 'Festive Green', src: '/banners/festive-green.png', price: 300, limitedTime: true },
+  { id: 'festive-red', name: 'Festive Red', src: '/banners/festive-red.png', price: 300, limitedTime: true },
   { id: 'curse', name: 'Curse', src: '/banners/curse.png', price: 300 },
   { id: 'gothic', name: 'Gothic', src: '/banners/gothic.png', price: 300 },
   { id: 'sharpness', name: 'Sharpness', src: '/banners/sharpness.png', price: 300 },

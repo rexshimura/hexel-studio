@@ -13,12 +13,14 @@ export type PenType =
   | 'wiggle-crayon'
 
 export type WigglePenStyle = 'solid' | 'ink' | 'highlighter' | 'graphite' | 'crayon'
+export type HighlighterTip = 'round' | 'square'
 
 export interface WiggleStroke {
   id: string
   frameId: string
   layerId: string
   style?: WigglePenStyle
+  tip?: HighlighterTip
   color: string
   size: number
   opacity: number

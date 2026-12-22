@@ -514,7 +514,7 @@ export default function App() {
         return
       }
 
-      // Drawing mode has dedicated pen hotkeys 1–8
+      // Drawing mode has dedicated pen hotkeys 1–5, squiggles 6–0, utilities B/X/E/M/S
       if (store.studioMode === 'drawing') {
         switch (e.key.toLowerCase()) {
           case '1':
@@ -537,26 +537,38 @@ export default function App() {
             store.setPenType('crayon')
             store.setTool('pencil')
             return
-          case 'w':
+          case '6':
             store.setPenType('wiggle-solid')
             store.setTool('pencil')
             return
-          case 'g':
-            store.setTool('bucket')
-            return
-          case '6':
-          case 'e':
-            store.setTool('eraser')
-            return
           case '7':
-          case 'i':
-            store.setTool('eyedropper')
+            store.setPenType('wiggle-ink')
+            store.setTool('pencil')
             return
           case '8':
-          case 'v':
-            store.setTool('move')
+            store.setPenType('wiggle-highlighter')
+            store.setTool('pencil')
             return
           case '9':
+            store.setPenType('wiggle-graphite')
+            store.setTool('pencil')
+            return
+          case '0':
+            store.setPenType('wiggle-crayon')
+            store.setTool('pencil')
+            return
+          case 'b':
+            store.setTool('bucket')
+            return
+          case 'x':
+            store.setTool('eraser')
+            return
+          case 'e':
+            store.setTool('eyedropper')
+            return
+          case 'm':
+            store.setTool('move')
+            return
           case 's':
             store.setTool('select')
             return

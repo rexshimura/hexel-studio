@@ -277,7 +277,7 @@ export function CustomizeProfileModal({
         aria-modal="true"
         aria-label="Customize profile"
         className={`animate-modal-pop-in flex max-h-[90vh] w-full flex-col overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-2xl ${
-          celebration ? 'max-w-lg' : 'max-w-5xl'
+          celebration ? 'max-w-lg' : 'h-[min(86vh,700px)] max-w-5xl'
         }`}
       >
         {celebration ? (
@@ -855,6 +855,11 @@ export function CustomizeProfileModal({
                         alt={bn.name}
                         className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
                       />
+                      {bn.limitedTime && (
+                        <span className="pointer-events-none absolute top-2 left-2 rounded-md border border-white/20 bg-black/75 px-1.5 py-0.5 text-[9px] font-semibold tracking-wide text-[#fbbf24] uppercase backdrop-blur-sm">
+                          Limited Time
+                        </span>
+                      )}
                       {active && bannerColor && (
                         <>
                           <div

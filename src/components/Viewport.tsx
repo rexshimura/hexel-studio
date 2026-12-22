@@ -17,7 +17,74 @@ import {
 } from 'lucide-react'
 import { spriteEngine } from '@/engine/spriteEngine'
 import { useEditorStore } from '@/store/useEditorStore'
-import { PAPER_PRESETS, type PenType, type SelectionRect, type WigglePenStyle } from '@/types'
+import { recordDrawingStreak } from '@/io/dailyRewards'
+import { auth } from '@/lib/firebase'
+import { drawCleanHighlighterPath, drawWigglePath } from '@/engine/wiggleRenderer'
+import { PAPER_PRESETS, type HighlighterTip, type PenType, type SelectionRect, type WigglePenStyle, type WiggleStroke } from '@/types'
+
+function distToSegment(px: number, py: number, x0: number, y0: number, x1: number, y1: number) {
+  const dx = x1 - x0
+  const dy = y1 - y0
+  const lenSq = dx * dx + dy * dy
+  if (lenSq === 0) return Math.hypot(px - x0, py - y0)
+  const t = Math.max(0, Math.min(1, ((px - x0) * dx + (py - y0) * dy) / lenSq))
+  return Math.hypot(px - (x0 + t * dx), py - (y0 + t * dy))
+}
+
+function eraseWiggleStrokesAlongSegment(
+  strokes: WiggleStroke[],
+  frameId: string,
+  layerId: string,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  eraserRadius: number
+): { next: WiggleStroke[]; changed: boolean } {
+  let changed = false
+  const next: WiggleStroke[] = []
+  let splitCounter = 0
+
+  for (const s of strokes) {
+    if (s.frameId !== frameId || s.layerId !== layerId) {
+      next.push(s)
+      continue
+    }
+    const r = eraserRadius + Math.max(2, s.size * 0.55)
+    let cur: Array<{ x: number; y: number }> = []
+    let strokeTouched = false
+    const chunks: Array<Array<{ x: number; y: number }>> = []
+
+    for (const pt of s.points) {
+      if (distToSegment(pt.x, pt.y, x0, y0, x1, y1) <= r) {
+        strokeTouched = true
+        if (cur.length > 0) {
+          chunks.push(cur)
+          cur = []
+        }
+      } else {
+        cur.push(pt)
+      }
+    }
+    if (cur.length > 0) chunks.push(cur)
+
+    if (!strokeTouched) {
+      next.push(s)
+    } else {
+      changed = true
+      chunks.forEach((pts, idx) => {
+        if (pts.length > 0) {
+          next.push({
+            ...s,
+            id: idx === 0 ? s.id : `${s.id}_e${Date.now()}_${splitCounter++}`,
+            points: pts,
+          })
+        }
+      })
+    }
+  }
+  return { next, changed }
+}
 import { applyToneToCanvas } from '@/utils/toneAdjust'
 
 function getWiggleStyle(pen: PenType): WigglePenStyle | null {
@@ -37,178 +104,6 @@ function getWiggleStyle(pen: PenType): WigglePenStyle | null {
   }
 }
 
-function wiggleHash(n: number): number {
-  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453
-  return (x - Math.floor(x)) * 2 - 1 // -1..1
-}
-
-function traceSmoothPath(
-  ctx: CanvasRenderingContext2D,
-  pts: Array<{ x: number; y: number }>
-) {
-  ctx.beginPath()
-  ctx.moveTo(pts[0].x, pts[0].y)
-  if (pts.length === 2) {
-    ctx.lineTo(pts[1].x, pts[1].y)
-    return
-  }
-  for (let i = 1; i < pts.length - 1; i++) {
-    const mx = (pts[i].x + pts[i + 1].x) / 2
-    const my = (pts[i].y + pts[i + 1].y) / 2
-    ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my)
-  }
-  ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y)
-}
-
-function drawCleanHighlighterPath(
-  ctx: CanvasRenderingContext2D,
-  points: Array<{ x: number; y: number }>,
-  size: number,
-  color: string,
-  opacity: number
-) {
-  if (points.length === 0) return
-  ctx.save()
-  ctx.globalAlpha = 0.34 * opacity
-  ctx.strokeStyle = color
-  ctx.fillStyle = color
-  ctx.lineWidth = Math.max(4, size * 1.25)
-  ctx.lineCap = 'round'
-  ctx.lineJoin = 'round'
-  if (points.length === 1) {
-    ctx.beginPath()
-    ctx.arc(points[0].x, points[0].y, Math.max(2, (size * 1.25) / 2), 0, Math.PI * 2)
-    ctx.fill()
-  } else {
-    traceSmoothPath(ctx, points)
-    ctx.stroke()
-  }
-  ctx.restore()
-}
-
-function drawWigglePath(
-  ctx: CanvasRenderingContext2D,
-  points: Array<{ x: number; y: number }>,
-  size: number,
-  color: string,
-  opacity: number,
-  boilFrame: number,
-  seed: number,
-  style: WigglePenStyle = 'solid'
-) {
-  if (points.length === 0) return
-  const amp = Math.max(1.4, Math.min(4.2, 1.4 + size * 0.14))
-  const jPts = points.map((p, idx) => ({
-    x: p.x + wiggleHash(seed + idx * 13.7 + boilFrame * 97.3) * amp,
-    y: p.y + wiggleHash(seed + idx * 29.1 + boilFrame * 131.7 + 53.9) * amp,
-  }))
-
-  ctx.save()
-  ctx.strokeStyle = color
-  ctx.fillStyle = color
-  ctx.lineCap = 'round'
-  ctx.lineJoin = 'round'
-
-  if (style === 'highlighter') {
-    drawCleanHighlighterPath(ctx, jPts, size, color, opacity)
-    ctx.restore()
-    return
-  }
-
-  if (style === 'ink') {
-    if (jPts.length === 1) {
-      ctx.globalAlpha = 0.98 * opacity
-      ctx.beginPath()
-      ctx.arc(jPts[0].x, jPts[0].y, Math.max(0.6, size / 2), 0, Math.PI * 2)
-      ctx.fill()
-      ctx.restore()
-      return
-    }
-    ctx.globalAlpha = 0.98 * opacity
-    for (let i = 0; i < jPts.length - 1; i++) {
-      const t = jPts.length > 2 ? i / (jPts.length - 2) : 0.5
-      // Expressive ink taper at start and end of stroke
-      const taper = 0.5 + 0.85 * Math.sin(t * Math.PI)
-      ctx.lineWidth = Math.max(1, size * taper)
-      ctx.beginPath()
-      ctx.moveTo(jPts[i].x, jPts[i].y)
-      ctx.lineTo(jPts[i + 1].x, jPts[i + 1].y)
-      ctx.stroke()
-    }
-    ctx.restore()
-    return
-  }
-
-  if (style === 'graphite') {
-    ctx.globalAlpha = 0.3 * opacity
-    ctx.lineWidth = Math.max(1, size * 0.78)
-    if (jPts.length === 1) {
-      ctx.beginPath()
-      ctx.arc(jPts[0].x, jPts[0].y, Math.max(0.8, size * 0.4), 0, Math.PI * 2)
-      ctx.fill()
-    } else {
-      traceSmoothPath(ctx, jPts)
-      ctx.stroke()
-    }
-    const radius = Math.max(1, size * 0.46)
-    const dotSize = Math.max(1, Math.min(2.4, size * 0.22))
-    for (let i = 0; i < jPts.length; i++) {
-      for (let g = 0; g < 6; g++) {
-        const a = (wiggleHash(seed + i * 19.3 + g * 7.7 + boilFrame * 41.1) + 1) * Math.PI
-        const r = ((wiggleHash(seed + i * 31.7 + g * 11.3 + boilFrame * 23.9) + 1) * 0.5) * radius
-        ctx.globalAlpha = (0.32 + ((wiggleHash(seed + i * 5.3 + g * 17.1) + 1) * 0.16)) * opacity
-        ctx.fillRect(jPts[i].x + Math.cos(a) * r, jPts[i].y + Math.sin(a) * r, dotSize, dotSize)
-      }
-    }
-    ctx.restore()
-    return
-  }
-
-  if (style === 'crayon') {
-    ctx.globalAlpha = 0.45 * opacity
-    ctx.lineWidth = Math.max(2, size * 0.88)
-    if (jPts.length === 1) {
-      ctx.beginPath()
-      ctx.arc(jPts[0].x, jPts[0].y, Math.max(1, size * 0.44), 0, Math.PI * 2)
-      ctx.fill()
-    } else {
-      traceSmoothPath(ctx, jPts)
-      ctx.stroke()
-    }
-    const radius = Math.max(1.5, size * 0.52)
-    const dotSize = Math.max(1.4, Math.min(3.4, size * 0.24))
-    for (let i = 0; i < jPts.length; i++) {
-      for (let g = 0; g < 9; g++) {
-        const a = (wiggleHash(seed + i * 23.1 + g * 9.3 + boilFrame * 59.7) + 1) * Math.PI
-        const r = ((wiggleHash(seed + i * 37.9 + g * 13.7 + boilFrame * 29.3) + 1) * 0.5) * radius
-        ctx.globalAlpha = (0.38 + ((wiggleHash(seed + i * 8.1 + g * 19.7) + 1) * 0.22)) * opacity
-        ctx.fillRect(
-          jPts[i].x + Math.cos(a) * r - dotSize * 0.5,
-          jPts[i].y + Math.sin(a) * r - dotSize * 0.5,
-          dotSize,
-          dotSize * 0.9
-        )
-      }
-    }
-    ctx.restore()
-    return
-  }
-
-  // Default: solid boiling stroke
-  ctx.globalAlpha = opacity
-  ctx.lineWidth = Math.max(1, size)
-  if (jPts.length === 1) {
-    ctx.beginPath()
-    ctx.arc(jPts[0].x, jPts[0].y, Math.max(0.5, size / 2), 0, Math.PI * 2)
-    ctx.fill()
-    ctx.restore()
-    return
-  }
-  traceSmoothPath(ctx, jPts)
-  ctx.stroke()
-  ctx.restore()
-}
-
 export function Viewport() {
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -217,6 +112,7 @@ export function Viewport() {
   const activeWiggleRef = useRef<{
     points: Array<{ x: number; y: number }>
     style: WigglePenStyle
+    tip: HighlighterTip
     color: string
     size: number
     opacity: number
@@ -224,11 +120,19 @@ export function Viewport() {
   } | null>(null)
   const activeHighlighterRef = useRef<{
     points: Array<{ x: number; y: number }>
+    tip: HighlighterTip
     color: string
     size: number
     opacity: number
     layerId: string
     snapshot: ImageData
+  } | null>(null)
+  const wiggleEraseBeforeRef = useRef<WiggleStroke[] | null>(null)
+  const wiggleEraseChangedRef = useRef(false)
+  const wiggleResizeRef = useRef<{
+    before: WiggleStroke[]
+    startRect: SelectionRect
+    matchedIds: Set<string>
   } | null>(null)
   const [boilFrame, setBoilFrame] = useState(0)
 
@@ -241,8 +145,11 @@ export function Viewport() {
   const tool = useEditorStore((s) => s.tool)
   const studioMode = useEditorStore((s) => s.studioMode)
   const penType = useEditorStore((s) => s.penType)
+  const highlighterTip = useEditorStore((s) => s.highlighterTip)
   const wiggleStrokes = useEditorStore((s) => s.wiggleStrokes)
   const addWiggleStroke = useEditorStore((s) => s.addWiggleStroke)
+  const setWiggleStrokesLive = useEditorStore((s) => s.setWiggleStrokesLive)
+  const commitWiggleEraseHistory = useEditorStore((s) => s.commitWiggleEraseHistory)
   const paperStyle = useEditorStore((s) => s.paperStyle)
   const color = useEditorStore((s) => s.color)
   const brushSize = useEditorStore((s) => s.brushSize)
@@ -298,27 +205,45 @@ export function Viewport() {
     }
     const wCtx = wc.getContext('2d')!
     wCtx.clearRect(0, 0, width, height)
-    const frame = frames.find((f) => f.id === activeFrameId)
-    const layerMap = new Map(frame?.layers.map((l) => [l.id, l]) ?? [])
-    frameWiggles.forEach((stroke, idx) => {
-      const layer = layerMap.get(stroke.layerId)
-      if (!layer || !layer.visible) return
-      drawWigglePath(
-        wCtx,
-        stroke.points,
-        stroke.size,
-        stroke.color,
-        stroke.opacity * layer.opacity,
-        boilFrame,
-        idx * 17.3 + 7.1,
-        stroke.style ?? 'solid'
-      )
-    })
+
+    // Render onion-skinned wiggle strokes from previous / next frames (matching pixel onion skin tints)
+    if (onionSkin && frames.length > 1) {
+      const idx = frames.findIndex((f) => f.id === activeFrameId)
+      const prevFrame = idx > 0 ? frames[idx - 1] : null
+      const nextFrame = idx >= 0 && idx < frames.length - 1 ? frames[idx + 1] : null
+
+      const drawOnionWiggles = (targetFrame: (typeof frames)[number], tint: string, alpha: number) => {
+        const layerMap = new Map(targetFrame.layers.map((l) => [l.id, l]))
+        wiggleStrokes
+          .filter((s) => s.frameId === targetFrame.id)
+          .forEach((stroke, sIdx) => {
+            const layer = layerMap.get(stroke.layerId)
+            if (!layer || !layer.visible) return
+            drawWigglePath(
+              wCtx,
+              stroke.points,
+              stroke.size,
+              tint,
+              alpha * layer.opacity,
+              boilFrame,
+              sIdx * 17.3 + 7.1,
+              stroke.style ?? 'solid',
+              stroke.tip ?? 'round'
+            )
+          })
+      }
+
+      if (prevFrame) drawOnionWiggles(prevFrame, '#ef4444', 0.28)
+      if (nextFrame) drawOnionWiggles(nextFrame, '#38bdf8', 0.22)
+    }
+
+    // Committed frame wiggles are now composited INLINE in exact layer z-order inside compositeLayers().
+    // This overlay canvas renders only onion-skin wiggles and the live in-progress wiggle stroke.
     if (activeWiggleRef.current) {
       const aw = activeWiggleRef.current
-      drawWigglePath(wCtx, aw.points, aw.size, aw.color, aw.opacity, boilFrame, 999, aw.style)
+      drawWigglePath(wCtx, aw.points, aw.size, aw.color, aw.opacity, boilFrame, 999, aw.style, aw.tip)
     }
-  }, [frameWiggles, frames, activeFrameId, boilFrame, width, height])
+  }, [wiggleStrokes, onionSkin, frames, activeFrameId, boilFrame, width, height])
   const setCursorPos = useEditorStore((s) => s.setCursorPos)
   const bumpRender = useEditorStore((s) => s.bumpRender)
   const syncHistoryFlags = useEditorStore((s) => s.syncHistoryFlags)
@@ -636,7 +561,23 @@ export function Viewport() {
       }
     }
 
-    spriteEngine.compositeLayers(ctx, activeFrame.layers)
+    spriteEngine.compositeLayers(ctx, activeFrame.layers, (layer, layerCtx) => {
+      if (frameWiggles.length === 0) return
+      frameWiggles.forEach((stroke, idx) => {
+        if (stroke.layerId !== layer.id) return
+        drawWigglePath(
+          layerCtx,
+          stroke.points,
+          stroke.size,
+          stroke.color,
+          stroke.opacity * layer.opacity,
+          boilFrame,
+          idx * 17.3 + 7.1,
+          stroke.style ?? 'solid',
+          stroke.tip ?? 'round'
+        )
+      })
+    })
 
     // Hold F: spotlight pixels matching active color, dim everything else
     if (spotlightActive) {
@@ -666,7 +607,7 @@ export function Viewport() {
       }
       ctx.putImageData(img, 0, 0)
     }
-  }, [activeFrame, activeFrameIndex, frames, width, height, onionSkin, spotlightActive, color])
+  }, [activeFrame, activeFrameIndex, frames, width, height, onionSkin, spotlightActive, color, frameWiggles, boilFrame])
 
   const rotateFloatingSelection = useCallback(
     (direction: 'cw' | 'ccw') => {
@@ -771,6 +712,36 @@ export function Viewport() {
       drawFloatingPreview(selection)
     }
 
+    // Snapshot wiggle strokes inside the selection for live vector resizing
+    // (if the active layer is in a group, include all unlocked layers in that group!)
+    const allWiggles = useEditorStore.getState().wiggleStrokes
+    const targetLayerIds = new Set<string>([activeLayer.id])
+    if (activeLayer.groupId && activeFrame) {
+      activeFrame.layers.forEach((l) => {
+        if (l.groupId === activeLayer.groupId && !l.locked) targetLayerIds.add(l.id)
+      })
+    }
+    const matchedIds = new Set<string>()
+    for (const w of allWiggles) {
+      if (w.frameId !== activeFrameId || !targetLayerIds.has(w.layerId)) continue
+      const inside = w.points.some(
+        (p) =>
+          p.x >= selection.x - 16 &&
+          p.x <= selection.x + selection.w + 16 &&
+          p.y >= selection.y - 16 &&
+          p.y <= selection.y + selection.h + 16
+      )
+      if (inside) matchedIds.add(w.id)
+    }
+    wiggleResizeRef.current =
+      matchedIds.size > 0
+        ? {
+            before: allWiggles,
+            startRect: { ...selection },
+            matchedIds,
+          }
+        : null
+
     containerRef.current?.setPointerCapture(e.pointerId)
     const pt = getCanvasPoint(e)
     const cx = selection.x + selection.w / 2
@@ -822,6 +793,36 @@ export function Viewport() {
       redrawMainCanvas()
       drawFloatingPreview(selection)
     }
+
+    // Snapshot wiggle strokes inside the selection for live vector resizing
+    // (if the active layer is in a group, include all unlocked layers in that group!)
+    const allWiggles = useEditorStore.getState().wiggleStrokes
+    const targetLayerIds = new Set<string>([activeLayer.id])
+    if (activeLayer.groupId && activeFrame) {
+      activeFrame.layers.forEach((l) => {
+        if (l.groupId === activeLayer.groupId && !l.locked) targetLayerIds.add(l.id)
+      })
+    }
+    const matchedIds = new Set<string>()
+    for (const w of allWiggles) {
+      if (w.frameId !== activeFrameId || !targetLayerIds.has(w.layerId)) continue
+      const inside = w.points.some(
+        (p) =>
+          p.x >= selection.x - 16 &&
+          p.x <= selection.x + selection.w + 16 &&
+          p.y >= selection.y - 16 &&
+          p.y <= selection.y + selection.h + 16
+      )
+      if (inside) matchedIds.add(w.id)
+    }
+    wiggleResizeRef.current =
+      matchedIds.size > 0
+        ? {
+            before: allWiggles,
+            startRect: { ...selection },
+            matchedIds,
+          }
+        : null
 
     containerRef.current?.setPointerCapture(e.pointerId)
     const pt = getCanvasPoint(e)
@@ -1029,6 +1030,7 @@ export function Viewport() {
         activeWiggleRef.current = {
           points: [{ x: pt.x, y: pt.y }],
           style: wiggleStyle,
+          tip: highlighterTip,
           color,
           size: brushSize,
           opacity: brushOpacity,
@@ -1057,6 +1059,7 @@ export function Viewport() {
       if (studioMode === 'drawing' && !isErase && penType === 'highlighter') {
         activeHighlighterRef.current = {
           points: [{ x: pt.x, y: pt.y }],
+          tip: highlighterTip,
           color,
           size: brushSize,
           opacity: brushOpacity,
@@ -1067,7 +1070,7 @@ export function Viewport() {
         if (pCanvas) {
           const pCtx = pCanvas.getContext('2d')!
           pCtx.clearRect(0, 0, width, height)
-          drawCleanHighlighterPath(pCtx, activeHighlighterRef.current.points, brushSize, color, brushOpacity)
+          drawCleanHighlighterPath(pCtx, activeHighlighterRef.current.points, brushSize, color, brushOpacity, highlighterTip)
         }
         interactionRef.current = {
           active: true,
@@ -1105,6 +1108,27 @@ export function Viewport() {
           eraserMode,
           brushOpacity
         )
+        if (isErase && wiggleStrokes.length > 0) {
+          const eraserR = (eraserMode === 'soft' ? brushSize * 0.8 : brushSize * 0.5)
+          const res = eraseWiggleStrokesAlongSegment(
+            wiggleStrokes,
+            activeFrameId,
+            activeLayer.id,
+            pt.x,
+            pt.y,
+            pt.x,
+            pt.y,
+            eraserR
+          )
+          wiggleEraseBeforeRef.current = wiggleStrokes
+          wiggleEraseChangedRef.current = res.changed
+          if (res.changed) {
+            setWiggleStrokesLive(res.next)
+          }
+        } else {
+          wiggleEraseBeforeRef.current = null
+          wiggleEraseChangedRef.current = false
+        }
       }
       interactionRef.current = {
         active: true,
@@ -1308,6 +1332,25 @@ export function Viewport() {
       floatingRef.current.canvas = scaled
 
       const nextRect: SelectionRect = { x: left, y: top, w: nextW, h: nextH }
+      if (wiggleResizeRef.current) {
+        const wr = wiggleResizeRef.current
+        const o = wr.startRect
+        const sx = nextW / Math.max(1, o.w)
+        const sy = nextH / Math.max(1, o.h)
+        const sizeScale = Math.max(0.25, (sx + sy) / 2)
+        const nextWiggles = wr.before.map((w) => {
+          if (!wr.matchedIds.has(w.id)) return w
+          return {
+            ...w,
+            size: Math.max(1, Math.min(120, w.size * sizeScale)),
+            points: w.points.map((p) => ({
+              x: left + (p.x - o.x) * sx,
+              y: top + (p.y - o.y) * sy,
+            })),
+          }
+        })
+        setWiggleStrokesLive(nextWiggles)
+      }
       setSelection(nextRect)
       drawFloatingPreview(nextRect)
       return
@@ -1322,7 +1365,7 @@ export function Viewport() {
           const wc = wiggleCanvasRef.current
           if (wc) {
             const wCtx = wc.getContext('2d')!
-            drawWigglePath(wCtx, aw.points, aw.size, aw.color, aw.opacity, boilFrame, 999, aw.style)
+            drawWigglePath(wCtx, aw.points, aw.size, aw.color, aw.opacity, boilFrame, 999, aw.style, aw.tip)
           }
         }
         st.lastX = pt.x
@@ -1338,7 +1381,7 @@ export function Viewport() {
           if (pCanvas) {
             const pCtx = pCanvas.getContext('2d')!
             pCtx.clearRect(0, 0, width, height)
-            drawCleanHighlighterPath(pCtx, ah.points, ah.size, ah.color, ah.opacity)
+            drawCleanHighlighterPath(pCtx, ah.points, ah.size, ah.color, ah.opacity, ah.tip)
           }
         }
         st.lastX = pt.x
@@ -1378,6 +1421,29 @@ export function Viewport() {
           eraserMode,
           brushOpacity
         )
+        if (st.erase) {
+          const curWiggles = useEditorStore.getState().wiggleStrokes
+          if (curWiggles.length > 0) {
+            const eraserR = (eraserMode === 'soft' ? brushSize * 0.8 : brushSize * 0.5)
+            const res = eraseWiggleStrokesAlongSegment(
+              curWiggles,
+              activeFrameId,
+              st.layerId,
+              st.lastX,
+              st.lastY,
+              pt.x,
+              pt.y,
+              eraserR
+            )
+            if (res.changed) {
+              if (!wiggleEraseBeforeRef.current) {
+                wiggleEraseBeforeRef.current = curWiggles
+              }
+              wiggleEraseChangedRef.current = true
+              setWiggleStrokesLive(res.next)
+            }
+          }
+        }
       }
       st.lastX = pt.x
       st.lastY = pt.y
@@ -1432,6 +1498,13 @@ export function Viewport() {
     } else if (st.mode === 'select-resize' && floatingRef.current) {
       // Lock the resized result so subsequent rotates keep the new size
       floatingRef.current.sourceCanvas = floatingRef.current.canvas
+      if (wiggleResizeRef.current) {
+        commitWiggleEraseHistory(
+          wiggleResizeRef.current.before,
+          useEditorStore.getState().wiggleStrokes
+        )
+        wiggleResizeRef.current = null
+      }
     } else if (st.mode === 'select-create') {
       setSelection((prev) => (prev && prev.w >= 2 && prev.h >= 2 ? prev : null))
     } else if (st.mode === 'draw' && activeWiggleRef.current) {
@@ -1441,24 +1514,36 @@ export function Viewport() {
         frameId: activeFrameId,
         layerId: aw.layerId,
         style: aw.style,
+        tip: aw.tip,
         color: aw.color,
         size: aw.size,
         opacity: aw.opacity,
         points: aw.points,
       })
+      if (auth?.currentUser?.uid) void recordDrawingStreak(auth.currentUser.uid)
       bumpRender()
     } else if (st.mode === 'draw' && activeHighlighterRef.current) {
       const ah = activeHighlighterRef.current
       activeHighlighterRef.current = null
       const ctx = spriteEngine.getContext(ah.layerId)
-      drawCleanHighlighterPath(ctx, ah.points, ah.size, ah.color, ah.opacity)
+      drawCleanHighlighterPath(ctx, ah.points, ah.size, ah.color, ah.opacity, ah.tip)
       clearPreview()
       spriteEngine.pushHistory(ah.layerId, ah.snapshot)
       syncHistoryFlags()
+      if (auth?.currentUser?.uid) void recordDrawingStreak(auth.currentUser.uid)
       bumpRender()
     } else if (st.mode === 'draw' && st.layerId && st.snapshot) {
       spriteEngine.pushHistory(st.layerId, st.snapshot)
+      if (wiggleEraseChangedRef.current && wiggleEraseBeforeRef.current) {
+        commitWiggleEraseHistory(
+          wiggleEraseBeforeRef.current,
+          useEditorStore.getState().wiggleStrokes
+        )
+      }
+      wiggleEraseBeforeRef.current = null
+      wiggleEraseChangedRef.current = false
       syncHistoryFlags()
+      if (auth?.currentUser?.uid) void recordDrawingStreak(auth.currentUser.uid)
       bumpRender()
     } else if (st.mode === 'shape' && st.layerId && st.snapshot) {
       const ctx = spriteEngine.getContext(st.layerId)

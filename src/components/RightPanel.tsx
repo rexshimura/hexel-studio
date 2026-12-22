@@ -111,6 +111,8 @@ export function RightPanel() {
   const brushSize = useEditorStore((s) => s.brushSize)
   const brushOpacity = useEditorStore((s) => s.brushOpacity)
   const brushMode = useEditorStore((s) => s.brushMode)
+  const penType = useEditorStore((s) => s.penType)
+  const highlighterTip = useEditorStore((s) => s.highlighterTip)
   const eraserMode = useEditorStore((s) => s.eraserMode)
   const shapeFilled = useEditorStore((s) => s.shapeFilled)
   const rightClickErase = useEditorStore((s) => s.rightClickErase)
@@ -121,6 +123,7 @@ export function RightPanel() {
   const setBrushSize = useEditorStore((s) => s.setBrushSize)
   const setBrushOpacity = useEditorStore((s) => s.setBrushOpacity)
   const setBrushMode = useEditorStore((s) => s.setBrushMode)
+  const setHighlighterTip = useEditorStore((s) => s.setHighlighterTip)
   const setEraserMode = useEditorStore((s) => s.setEraserMode)
   const setPaperStyle = useEditorStore((s) => s.setPaperStyle)
   const setShapeFilled = useEditorStore((s) => s.setShapeFilled)
@@ -293,7 +296,7 @@ export function RightPanel() {
             <input
               type="range"
               min={1}
-              max={64}
+              max={120}
               value={brushSize}
               onChange={(e) => setBrushSize(Number(e.target.value))}
               className="mb-2.5 h-1.5 w-full cursor-pointer appearance-none rounded-full bg-[var(--bg-surface)] accent-[var(--accent)]"
@@ -377,6 +380,38 @@ export function RightPanel() {
               className="h-4 w-4 rounded accent-[var(--accent)]"
             />
           </label>
+        )}
+
+        {studioMode === 'drawing' && (penType === 'highlighter' || penType === 'wiggle-highlighter') && (
+          <div className="mt-2.5 flex items-center justify-between gap-2">
+            <span className="text-[11px] text-[var(--text-secondary)]">Tip</span>
+            <div className="grid grid-cols-2 gap-0.5 rounded-md bg-[var(--bg-surface)] p-0.5">
+              <button
+                type="button"
+                onClick={() => setHighlighterTip('round')}
+                className={`h-6 rounded px-2 text-[11px] font-medium transition-colors ${
+                  highlighterTip === 'round'
+                    ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+                title="Smooth rounded highlighter tip"
+              >
+                Round
+              </button>
+              <button
+                type="button"
+                onClick={() => setHighlighterTip('square')}
+                className={`h-6 rounded px-2 text-[11px] font-medium transition-colors ${
+                  highlighterTip === 'square'
+                    ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+                title="Flat square chisel highlighter tip"
+              >
+                Square
+              </button>
+            </div>
+          </div>
         )}
 
         <div className="mt-2.5 flex items-center justify-between gap-2">

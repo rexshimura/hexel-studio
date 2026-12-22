@@ -16,6 +16,7 @@ import {
   type PaperStyle,
   type ProjectSummary,
   type StudioMode,
+  type WiggleStroke,
 } from '@/types'
 
 export const PROJECT_EXTENSION = '.spritestudio'
@@ -65,6 +66,7 @@ export interface ProjectFileData {
   activeLayerId: string
   frames: FrameMeta[]
   layerPngs: Record<string, string>
+  wiggleStrokes?: WiggleStroke[]
   thumbnail?: string
   updatedAt: number
   /** Local-only IndexedDB owner tag so signed-in account projects stay hidden after logout. */
@@ -150,6 +152,7 @@ export function serializeProject(): ProjectFileData {
     activeLayerId: s.activeLayerId,
     frames: s.frames,
     layerPngs,
+    ...(s.wiggleStrokes.length > 0 ? { wiggleStrokes: s.wiggleStrokes } : {}),
     thumbnail,
     updatedAt: Date.now(),
   }
@@ -215,6 +218,7 @@ export async function deserializeProject(data: ProjectFileData): Promise<void> {
     projectName: name,
     studioMode,
     paperStyle,
+    wiggleStrokes: Array.isArray(data.wiggleStrokes) ? data.wiggleStrokes : [],
     tool: 'pencil',
     brushMode: studioMode === 'drawing' ? 'smooth' : 'pixel',
     brushSize: studioMode === 'drawing' ? 3 : 2,

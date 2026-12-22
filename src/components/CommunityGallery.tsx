@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Check,
   ChevronDown,
@@ -14,10 +14,13 @@ import {
   Search,
   Sun,
   Trash2,
+  Undo2,
   X,
 } from 'lucide-react'
 import { AnimatedPostPreview } from '@/components/AnimatedPostPreview'
 import type { UserProfile } from '@/components/AuthModal'
+import { DailyLoginButton } from '@/components/DailyLoginModal'
+import { GlideSelect } from '@/components/GlideSelect'
 import { HexTokenBadge } from '@/components/HexTokenBadge'
 import { NotificationsBell } from '@/components/NotificationsBell'
 import { PostComments } from '@/components/PostComments'
@@ -32,7 +35,7 @@ import {
   type CommunityPost,
   type CommunityPostMode,
 } from '@/io/communityPosts'
-import { getPublicProfilesMap, type PublicProfile } from '@/io/notificationsAndProfiles'
+import { getPublicProfilesMap, listFollowers, listFollowing, type PublicProfile } from '@/io/notificationsAndProfiles'
 import { useEditorStore } from '@/store/useEditorStore'
 import { getBorderOverlayStyle, useBorderConfig } from '@/utils/profileCosmetics'
 
@@ -64,8 +67,8 @@ interface CommunityGalleryProps {
   onCreateNew: () => void
 }
 
-type ModeFilter = 'all' | CommunityPostMode
-type SortMode = 'newest' | 'popular'
+type ModeFilter = 'all' | CommunityPostMode | 'squiggly'
+type SortMode = 'newest' | 'oldest' | 'popular' | 'frames'
 
 export function CommunityGallery({
   user,
@@ -86,12 +89,16 @@ export function CommunityGallery({
 
   const [posts, setPosts] = useState<CommunityPost[]>([])
   const [authorProfiles, setAuthorProfiles] = useState<Record<string, PublicProfile>>({})
+  const [mutualEntries, setMutualEntries] = useState<Array<{ uid: string; name: string; avatar: string }>>([])
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [modeFilter, setModeFilter] = useState<ModeFilter>('all')
+  const [authorFilter, setAuthorFilter] = useState<string>('all')
   const [sortMode, setSortMode] = useState<SortMode>('newest')
   const [searchQuery, setSearchQuery] = useState('')
+  const [searchOpen, setSearchOpen] = useState(false)
+  const searchInputRef = useRef<HTMLInputElement>(null)
   const [selectedPost, setSelectedPost] = useState<CommunityPost | null>(null)
   const [expandedPost, setExpandedPost] = useState<CommunityPost | null>(null)
   const [editingPost, setEditingPost] = useState(false)
@@ -176,10 +183,103 @@ export function CommunityGallery({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [selectedPost, expandedPost])
 
+  useEffect(() => {
+    if (!user?.uid) {
+      setMutualEntries([])
+      return
+    }
+    let cancelled = false
+    void Promise.all([listFollowers(user.uid), listFollowing(user.uid)])
+      .then(([followers, following]) => {
+        if (cancelled) return
+        const followerSet = new Set(followers.map((f) => f.uid))
+        const mutuals = following
+          .filter((f) => followerSet.has(f.uid))
+          .map((f) => ({
+            uid: f.uid,
+            name: f.name || 'Creator',
+            avatar: f.photoURL || '',
+          }))
+        setMutualEntries(mutuals)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [user?.uid])
+
+  const authorOptions = useMemo(() => {
+    const map = new Map<string, { name: string; avatar: string }>()
+    // Seed with signed-in user and mutuals first so up to 3 mutuals always show under yours
+    if (user?.uid) {
+      const myProf = authorProfiles[user.uid]
+      map.set(user.uid, {
+        name: myProf?.name || user.name || 'You',
+        avatar: myProf?.photoURL || user.photoURL || '',
+      })
+    }
+    for (const m of mutualEntries) {
+      const prof = authorProfiles[m.uid]
+      map.set(m.uid, {
+        name: prof?.name || m.name,
+        avatar: prof?.photoURL || m.avatar,
+      })
+    }
+    for (const p of posts) {
+      if (!map.has(p.authorUid)) {
+        const prof = authorProfiles[p.authorUid]
+        map.set(p.authorUid, {
+          name: prof?.name || p.authorName || 'Creator',
+          avatar: prof?.photoURL || p.authorPhotoURL || '',
+        })
+      }
+    }
+
+    const mutualSet = new Set(mutualEntries.map((m) => m.uid))
+    const myEntry =
+      user?.uid && map.has(user.uid)
+        ? [{ value: user.uid, label: map.get(user.uid)!.name, avatar: map.get(user.uid)!.avatar, isMutual: true }]
+        : []
+    const topMutuals = mutualEntries
+      .slice(0, 3)
+      .map((m) => ({
+        value: m.uid,
+        label: map.get(m.uid)?.name || m.name,
+        avatar: map.get(m.uid)?.avatar || m.avatar,
+        isMutual: true,
+      }))
+    const topMutualSet = new Set(topMutuals.map((m) => m.value))
+    const rest = Array.from(map.entries())
+      .filter(([uid]) => uid !== user?.uid && !topMutualSet.has(uid))
+      .map(([uid, info]) => ({
+        value: uid,
+        label: info.name,
+        avatar: info.avatar,
+        isMutual: false,
+        _isAlsoMutual: mutualSet.has(uid),
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label))
+      .map(({ _isAlsoMutual: _, ...item }) => item)
+
+    return [
+      { value: 'all', label: 'All creators', alwaysShow: true },
+      ...myEntry,
+      ...topMutuals,
+      ...rest,
+    ]
+  }, [posts, authorProfiles, mutualEntries, user?.uid, user?.name, user?.photoURL])
+
   const filteredPosts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
     const filtered = posts.filter((p) => {
-      if (modeFilter !== 'all' && p.studioMode !== modeFilter) return false
+      if (modeFilter === 'squiggly') {
+        if (!(p.studioMode === 'drawing' && (p.frameThumbnails?.length ?? 0) > 1)) return false
+      } else if (modeFilter !== 'all' && p.studioMode !== modeFilter) {
+        return false
+      }
+      if (authorFilter !== 'all' && p.authorUid !== authorFilter) {
+        return false
+      }
       if (
         q &&
         !p.title.toLowerCase().includes(q) &&
@@ -193,8 +293,14 @@ export function CommunityGallery({
     if (sortMode === 'popular') {
       return [...filtered].sort((a, b) => b.likeCount - a.likeCount || b.createdAt - a.createdAt)
     }
+    if (sortMode === 'oldest') {
+      return [...filtered].sort((a, b) => a.createdAt - b.createdAt)
+    }
+    if (sortMode === 'frames') {
+      return [...filtered].sort((a, b) => b.frameCount - a.frameCount || b.createdAt - a.createdAt)
+    }
     return filtered
-  }, [posts, modeFilter, sortMode, searchQuery])
+  }, [posts, modeFilter, authorFilter, sortMode, searchQuery])
 
   const handleToggleLike = async (post: CommunityPost) => {
     if (!isSignedIn) {
@@ -247,10 +353,79 @@ export function CommunityGallery({
     }
   }
 
-  const handleDelete = async (post: CommunityPost) => {
-    await deleteCommunityPost(post.id).catch(() => {})
-    setPosts((prev) => prev.filter((p) => p.id !== post.id))
-    if (selectedPost?.id === post.id) setSelectedPost(null)
+  const [pendingDeletePost, setPendingDeletePost] = useState<CommunityPost | null>(null)
+  const [undoPostToast, setUndoPostToast] = useState<{
+    id: number
+    post: CommunityPost
+    index: number
+  } | null>(null)
+  const deleteTimerRef = useRef<number | null>(null)
+  const pendingCommitPostRef = useRef<CommunityPost | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (deleteTimerRef.current !== null) {
+        window.clearTimeout(deleteTimerRef.current)
+        deleteTimerRef.current = null
+      }
+      if (pendingCommitPostRef.current) {
+        void deleteCommunityPost(pendingCommitPostRef.current.id).catch(() => {})
+        pendingCommitPostRef.current = null
+      }
+    }
+  }, [])
+
+  const handleDelete = (post: CommunityPost) => {
+    setPendingDeletePost(post)
+  }
+
+  const handleConfirmDelete = () => {
+    if (!pendingDeletePost) return
+    const target = pendingDeletePost
+    setPendingDeletePost(null)
+
+    // If another post was waiting on its fuse timer, commit it immediately
+    if (deleteTimerRef.current !== null) {
+      window.clearTimeout(deleteTimerRef.current)
+      deleteTimerRef.current = null
+    }
+    if (pendingCommitPostRef.current && pendingCommitPostRef.current.id !== target.id) {
+      void deleteCommunityPost(pendingCommitPostRef.current.id).catch(() => {})
+    }
+
+    const index = posts.findIndex((p) => p.id === target.id)
+    setPosts((prev) => prev.filter((p) => p.id !== target.id))
+    if (selectedPost?.id === target.id) setSelectedPost(null)
+
+    pendingCommitPostRef.current = target
+    setUndoPostToast({ id: Date.now(), post: target, index })
+
+    deleteTimerRef.current = window.setTimeout(() => {
+      if (pendingCommitPostRef.current?.id === target.id) {
+        void deleteCommunityPost(target.id).catch(() => {})
+        pendingCommitPostRef.current = null
+      }
+      setUndoPostToast(null)
+      deleteTimerRef.current = null
+    }, 5000)
+  }
+
+  const handleUndoDelete = () => {
+    if (!undoPostToast) return
+    if (deleteTimerRef.current !== null) {
+      window.clearTimeout(deleteTimerRef.current)
+      deleteTimerRef.current = null
+    }
+    pendingCommitPostRef.current = null
+    const { post, index } = undoPostToast
+    setUndoPostToast(null)
+    setPosts((prev) => {
+      if (prev.some((p) => p.id === post.id)) return prev
+      const next = prev.slice()
+      const insertAt = index >= 0 && index <= next.length ? index : 0
+      next.splice(insertAt, 0, post)
+      return next
+    })
   }
 
   const startEditPost = (post: CommunityPost) => {
@@ -361,7 +536,10 @@ export function CommunityGallery({
           </button>
 
           {isSignedIn && user && (
-            <HexTokenBadge uid={user.uid} onClick={onOpenTokens} />
+            <>
+              <DailyLoginButton uid={user.uid} />
+              <HexTokenBadge uid={user.uid} onClick={onOpenTokens} />
+            </>
           )}
 
           <button
@@ -470,77 +648,101 @@ export function CommunityGallery({
       <main className="flex-1 overflow-y-auto px-6 py-8">
         <div className="mx-auto max-w-6xl">
           <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-baseline gap-3">
-              <h1 className="text-lg font-semibold tracking-tight text-[var(--text-primary)]">
+            <div className="flex items-baseline gap-2.5">
+              <h1 className="whitespace-nowrap text-lg font-semibold tracking-tight text-[var(--text-primary)]">
                 Community showcase
               </h1>
-              <span className="text-xs text-[var(--text-muted)]">
-                Published pixel art &amp; drawings
-              </span>
+              {!loading && (
+                <span className="text-xs tabular-nums text-[var(--text-muted)]">
+                  {filteredPosts.length} {filteredPosts.length === 1 ? 'post' : 'posts'}
+                </span>
+              )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] p-0.5">
-                {(['all', 'pixel', 'sprite', 'drawing', 'animation'] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setModeFilter(m)}
-                    className={`h-7 rounded-md px-2.5 text-xs font-medium transition-colors ${
-                      modeFilter === m
-                        ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
-                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {m === 'all' ? 'All' : COMMUNITY_MODE_LABELS[m]}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setSortMode('newest')}
-                  className={`h-7 rounded-md px-2.5 text-xs font-medium transition-colors ${
-                    sortMode === 'newest'
-                      ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  Newest
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSortMode('popular')}
-                  className={`h-7 rounded-md px-2.5 text-xs font-medium transition-colors ${
-                    sortMode === 'popular'
-                      ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  Most hearted
-                </button>
-              </div>
-
-              <div className="relative flex items-center">
-                <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search posts…"
-                  className="h-8 w-48 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] pr-7 pl-8 text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:border-[var(--accent)]"
-                />
-                {searchQuery && (
+            <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+              {/* Collapsible Search button -> expands inline on click */}
+              {searchOpen || searchQuery ? (
+                <div className="relative flex items-center">
+                  <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" />
+                  <input
+                    ref={searchInputRef}
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape' && !searchQuery) {
+                        setSearchOpen(false)
+                      }
+                    }}
+                    placeholder="Search posts…"
+                    className="h-8 w-44 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-panel)] pr-7 pl-8 text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] sm:w-52"
+                  />
                   <button
                     type="button"
-                    onClick={() => setSearchQuery('')}
-                    className="absolute right-1.5 flex h-5 w-5 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
+                    onClick={() => {
+                      setSearchQuery('')
+                      setSearchOpen(false)
+                    }}
+                    aria-label="Close search"
+                    className="absolute right-1.5 flex h-5 w-5 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                   >
                     <X className="h-3 w-3" />
                   </button>
-                )}
-              </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchOpen(true)
+                    window.requestAnimationFrame(() => searchInputRef.current?.focus())
+                  }}
+                  title="Search posts"
+                  aria-label="Search posts"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                >
+                  <Search className="h-3.5 w-3.5" />
+                </button>
+              )}
+
+              <GlideSelect<ModeFilter>
+                value={modeFilter}
+                ariaLabel="Filter by category"
+                className="w-40"
+                options={[
+                  { value: 'all', label: 'All categories' },
+                  { value: 'pixel', label: 'Pixel Art' },
+                  { value: 'sprite', label: 'Pixel Sprite' },
+                  { value: 'drawing', label: 'Drawing' },
+                  { value: 'squiggly', label: 'Squiggly' },
+                  { value: 'animation', label: 'Animation' },
+                ]}
+                onChange={setModeFilter}
+              />
+
+              <GlideSelect
+                value={authorFilter}
+                ariaLabel="Filter by creator"
+                className="w-40"
+                menuClassName="w-60"
+                searchable
+                searchPlaceholder="Search creators…"
+                mutualsOnlyByDefault
+                options={authorOptions}
+                onChange={setAuthorFilter}
+              />
+
+              <GlideSelect<SortMode>
+                value={sortMode}
+                ariaLabel="Sort posts"
+                className="w-36"
+                options={[
+                  { value: 'newest', label: 'Newest' },
+                  { value: 'oldest', label: 'Oldest' },
+                  { value: 'popular', label: 'Most hearted' },
+                  { value: 'frames', label: 'Most frames' },
+                ]}
+                onChange={setSortMode}
+              />
             </div>
           </div>
 
@@ -563,29 +765,106 @@ export function CommunityGallery({
               ))}
             </div>
           ) : filteredPosts.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border)] py-16 text-center">
-              <Globe className="h-8 w-8 text-[var(--text-muted)]" />
-              <p className="mt-3 text-sm font-medium text-[var(--text-primary)]">
-                {posts.length === 0 ? 'No published works yet' : 'No matching posts'}
-              </p>
-              <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                {posts.length === 0
-                  ? 'Go to Projects and click Publish on any sprite or drawing to share it here.'
-                  : 'Try another filter or search term.'}
-              </p>
-              <button
-                type="button"
-                onClick={onGoProjects}
-                className="mt-4 h-9 rounded-lg bg-[var(--accent)] px-4 text-xs font-semibold text-white hover:bg-[var(--accent-hover)]"
-              >
-                Go to Projects
-              </button>
-            </div>
+            (() => {
+              const selectedAuthor =
+                authorFilter !== 'all'
+                  ? authorOptions.find((o) => o.value === authorFilter) ?? null
+                  : null
+              const hasActiveFilters =
+                modeFilter !== 'all' || authorFilter !== 'all' || searchQuery.trim().length > 0
+              const clearAllFilters = () => {
+                setModeFilter('all')
+                setAuthorFilter('all')
+                setSearchQuery('')
+                setSearchOpen(false)
+              }
+
+              return (
+                <div className="flex flex-col items-center justify-center px-6 py-24 text-center">
+                  {selectedAuthor ? (
+                    'avatar' in selectedAuthor && selectedAuthor.avatar ? (
+                      <img
+                        src={selectedAuthor.avatar}
+                        alt={selectedAuthor.label}
+                        referrerPolicy="no-referrer"
+                        className="h-14 w-14 rounded-full border border-[var(--border-strong)] object-cover"
+                      />
+                    ) : (
+                      <span className="flex h-14 w-14 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] text-lg font-semibold text-[var(--text-primary)]">
+                        {selectedAuthor.label.charAt(0).toUpperCase()}
+                      </span>
+                    )
+                  ) : (
+                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-muted)]">
+                      {posts.length === 0 ? (
+                        <Globe className="h-5 w-5" />
+                      ) : (
+                        <Search className="h-5 w-5" />
+                      )}
+                    </div>
+                  )}
+
+                  <h2 className="mt-4 text-sm font-semibold tracking-tight text-[var(--text-primary)]">
+                    {posts.length === 0
+                      ? 'No published works yet'
+                      : selectedAuthor
+                        ? `${selectedAuthor.label} hasn’t posted here yet`
+                        : 'No matching posts'}
+                  </h2>
+
+                  <p className="mt-1.5 max-w-[42ch] text-xs leading-relaxed text-[var(--text-muted)]">
+                    {posts.length === 0
+                      ? 'Open Projects and publish any sprite or drawing to share it with the community.'
+                      : searchQuery.trim()
+                        ? `Nothing matched “${searchQuery.trim()}”. Try a different keyword or reset your filters.`
+                        : selectedAuthor && modeFilter !== 'all'
+                          ? `No ${modeFilter === 'squiggly' ? 'Squiggly' : COMMUNITY_MODE_LABELS[modeFilter]} posts from ${selectedAuthor.label}.`
+                          : selectedAuthor
+                            ? 'Check back later or clear the filter to browse other creators.'
+                            : 'Try switching categories or resetting your active filters.'}
+                  </p>
+
+                  <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+                    {hasActiveFilters && posts.length > 0 ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={clearAllFilters}
+                          className="h-9 rounded-lg bg-[var(--accent)] px-4 text-xs font-semibold text-white transition-colors hover:bg-[var(--accent-hover)]"
+                        >
+                          Clear filters
+                        </button>
+                        {selectedAuthor && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenUserProfile(selectedAuthor.value)}
+                            className="h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-panel)] px-4 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+                          >
+                            View profile
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={onGoProjects}
+                        className="h-9 rounded-lg bg-[var(--accent)] px-4 text-xs font-semibold text-white transition-colors hover:bg-[var(--accent-hover)]"
+                      >
+                        Go to Projects
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )
+            })()
           ) : (
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
               {filteredPosts.map((post, index) => {
                 const isDrawing = post.studioMode === 'drawing' || post.studioMode === 'animation'
-                const isAnimated = post.studioMode === 'sprite' || post.studioMode === 'animation'
+                const isAnimated =
+                  post.studioMode === 'sprite' ||
+                  post.studioMode === 'animation' ||
+                  (post.frameThumbnails?.length ?? 0) > 1
                 const liked = likedIds.has(post.id)
                 const canDelete = Boolean(
                   isSignedIn && (post.authorUid === user?.uid || isAdmin)
@@ -618,9 +897,16 @@ export function CommunityGallery({
                         alt={post.title}
                         className="aspect-square w-full"
                       />
-                      <span className="absolute top-2 left-2 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                        {COMMUNITY_MODE_LABELS[post.studioMode]}
-                      </span>
+                      <div className="absolute top-2 left-2 flex items-center gap-1">
+                        <span className="rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                          {COMMUNITY_MODE_LABELS[post.studioMode]}
+                        </span>
+                        {post.studioMode === 'drawing' && (post.frameThumbnails?.length ?? 0) > 1 && (
+                          <span className="animate-squiggle-tag rounded-md bg-[var(--accent)] px-1.5 py-0.5 text-[10px] font-semibold text-white shadow-sm">
+                            Squiggly
+                          </span>
+                        )}
+                      </div>
                       {canDelete && (
                         <button
                           type="button"
@@ -773,7 +1059,8 @@ export function CommunityGallery({
                   fps={selectedPost.fps}
                   animate={
                     selectedPost.studioMode === 'sprite' ||
-                    selectedPost.studioMode === 'animation'
+                    selectedPost.studioMode === 'animation' ||
+                    (selectedPost.frameThumbnails?.length ?? 0) > 1
                   }
                   isDrawing={
                     selectedPost.studioMode === 'drawing' ||
@@ -784,9 +1071,16 @@ export function CommunityGallery({
                   showCheckerOnHover={false}
                   className="h-72 p-6 md:h-96"
                 />
-                <span className="absolute top-3 left-3 rounded-md bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-white">
-                  {COMMUNITY_MODE_LABELS[selectedPost.studioMode]}
-                </span>
+                <div className="absolute top-3 left-3 flex items-center gap-1.5">
+                  <span className="rounded-md bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-white">
+                    {COMMUNITY_MODE_LABELS[selectedPost.studioMode]}
+                  </span>
+                  {selectedPost.studioMode === 'drawing' && (selectedPost.frameThumbnails?.length ?? 0) > 1 && (
+                    <span className="animate-squiggle-tag rounded-md bg-[var(--accent)] px-2 py-0.5 text-[10px] font-semibold text-white shadow-sm">
+                      Squiggly
+                    </span>
+                  )}
+                </div>
                 <div className="absolute top-3 right-3 flex items-center gap-1.5">
                   <button
                     type="button"
@@ -1037,7 +1331,8 @@ export function CommunityGallery({
               fps={expandedPost.fps}
               animate={
                 expandedPost.studioMode === 'sprite' ||
-                expandedPost.studioMode === 'animation'
+                expandedPost.studioMode === 'animation' ||
+                (expandedPost.frameThumbnails?.length ?? 0) > 1
               }
               isDrawing={
                 expandedPost.studioMode === 'drawing' ||
@@ -1058,6 +1353,108 @@ export function CommunityGallery({
             <span className="tabular-nums">
               {expandedPost.width}×{expandedPost.height} · {expandedPost.frameCount}f
             </span>
+          </div>
+        </div>
+      )}
+
+      {/* Delete showcase post confirmation modal */}
+      {pendingDeletePost && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
+          onClick={() => setPendingDeletePost(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Delete showcase post"
+            className="w-full max-w-sm rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                  Delete showcase post?
+                </h2>
+                <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+                  <span className="font-semibold text-[var(--text-primary)]">
+                    &ldquo;{pendingDeletePost.title}&rdquo;
+                  </span>{' '}
+                  will be removed from the Community showcase. You can undo right after deleting.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingDeletePost(null)}
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                aria-label="Cancel delete"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingDeletePost(null)}
+                className="h-9 rounded-lg border border-[var(--border)] px-3.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDelete}
+                className="flex h-9 items-center gap-1.5 rounded-lg bg-[#ef4444] px-4 text-xs font-semibold text-white hover:bg-[#dc2626]"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Undo delete toast with countdown fuse */}
+      {undoPostToast && (
+        <div
+          key={undoPostToast.id}
+          className="fixed bottom-5 left-1/2 z-50 w-[min(92vw,360px)] -translate-x-1/2 overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-2xl"
+        >
+          <div className="flex items-center justify-between gap-3 px-4 py-3">
+            <div className="min-w-0 text-xs text-[var(--text-primary)]">
+              Deleted{' '}
+              <span className="font-semibold">&ldquo;{undoPostToast.post.title}&rdquo;</span>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleUndoDelete}
+                className="flex h-7 items-center gap-1 rounded-md bg-[var(--accent)] px-2.5 text-xs font-semibold text-white hover:bg-[var(--accent-hover)]"
+              >
+                <Undo2 className="h-3 w-3" />
+                Undo
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (deleteTimerRef.current !== null) {
+                    window.clearTimeout(deleteTimerRef.current)
+                    deleteTimerRef.current = null
+                  }
+                  if (pendingCommitPostRef.current) {
+                    void deleteCommunityPost(pendingCommitPostRef.current.id).catch(() => {})
+                    pendingCommitPostRef.current = null
+                  }
+                  setUndoPostToast(null)
+                }}
+                className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                aria-label="Dismiss undo notification"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+          {/* Countdown fuse bar */}
+          <div className="h-1 w-full bg-[var(--bg-surface)]">
+            <div className="animate-fuse h-full w-full bg-[var(--accent)]" />
           </div>
         </div>
       )}

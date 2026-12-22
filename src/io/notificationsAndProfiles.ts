@@ -41,6 +41,8 @@ export interface PublicProfile {
   background: string
   updatedAt: number
   lastSeenAt?: number
+  drawStreak?: number
+  lastDrawDay?: string
 }
 
 export interface FollowEntry {
@@ -334,6 +336,8 @@ export async function getPublicProfile(uid: string): Promise<PublicProfile | nul
     background: typeof d.background === 'string' ? d.background : '',
     updatedAt: typeof d.updatedAt === 'number' ? d.updatedAt : 0,
     ...(typeof d.lastSeenAt === 'number' ? { lastSeenAt: d.lastSeenAt } : {}),
+    ...(typeof d.drawStreak === 'number' ? { drawStreak: d.drawStreak } : {}),
+    ...(typeof d.lastDrawDay === 'string' ? { lastDrawDay: d.lastDrawDay } : {}),
   }
 }
 
@@ -371,6 +375,8 @@ export function subscribeToPublicProfile(
         background: typeof d.background === 'string' ? d.background : '',
         updatedAt: typeof d.updatedAt === 'number' ? d.updatedAt : 0,
         ...(typeof d.lastSeenAt === 'number' ? { lastSeenAt: d.lastSeenAt } : {}),
+        ...(typeof d.drawStreak === 'number' ? { drawStreak: d.drawStreak } : {}),
+        ...(typeof d.lastDrawDay === 'string' ? { lastDrawDay: d.lastDrawDay } : {}),
       })
     },
     () => {}

@@ -11,6 +11,8 @@ interface AnimatedPostPreviewProps {
   alt: string
   className?: string
   showCheckerOnHover?: boolean
+  transparentBg?: boolean
+  pixelated?: boolean
 }
 
 export function AnimatedPostPreview({
@@ -22,6 +24,8 @@ export function AnimatedPostPreview({
   paperStyle,
   alt,
   className = '',
+  transparentBg = false,
+  pixelated,
 }: AnimatedPostPreviewProps) {
   const frames =
     animate && frameThumbnails && frameThumbnails.length > 1 ? frameThumbnails : null
@@ -39,20 +43,22 @@ export function AnimatedPostPreview({
 
   const src = frames ? frames[frameIndex % frames.length] : thumbnail
   const paperColor = PAPER_PRESETS.find((p) => p.id === paperStyle)?.color ?? '#faf6ee'
+  const showPaper = isDrawing && !transparentBg
+  const usePixelated = pixelated ?? !isDrawing
 
   return (
     <div
       className={`relative flex items-center justify-center overflow-hidden ${
-        isDrawing ? '' : 'checkerboard'
+        showPaper ? '' : transparentBg ? '' : 'checkerboard'
       } ${className}`}
-      style={isDrawing ? { backgroundColor: paperColor } : undefined}
+      style={showPaper ? { backgroundColor: paperColor } : undefined}
     >
       {src ? (
         <img
           src={src}
           alt={alt}
           className="relative h-full w-full object-contain"
-          style={{ imageRendering: isDrawing ? 'auto' : 'pixelated' }}
+          style={{ imageRendering: usePixelated ? 'pixelated' : 'auto' }}
         />
       ) : (
         <span className="relative text-xs text-[var(--text-muted)]">No preview</span>

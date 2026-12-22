@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Check,
   ChevronDown,
+  Flame,
   FolderKanban,
   Globe,
+  Image as ImageIcon,
   Link2,
   Maximize2,
   MessageSquare,
@@ -20,6 +22,7 @@ import { updateProfile } from 'firebase/auth'
 import { AnimatedPostPreview } from '@/components/AnimatedPostPreview'
 import type { UserProfile } from '@/components/AuthModal'
 import { CustomizeProfileModal } from '@/components/CustomizeProfileModal'
+import { DailyLoginButton } from '@/components/DailyLoginModal'
 import { HexTokenBadge } from '@/components/HexTokenBadge'
 import { NotificationsBell } from '@/components/NotificationsBell'
 import { PostComments } from '@/components/PostComments'
@@ -571,7 +574,10 @@ export function UserProfilePage({
 
         <div className="flex items-center gap-2">
           {isSignedIn && user && (
-            <HexTokenBadge uid={user.uid} onClick={onOpenTokens} />
+            <>
+              <DailyLoginButton uid={user.uid} />
+              <HexTokenBadge uid={user.uid} onClick={onOpenTokens} />
+            </>
           )}
           {onOpenFeedback && (
             <button
@@ -993,8 +999,9 @@ export function UserProfilePage({
                 </div>
               </div>
 
-              {/* Action buttons */}
-              <div className="flex shrink-0 items-center gap-2">
+              {/* Action buttons + Streak pill */}
+              <div className="flex shrink-0 flex-col items-start gap-2 sm:items-end">
+                <div className="flex items-center gap-2">
                 {isOwnProfile && (
                   <button
                     type="button"
@@ -1059,6 +1066,17 @@ export function UserProfilePage({
                   )}
                   <span>{copiedLink ? 'Copied' : 'Share'}</span>
                 </button>
+                </div>
+
+                {!loading && (publicProfile?.drawStreak ?? 0) > 0 && (
+                  <span
+                    className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold tabular-nums text-amber-600 dark:text-amber-400"
+                    title="Consecutive days drawing or creating in Hexel"
+                  >
+                    <Flame className="h-3 w-3 shrink-0" />
+                    <span>{publicProfile?.drawStreak}-day streak</span>
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -1105,16 +1123,62 @@ export function UserProfilePage({
               ))}
             </div>
           ) : filteredPosts.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[var(--border)] py-16 text-center text-xs text-[var(--text-muted)]">
-              {posts.length === 0
-                ? `${displayName} hasn't published anything yet.`
-                : 'No posts in this category.'}
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/90 px-6 py-16 text-center backdrop-blur-md">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-muted)]">
+                <ImageIcon className="h-5 w-5" />
+              </div>
+              <h3 className="mt-4 text-sm font-semibold text-[var(--text-primary)]">
+                {posts.length === 0
+                  ? 'No published works yet'
+                  : `No ${COMMUNITY_MODE_LABELS[modeFilter as keyof typeof COMMUNITY_MODE_LABELS] ?? modeFilter} posts`}
+              </h3>
+              <p className="mt-1 max-w-xs text-xs leading-relaxed text-[var(--text-muted)]">
+                {posts.length === 0
+                  ? isOwnProfile
+                    ? 'Publish pixel art, sprites, or drawings from your projects to showcase them here.'
+                    : `${displayName} hasn’t shared any artwork on Hexel yet.`
+                  : 'Try switching categories to see more published works.'}
+              </p>
+              <div className="mt-5 flex items-center gap-2">
+                {posts.length === 0 ? (
+                  isOwnProfile ? (
+                    <button
+                      type="button"
+                      onClick={onGoProjects}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[var(--accent-hover)]"
+                    >
+                      <FolderKanban className="h-3.5 w-3.5" />
+                      <span>Open Projects</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={onGoCommunity}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+                    >
+                      <Globe className="h-3.5 w-3.5" />
+                      <span>Browse Community</span>
+                    </button>
+                  )
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setModeFilter('all')}
+                    className="inline-flex h-8 items-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+                  >
+                    Show all
+                  </button>
+                )}
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
               {filteredPosts.map((post, index) => {
                 const isDrawing = post.studioMode === 'drawing' || post.studioMode === 'animation'
-                const isAnimated = post.studioMode === 'sprite' || post.studioMode === 'animation'
+                const isAnimated =
+                  post.studioMode === 'sprite' ||
+                  post.studioMode === 'animation' ||
+                  (post.frameThumbnails?.length ?? 0) > 1
                 const liked = likedIds.has(post.id)
 
                 return (
@@ -1319,7 +1383,8 @@ export function UserProfilePage({
                   fps={selectedPost.fps}
                   animate={
                     selectedPost.studioMode === 'sprite' ||
-                    selectedPost.studioMode === 'animation'
+                    selectedPost.studioMode === 'animation' ||
+                    (selectedPost.frameThumbnails?.length ?? 0) > 1
                   }
                   isDrawing={
                     selectedPost.studioMode === 'drawing' ||
@@ -1444,7 +1509,8 @@ export function UserProfilePage({
               fps={expandedPost.fps}
               animate={
                 expandedPost.studioMode === 'sprite' ||
-                expandedPost.studioMode === 'animation'
+                expandedPost.studioMode === 'animation' ||
+                (expandedPost.frameThumbnails?.length ?? 0) > 1
               }
               isDrawing={
                 expandedPost.studioMode === 'drawing' ||

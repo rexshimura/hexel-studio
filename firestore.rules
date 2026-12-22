@@ -11,10 +11,11 @@ service cloud.firestore {
     // Document ID: userId (string, matches `uid` field)
     // Access: Owner or verified admin can read; owner can create (hexTokens omitted or 0,
     //         ownedItems omitted or empty); owner can update profile fields without changing
-    //         hexTokens/ownedItems, or spend hexTokens (cannot increase) and append to
-    //         ownedItems, or atomically claim an unclaimed system gift notification via
-    //         writeBatch (lastClaimedGiftId); verified admin can update hexTokens/ownedItems
-    //         on any user doc; admin can delete.
+    //         hexTokens/ownedItems/lastDailyClaimDay/loginStreak, or spend hexTokens (cannot
+    //         increase) and append to ownedItems, or claim their daily login reward once per
+    //         day (lastDailyClaimDay/loginStreak/hexTokens), or atomically claim an unclaimed
+    //         system gift notification via writeBatch (lastClaimedGiftId); verified admin can
+    //         update hexTokens/ownedItems on any user doc; admin can delete.
     //
     // Fields:
     //   - uid: string (required, immutable, must equal userId, 1..128 chars)
@@ -24,9 +25,13 @@ service cloud.firestore {
     //   - projectCount: number (required, 0..10000)
     //   - lastSeenAt: number (required, > 0 epoch ms timestamp)
     //   - createdAt: number (required, immutable, > 0 epoch ms timestamp)
-    //   - hexTokens: number (optional, 0..10000000; owners cannot self-grant or increase except via verified gift claim)
+    //   - hexTokens: number (optional, 0..10000000; owners cannot self-grant or increase except via verified gift/daily claim)
     //   - ownedItems: list (optional, 0..200 items; owners can only append or claim a verified gift item)
     //   - lastClaimedGiftId: string (optional, 0..128 chars; used to bind atomic gift claims)
+    //   - lastDailyClaimDay: string (optional, 0..16 chars; YYYY-MM-DD when claiming daily reward)
+    //   - loginStreak: number (optional, 0..100000; incremented via daily reward claim)
+    //   - lastDrawDay: string (optional, 0..16 chars; YYYY-MM-DD of last drawing activity)
+    //   - drawStreak: number (optional, 0..100000; consecutive drawing days)
     //
     // Collection: publicProfiles/{userId}
     // Document ID: userId (string, matches `uid` field)
@@ -45,6 +50,8 @@ service cloud.firestore {
     //   - background: string (optional, 0..64 chars)
     //   - badges: list (optional, 0..10 items; owner may only grant 'alpha' during active event)
     //   - lastSeenAt: number (optional, > 0 epoch ms timestamp)
+    //   - drawStreak: number (optional, 0..100000)
+    //   - lastDrawDay: string (optional, 0..16 chars)
     //   - updatedAt: number (required, > 0 epoch ms timestamp)
     //
     // Collection: publicProfiles/{userId}/followers/{followerId}
@@ -189,8 +196,8 @@ service cloud.firestore {
     //   - createdAt: number (required, immutable, > 0 epoch ms timestamp)
     //
     // Collection: config/{docId}
-    // Document ID: 'events' | 'borders'
-    // Access: Public read for `events` and `borders`; verified admin only for create, update, and delete.
+    // Document ID: 'events' | 'borders' | 'dailyRewards'
+    // Access: Public read for `events`, `borders`, and `dailyRewards`; verified admin only for create, update, and delete.
     //
     // Fields (for `events`):
     //   - alphaBadgeEventActive: bool (required)
@@ -202,6 +209,15 @@ service cloud.firestore {
     //   - hiddenBorderIds: list (optional, max 64 items; IDs of avatar borders hidden from users)
     //   - borderPrices: map (optional, size <= 64; expected shape { [borderId]: number Hex Token price })
     //   - itemMeta: map (optional, size <= 64; per-item percentage discounts and not-for-sale flags/reasons)
+    //   - updatedAt: number (required, > 0 epoch ms timestamp)
+    //
+    // Fields (for `dailyRewards`):
+    //   - enabled: bool (required)
+    //   - days: list (required, exactly 7 numbers, each 0..100000)
+    //   - day7Gift: map (optional; keys 'kind' | 'itemId' | 'label' | 'day'; kind required string in
+    //               'tokens' | 'border' | 'banner' | 'background'; itemId optional string
+    //               0..128 chars; label optional string 0..80 chars; day optional number 1..7)
+    //   - dayGifts: list (optional, exactly 7 maps; each item matches `day7Gift` shape)
     //   - updatedAt: number (required, > 0 epoch ms timestamp)
     //
     // Collection: chats/{chatId}
@@ -382,7 +398,11 @@ service cloud.firestore {
         'createdAt',
         'hexTokens',
         'ownedItems',
-        'lastClaimedGiftId'
+        'lastClaimedGiftId',
+        'lastDailyClaimDay',
+        'loginStreak',
+        'lastDrawDay',
+        'drawStreak'
       ];
 
       let requiredFields = [
@@ -394,18 +414,22 @@ service cloud.firestore {
         'createdAt'
       ];
 
-      return hasOnlyAllowedFields(allowedFields) &&
-        hasRequiredFields(requiredFields) &&
-        isValidString(data.uid, 1, 128) && data.uid == userId &&
-        isValidString(data.name, 1, 120) &&
-        isValidString(data.email, 0, 200) &&
-        (!('photoURL' in data) || isValidString(data.photoURL, 0, 1000)) &&
+      return data.keys().hasOnly(allowedFields) &&
+        data.keys().hasAll(requiredFields) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.email is string && data.email.size() <= 200 &&
+        (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 1000)) &&
         data.projectCount is number && data.projectCount >= 0 && data.projectCount <= 10000 &&
         data.lastSeenAt is number && data.lastSeenAt > 0 &&
         data.createdAt is number && data.createdAt > 0 &&
         (!('hexTokens' in data) || (data.hexTokens is number && data.hexTokens >= 0 && data.hexTokens <= 10000000)) &&
         (!('ownedItems' in data) || (data.ownedItems is list && data.ownedItems.size() <= 200)) &&
-        (!('lastClaimedGiftId' in data) || isValidString(data.lastClaimedGiftId, 0, 128));
+        (!('lastClaimedGiftId' in data) || (data.lastClaimedGiftId is string && data.lastClaimedGiftId.size() <= 128)) &&
+        (!('lastDailyClaimDay' in data) || (data.lastDailyClaimDay is string && data.lastDailyClaimDay.size() <= 16)) &&
+        (!('loginStreak' in data) || (data.loginStreak is number && data.loginStreak >= 0 && data.loginStreak <= 100000)) &&
+        (!('lastDrawDay' in data) || (data.lastDrawDay is string && data.lastDrawDay.size() <= 16)) &&
+        (!('drawStreak' in data) || (data.drawStreak is number && data.drawStreak >= 0 && data.drawStreak <= 100000));
     }
 
     function isValidOwnerHexTokenUpdate() {
@@ -495,6 +519,70 @@ service cloud.firestore {
         isValidGiftClaimDoc(userId, request.resource.data.lastClaimedGiftId);
     }
 
+    function isValidDailyRewardClaimAmount(prevTokens, nextTokens, dayIndex, affected) {
+      let configPath = /databases/$(database)/documents/config/dailyRewards;
+      let existsConfig = exists(configPath);
+      let cfg = existsConfig ? get(configPath).data : {};
+      let rewardCap = (existsConfig && 'days' in cfg && cfg.days is list && cfg.days.size() == 7) ? cfg.days[dayIndex] : 75;
+      let expectedMax = (prevTokens + rewardCap > 10000000) ? 10000000 : (prevTokens + rewardCap);
+      let hasDayGifts = existsConfig && 'dayGifts' in cfg && cfg.dayGifts is list && cfg.dayGifts.size() == 7;
+      let gift = (hasDayGifts && cfg.dayGifts[dayIndex] is map) ? cfg.dayGifts[dayIndex] : {};
+      let prevOwned = ('ownedItems' in resource.data && resource.data.ownedItems is list) ? resource.data.ownedItems : [];
+
+      return (!existsConfig || (cfg.enabled != false && 'days' in cfg && cfg.days is list && cfg.days.size() == 7)) &&
+        nextTokens >= prevTokens &&
+        nextTokens <= expectedMax &&
+        (
+          !('ownedItems' in affected) || (
+            hasDayGifts &&
+            'kind' in gift && gift.kind is string &&
+            'itemId' in gift && gift.itemId is string && gift.itemId.size() > 0 && gift.itemId.size() <= 64 &&
+            gift.kind in ['border', 'banner', 'background'] &&
+            'ownedItems' in request.resource.data &&
+            request.resource.data.ownedItems is list &&
+            request.resource.data.ownedItems.size() <= 200 &&
+            request.resource.data.ownedItems.size() == prevOwned.size() + 1 &&
+            request.resource.data.ownedItems.hasAll(prevOwned) &&
+            (
+              (gift.kind == 'border' && (('border:' + gift.itemId) in request.resource.data.ownedItems) && !(('border:' + gift.itemId) in prevOwned)) ||
+              (gift.kind == 'banner' && (('banner:' + gift.itemId) in request.resource.data.ownedItems) && !(('banner:' + gift.itemId) in prevOwned)) ||
+              (gift.kind == 'background' && (('bg:' + gift.itemId) in request.resource.data.ownedItems) && !(('bg:' + gift.itemId) in prevOwned))
+            )
+          )
+        );
+    }
+
+    function isValidOwnerDailyRewardClaim() {
+      let affected = request.resource.data.diff(resource.data).affectedKeys();
+      let prevStreak = ('loginStreak' in resource.data && resource.data.loginStreak is number)
+        ? resource.data.loginStreak
+        : 0;
+      let prevTokens = ('hexTokens' in resource.data && resource.data.hexTokens is number)
+        ? resource.data.hexTokens
+        : 0;
+      let nextTokens = ('hexTokens' in request.resource.data && request.resource.data.hexTokens is number)
+        ? request.resource.data.hexTokens
+        : prevTokens;
+      let dayIndex = ('loginStreak' in request.resource.data &&
+          request.resource.data.loginStreak is int &&
+          request.resource.data.loginStreak >= 1)
+        ? ((request.resource.data.loginStreak - 1) % 7)
+        : 0;
+
+      return affected.hasOnly(['hexTokens', 'ownedItems', 'lastDailyClaimDay', 'loginStreak']) &&
+        'lastDailyClaimDay' in request.resource.data &&
+        request.resource.data.lastDailyClaimDay is string &&
+        request.resource.data.lastDailyClaimDay.size() == 10 &&
+        request.resource.data.lastDailyClaimDay.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        (!('lastDailyClaimDay' in resource.data) ||
+          request.resource.data.lastDailyClaimDay > resource.data.lastDailyClaimDay) &&
+        'loginStreak' in request.resource.data &&
+        request.resource.data.loginStreak is int &&
+        request.resource.data.loginStreak >= 1 &&
+        request.resource.data.loginStreak <= prevStreak + 1 &&
+        isValidDailyRewardClaimAmount(prevTokens, nextTokens, dayIndex, affected);
+    }
+
     function isValidPublicProfile(data, userId) {
       let allowedFields = [
         'uid',
@@ -507,6 +595,8 @@ service cloud.firestore {
         'background',
         'badges',
         'lastSeenAt',
+        'drawStreak',
+        'lastDrawDay',
         'updatedAt'
       ];
 
@@ -528,6 +618,8 @@ service cloud.firestore {
         (!('background' in data) || isValidString(data.background, 0, 64)) &&
         (!('badges' in data) || (data.badges is list && data.badges.size() <= 10)) &&
         (!('lastSeenAt' in data) || (data.lastSeenAt is number && data.lastSeenAt > 0)) &&
+        (!('drawStreak' in data) || (data.drawStreak is number && data.drawStreak >= 0 && data.drawStreak <= 100000)) &&
+        (!('lastDrawDay' in data) || isValidString(data.lastDrawDay, 0, 16)) &&
         data.updatedAt is number && data.updatedAt > 0;
     }
 
@@ -548,6 +640,18 @@ service cloud.firestore {
         (!('hiddenBorderIds' in data) || (data.hiddenBorderIds is list && data.hiddenBorderIds.size() <= 64)) &&
         (!('borderPrices' in data) || (data.borderPrices is map && data.borderPrices.size() <= 64)) &&
         (!('itemMeta' in data) || (data.itemMeta is map && data.itemMeta.size() <= 64)) &&
+        data.updatedAt is number &&
+        data.updatedAt > 0;
+    }
+
+    function isValidDailyRewardsConfig(data) {
+      return data.keys().hasOnly(['enabled', 'days', 'day7Gift', 'dayGifts', 'updatedAt']) &&
+        data.keys().hasAll(['enabled', 'days', 'updatedAt']) &&
+        data.enabled is bool &&
+        data.days is list &&
+        data.days.size() == 7 &&
+        (!('day7Gift' in data) || (data.day7Gift is map && data.day7Gift.kind in ['tokens', 'border', 'banner', 'background'])) &&
+        (!('dayGifts' in data) || (data.dayGifts is list && data.dayGifts.size() == 7)) &&
         data.updatedAt is number &&
         data.updatedAt > 0;
     }
@@ -909,19 +1013,22 @@ service cloud.firestore {
         (!('hexTokens' in request.resource.data) || request.resource.data.hexTokens == 0) &&
         (!('ownedItems' in request.resource.data) || request.resource.data.ownedItems.size() == 0);
 
-      allow update: if (isAdmin() &&
-          isValidUserProfile(request.resource.data, userId) &&
-          areImmutableFieldsUnchanged(['uid', 'createdAt'])) ||
-        (isOwner(userId) &&
-          isValidUserProfile(request.resource.data, userId) &&
-          areImmutableFieldsUnchanged(['uid', 'createdAt', 'lastClaimedGiftId']) &&
-          isValidOwnerHexTokenUpdate()) ||
-        (isOwner(userId) &&
-          isValidUserProfile(request.resource.data, userId) &&
-          areImmutableFieldsUnchanged(['uid', 'createdAt']) &&
-          'lastClaimedGiftId' in request.resource.data &&
-          (!('lastClaimedGiftId' in resource.data) || request.resource.data.lastClaimedGiftId != resource.data.lastClaimedGiftId) &&
-          isValidOwnerGiftClaimUpdate(userId));
+      allow update: if isValidUserProfile(request.resource.data, userId) &&
+        areImmutableFieldsUnchanged(['uid', 'createdAt']) &&
+        (
+          isAdmin() ||
+          (isOwner(userId) &&
+            (
+              (areImmutableFieldsUnchanged(['lastClaimedGiftId', 'lastDailyClaimDay', 'loginStreak']) &&
+                isValidOwnerHexTokenUpdate()) ||
+              (areImmutableFieldsUnchanged(['lastDailyClaimDay', 'loginStreak']) &&
+                'lastClaimedGiftId' in request.resource.data &&
+                (!('lastClaimedGiftId' in resource.data) || request.resource.data.lastClaimedGiftId != resource.data.lastClaimedGiftId) &&
+                isValidOwnerGiftClaimUpdate(userId)) ||
+              isValidOwnerDailyRewardClaim()
+            )
+          )
+        );
 
       allow delete: if isAdmin();
     }
@@ -1149,16 +1256,19 @@ service cloud.firestore {
     // ===============================================================
 
     match /config/{docId} {
-      // Public read so landing/app knows whether the Alpha Badge Event is active
-      // and loads admin-configured avatar border transforms.
-      allow read: if docId == 'events' || docId == 'borders';
+      // Public read so landing/app knows whether the Alpha Badge Event is active,
+      // loads admin-configured avatar border transforms, and reads daily login rewards.
+      allow read: if docId == 'events' || docId == 'borders' || docId == 'dailyRewards';
 
       allow create, update: if (docId == 'events' &&
           isAdmin() &&
           isValidEventConfig(request.resource.data)) ||
         (docId == 'borders' &&
           isAdmin() &&
-          isValidBorderConfig(request.resource.data));
+          isValidBorderConfig(request.resource.data)) ||
+        (docId == 'dailyRewards' &&
+          isAdmin() &&
+          isValidDailyRewardsConfig(request.resource.data));
 
       allow delete: if isAdmin();
     }

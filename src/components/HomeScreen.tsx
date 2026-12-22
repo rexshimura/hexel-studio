@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react'
 import type { UserProfile } from '@/components/AuthModal'
+import { DailyLoginButton } from '@/components/DailyLoginModal'
 import { HexTokenBadge } from '@/components/HexTokenBadge'
 import { NotificationsBell } from '@/components/NotificationsBell'
 import { ProfileModal } from '@/components/ProfileModal'
@@ -272,12 +273,14 @@ export function HomeScreen({
             </svg>
             <span className="text-base font-semibold tracking-tight">Hexel</span>
           </button>
-          <span className="alpha-badge rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1.5 py-0.5 text-[9px] font-normal tracking-widest text-[var(--text-primary)] uppercase leading-none">
-            Alpha
-          </span>
-          <span className="text-[10px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
-            1.3.4
-          </span>
+          <div className="flex items-center gap-1.5 leading-none">
+            <span className="alpha-badge rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1.5 py-0.5 text-[9px] font-normal tracking-widest text-[var(--text-primary)] uppercase leading-none">
+              Alpha
+            </span>
+            <span className="text-[9px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
+              1.3.4
+            </span>
+          </div>
 
           {/* Projects | Community tab switcher */}
           <div className="ml-2 flex items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-0.5">
@@ -300,24 +303,11 @@ export function HomeScreen({
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
-          >
-            <FolderOpen className="h-3.5 w-3.5" />
-            <span>Import {PROJECT_EXTENSION}</span>
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept={`${PROJECT_EXTENSION},application/json`}
-            className="hidden"
-            onChange={handleImport}
-          />
-
           {isSignedIn && user && (
-            <HexTokenBadge uid={user.uid} onClick={onOpenTokens} />
+            <>
+              <DailyLoginButton uid={user.uid} />
+              <HexTokenBadge uid={user.uid} onClick={onOpenTokens} />
+            </>
           )}
 
           <button
@@ -434,6 +424,23 @@ export function HomeScreen({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+                title={`Import ${PROJECT_EXTENSION}`}
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                <span>Import</span>
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept={`${PROJECT_EXTENSION},application/json`}
+                className="hidden"
+                onChange={handleImport}
+              />
+
               {/* Filter pills */}
               <div className="flex items-center gap-0.5 rounded-lg bg-[var(--bg-panel)] p-0.5 border border-[var(--border)]">
                 {(

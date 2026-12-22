@@ -121,12 +121,16 @@ export async function publishProjectPost(params: {
   mode?: CommunityPostMode
   frameThumbnails?: string[]
   fps?: number
+  thumbnailOverride?: string
+  paperStyleOverride?: PaperStyle
+  widthOverride?: number
+  heightOverride?: number
 }): Promise<string> {
   const fbUser = auth?.currentUser
   if (!db || !fbUser) {
     throw new Error('Please sign in with Google to publish.')
   }
-  const thumb = params.project.thumbnail || ''
+  const thumb = params.thumbnailOverride || params.project.thumbnail || ''
   if (!thumb.startsWith('data:image/png;base64,')) {
     throw new Error('This project does not have a preview image yet. Open and save it once first.')
   }
@@ -142,22 +146,18 @@ export async function publishProjectPost(params: {
     title: (params.title.trim() || params.project.name || 'Untitled').slice(0, 120),
     caption: params.caption.trim().slice(0, 280),
     studioMode: chosenMode,
-    paperStyle: params.project.paperStyle || 'warm',
-    width: Math.max(8, Math.min(1280, Math.round(params.project.width))),
-    height: Math.max(8, Math.min(1280, Math.round(params.project.height))),
+    paperStyle: params.paperStyleOverride || params.project.paperStyle || 'warm',
+    width: Math.max(8, Math.min(1280, Math.round(params.widthOverride ?? params.project.width))),
+    height: Math.max(8, Math.min(1280, Math.round(params.heightOverride ?? params.project.height))),
     frameCount: Math.max(1, Math.min(500, Math.round(params.project.frameCount))),
     thumbnail: thumb,
     likeCount: 0,
     createdAt: Date.now(),
   }
 
-  if (
-    (chosenMode === 'sprite' || chosenMode === 'animation') &&
-    params.frameThumbnails &&
-    params.frameThumbnails.length > 1
-  ) {
+  if (params.frameThumbnails && params.frameThumbnails.length > 1) {
     payload.frameThumbnails = params.frameThumbnails
-    payload.fps = Math.max(1, Math.min(30, Math.round(params.fps ?? 8)))
+    payload.fps = Math.max(1, Math.min(30, Math.round(params.fps ?? 7)))
   }
 
   const docRef = await addDoc(collection(db, 'posts'), payload)

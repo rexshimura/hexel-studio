@@ -1,3 +1,11 @@
+export type AdminTab =
+  | 'dashboard'
+  | 'users'
+  | 'feedback'
+  | 'assets'
+  | 'management'
+  | 'rewards'
+
 export type AppRoute =
   | { name: 'landing' }
   | { name: 'projects' }
@@ -5,8 +13,26 @@ export type AppRoute =
   | { name: 'tokens' }
   | { name: 'profile'; uid: string }
   | { name: 'editor'; projectId: string }
-  | { name: 'admin' }
+  | { name: 'admin'; tab: AdminTab }
   | { name: 'notfound'; path: string }
+
+const ADMIN_TAB_PATHS: Record<AdminTab, string> = {
+  dashboard: '/admin',
+  users: '/admin/users',
+  feedback: '/admin/reports',
+  assets: '/admin/asset-create',
+  management: '/admin/asset-manage',
+  rewards: '/admin/rewards',
+}
+
+const PATH_TO_ADMIN_TAB: Record<string, AdminTab> = {
+  '/admin': 'dashboard',
+  '/admin/users': 'users',
+  '/admin/reports': 'feedback',
+  '/admin/asset-create': 'assets',
+  '/admin/asset-manage': 'management',
+  '/admin/rewards': 'rewards',
+}
 
 export function parseRoute(pathname = window.location.pathname): AppRoute {
   const clean = pathname.replace(/\/+$/, '') || '/'
@@ -22,8 +48,9 @@ export function parseRoute(pathname = window.location.pathname): AppRoute {
   if (clean === '/tokens') {
     return { name: 'tokens' }
   }
-  if (clean === '/admin') {
-    return { name: 'admin' }
+  const adminTab = PATH_TO_ADMIN_TAB[clean]
+  if (adminTab) {
+    return { name: 'admin', tab: adminTab }
   }
   const profileMatch = clean.match(/^\/u\/([^/]+)$/)
   if (profileMatch) {
@@ -49,7 +76,7 @@ export function routeToPath(route: AppRoute): string {
     case 'profile':
       return `/u/${encodeURIComponent(route.uid)}`
     case 'admin':
-      return '/admin'
+      return ADMIN_TAB_PATHS[route.tab] ?? '/admin'
     case 'editor':
       return `/editor/${encodeURIComponent(route.projectId)}`
     case 'notfound':

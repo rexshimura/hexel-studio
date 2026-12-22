@@ -34,6 +34,14 @@ function LayerThumb({ layerId, renderTick }: { layerId: string; renderTick: numb
     const dx = (c.width - dw) / 2
     const dy = (c.height - dh) / 2
     ctx.drawImage(src, dx, dy, dw, dh)
+    // Also render any wiggle strokes belonging to this layer into its thumbnail
+    if (spriteEngine.getWiggleStrokesForLayer(layerId).length > 0) {
+      ctx.save()
+      ctx.translate(dx, dy)
+      ctx.scale(scale, scale)
+      spriteEngine.drawLayerWiggles(ctx, layerId, 1, 0)
+      ctx.restore()
+    }
   }, [layerId, width, height, renderTick])
 
   return (
