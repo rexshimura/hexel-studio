@@ -768,11 +768,6 @@ export default function App() {
           onClose={() => setAuthModal((prev) => ({ ...prev, open: false }))}
           onAuthenticated={() => goProjects()}
         />
-        {user && user.provider === 'google' && (
-          <Suspense fallback={null}>
-            <ChatDock user={user} onOpenProfile={(uid) => goUserProfile(uid)} />
-          </Suspense>
-        )}
       </div>
     )
   }
