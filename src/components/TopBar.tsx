@@ -16,6 +16,7 @@ import {
   Moon,
   PanelLeft,
   PanelRight,
+  Radio,
   Redo2,
   Save,
   Sun,
@@ -29,6 +30,7 @@ import {
   saveProject,
   saveProjectAs,
 } from '@/io/projectPersistence'
+import { useCollabStore } from '@/store/useCollabStore'
 import { useEditorStore } from '@/store/useEditorStore'
 
 interface TopBarProps {
@@ -77,6 +79,9 @@ export function TopBar({
   const setShowGrid = useEditorStore((s) => s.setShowGrid)
   const toggleTheme = useEditorStore((s) => s.toggleTheme)
   const setNewCanvasOpen = useEditorStore((s) => s.setNewCanvasOpen)
+  const collabRoom = useCollabStore((s) => s.room)
+  const collabOthers = useCollabStore((s) => s.others)
+  const setCollabModalOpen = useCollabStore((s) => s.setModalOpen)
 
   useEffect(() => {
     if (!importOpen) return
@@ -388,6 +393,26 @@ export function TopBar({
           aria-label="Toggle theme"
         >
           {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setCollabModalOpen(true)}
+          className={`flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors ${
+            collabRoom?.active
+              ? 'border-[#22c55e]/45 bg-[#22c55e]/12 text-[#22c55e] hover:bg-[#22c55e]/20'
+              : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+          }`}
+          title={
+            collabRoom?.active
+              ? `Live session active (${collabOthers.length + 1} in room)`
+              : 'Start a live collaborative session'
+          }
+        >
+          <Radio className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">
+            {collabRoom?.active ? `Live · ${collabOthers.length + 1}` : 'Live'}
+          </span>
         </button>
 
         <button

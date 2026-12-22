@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   Check,
   Copy,
@@ -16,6 +17,9 @@ import {
   ZoomOut,
 } from 'lucide-react'
 import { spriteEngine } from '@/engine/spriteEngine'
+import type { UserProfile } from '@/components/AuthModal'
+import { publishCollabPresence, publishCollabStroke } from '@/io/collabSession'
+import { useCollabStore } from '@/store/useCollabStore'
 import { useEditorStore } from '@/store/useEditorStore'
 import { recordDrawingStreak } from '@/io/dailyRewards'
 import { auth } from '@/lib/firebase'
@@ -104,7 +108,18 @@ function getWiggleStyle(pen: PenType): WigglePenStyle | null {
   }
 }
 
-export function Viewport() {
+interface ViewportProps {
+  user?: UserProfile | null
+}
+
+export function Viewport({ user = null }: ViewportProps) {
+  const collabRoom = useCollabStore((s) => s.room)
+  const collabOthers = useCollabStore((s) => s.others)
+  const collabRasterPointsRef = useRef<{
+    tool: 'pencil' | 'eraser'
+    points: Array<{ x: number; y: number }>
+    lastFlushAt: number
+  } | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const wiggleCanvasRef = useRef<HTMLCanvasElement>(null)
@@ -249,6 +264,55 @@ export function Viewport() {
   const syncHistoryFlags = useEditorStore((s) => s.syncHistoryFlags)
 
   const [isPanning, setIsPanning] = useState(false)
+
+  // Broadcast cursor position across the entire window (including tools, layers, and frames)
+  useEffect(() => {
+    if (!collabRoom?.active || !user || user.provider !== 'google') return
+    const onWinMove = (e: PointerEvent) => {
+      const canvasEl = canvasRef.current
+      if (!canvasEl) return
+      const rect = canvasEl.getBoundingClientRect()
+      if (rect.width <= 0 || rect.height <= 0) return
+      const cx = ((e.clientX - rect.left) / rect.width) * width
+      const cy = ((e.clientY - rect.top) / rect.height) * height
+      const s = useEditorStore.getState()
+      const frameIdx = Math.max(0, s.frames.findIndex((f) => f.id === s.activeFrameId))
+      publishCollabPresence(collabRoom.id, {
+        uid: user.uid,
+        name: user.name,
+        photoURL: user.photoURL || '',
+        x: cx,
+        y: cy,
+        activeFrameIndex: frameIdx,
+        tool: s.tool,
+        isDrawing: interactionRef.current.active && interactionRef.current.mode === 'draw',
+      })
+    }
+    window.addEventListener('pointermove', onWinMove, { passive: true })
+    return () => window.removeEventListener('pointermove', onWinMove)
+  }, [collabRoom?.active, collabRoom?.id, user, width, height])
+
+  // Broadcast frame switches immediately so peer timeline indicators stay instant
+  useEffect(() => {
+    if (!collabRoom?.active || !user || user.provider !== 'google') return
+    const s = useEditorStore.getState()
+    const frameIdx = Math.max(0, s.frames.findIndex((f) => f.id === activeFrameId))
+    publishCollabPresence(
+      collabRoom.id,
+      {
+        uid: user.uid,
+        name: user.name,
+        photoURL: user.photoURL || '',
+        x: cursorPos?.x ?? width / 2,
+        y: cursorPos?.y ?? height / 2,
+        activeFrameIndex: frameIdx,
+        tool: s.tool,
+        isDrawing: false,
+      },
+      true
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeFrameId, collabRoom?.active, collabRoom?.id])
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null)
   const [selection, setSelection] = useState<SelectionRect | null>(null)
   const [applyToAllFrames, setApplyToAllFrames] = useState(false)
@@ -899,6 +963,11 @@ export function Viewport() {
       e.preventDefault()
       ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
       const before = spriteEngine.snapshotLayer(activeLayer.id)
+      collabRasterPointsRef.current = {
+        tool: 'eraser',
+        points: [{ x: Math.round(pt.x * 10) / 10, y: Math.round(pt.y * 10) / 10 }],
+        lastFlushAt: performance.now(),
+      }
       spriteEngine.drawStrokeSegment(
         activeLayer.id,
         pt.x,
@@ -1093,8 +1162,18 @@ export function Viewport() {
         return
       }
       if (studioMode === 'drawing' && !isErase) {
+        collabRasterPointsRef.current = {
+          tool: 'pencil',
+          points: [{ x: Math.round(pt.x * 10) / 10, y: Math.round(pt.y * 10) / 10 }],
+          lastFlushAt: performance.now(),
+        }
         spriteEngine.drawPenSegment(activeLayer.id, pt.x, pt.y, pt.x, pt.y, brushSize, color, penType, 1, brushOpacity)
       } else {
+        collabRasterPointsRef.current = {
+          tool: tool === 'eraser' ? 'eraser' : 'pencil',
+          points: [{ x: Math.round(pt.x * 10) / 10, y: Math.round(pt.y * 10) / 10 }],
+          lastFlushAt: performance.now(),
+        }
         spriteEngine.drawStrokeSegment(
           activeLayer.id,
           pt.x,
@@ -1218,8 +1297,58 @@ export function Viewport() {
       setBrushClientPos(null)
     }
 
+    if (collabRoom?.active && user?.provider === 'google') {
+      const frameIdx = Math.max(0, frames.findIndex((f) => f.id === activeFrameId))
+      publishCollabPresence(collabRoom.id, {
+        uid: user.uid,
+        name: user.name,
+        photoURL: user.photoURL || '',
+        x: pt.x,
+        y: pt.y,
+        activeFrameIndex: frameIdx,
+        tool,
+        isDrawing: interactionRef.current.active && interactionRef.current.mode === 'draw',
+      })
+    }
+
     const st = interactionRef.current
     if (!st.active) return
+
+    if (st.mode === 'draw' && collabRoom?.active && user?.provider === 'google' && collabRasterPointsRef.current) {
+      const r = collabRasterPointsRef.current
+      const pts = r.points
+      const last = pts[pts.length - 1]
+      if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 1.5) {
+        pts.push({ x: Math.round(pt.x * 10) / 10, y: Math.round(pt.y * 10) / 10 })
+      }
+      // Stream live mid-stroke chunks every ~120ms so peers see you drawing in real time
+      const nowPerf = performance.now()
+      if (pts.length >= 2 && nowPerf - r.lastFlushAt >= 120) {
+        const chunk = pts.slice()
+        r.points = [chunk[chunk.length - 1]]
+        r.lastFlushAt = nowPerf
+        const frameIdx = Math.max(0, frames.findIndex((f) => f.id === activeFrameId))
+        const fMeta = frames[frameIdx]
+        const layerIdx = Math.max(0, fMeta?.layers.findIndex((l) => l.id === st.layerId) ?? 0)
+        publishCollabStroke(collabRoom.id, {
+          senderUid: user.uid,
+          frameIndex: frameIdx,
+          layerIndex: layerIdx,
+          kind: 'raster',
+          payload: {
+            tool: r.tool,
+            brushMode,
+            penType,
+            eraserMode,
+            highlighterTip,
+            color,
+            size: brushSize,
+            opacity: brushOpacity,
+            points: chunk,
+          },
+        })
+      }
+    }
 
     if (st.mode === 'pan') {
       setPan(st.panStartX + (e.clientX - st.startX), st.panStartY + (e.clientY - st.startY))
@@ -1520,6 +1649,29 @@ export function Viewport() {
         opacity: aw.opacity,
         points: aw.points,
       })
+      if (collabRoom?.active && user?.provider === 'google') {
+        const frameIdx = Math.max(0, frames.findIndex((f) => f.id === activeFrameId))
+        const fMeta = frames[frameIdx]
+        const layerIdx = Math.max(0, fMeta?.layers.findIndex((l) => l.id === aw.layerId) ?? 0)
+        publishCollabStroke(collabRoom.id, {
+          senderUid: user.uid,
+          frameIndex: frameIdx,
+          layerIndex: layerIdx,
+          kind: 'wiggle',
+          payload: {
+            id: `wg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+            style: aw.style,
+            tip: aw.tip,
+            color: aw.color,
+            size: aw.size,
+            opacity: aw.opacity,
+            points: aw.points.map((p) => ({
+              x: Math.round(p.x * 10) / 10,
+              y: Math.round(p.y * 10) / 10,
+            })),
+          },
+        })
+      }
       if (auth?.currentUser?.uid) void recordDrawingStreak(auth.currentUser.uid)
       bumpRender()
     } else if (st.mode === 'draw' && activeHighlighterRef.current) {
@@ -1527,6 +1679,31 @@ export function Viewport() {
       activeHighlighterRef.current = null
       const ctx = spriteEngine.getContext(ah.layerId)
       drawCleanHighlighterPath(ctx, ah.points, ah.size, ah.color, ah.opacity, ah.tip)
+      if (collabRoom?.active && user?.provider === 'google' && ah.points.length > 0) {
+        const frameIdx = Math.max(0, frames.findIndex((f) => f.id === activeFrameId))
+        const fMeta = frames[frameIdx]
+        const layerIdx = Math.max(0, fMeta?.layers.findIndex((l) => l.id === ah.layerId) ?? 0)
+        publishCollabStroke(collabRoom.id, {
+          senderUid: user.uid,
+          frameIndex: frameIdx,
+          layerIndex: layerIdx,
+          kind: 'raster',
+          payload: {
+            tool: 'pencil',
+            brushMode: 'smooth',
+            penType: 'highlighter',
+            eraserMode,
+            highlighterTip: ah.tip,
+            color: ah.color,
+            size: ah.size,
+            opacity: ah.opacity,
+            points: ah.points.map((p) => ({
+              x: Math.round(p.x * 10) / 10,
+              y: Math.round(p.y * 10) / 10,
+            })),
+          },
+        })
+      }
       clearPreview()
       spriteEngine.pushHistory(ah.layerId, ah.snapshot)
       syncHistoryFlags()
@@ -1539,9 +1716,67 @@ export function Viewport() {
           wiggleEraseBeforeRef.current,
           useEditorStore.getState().wiggleStrokes
         )
+        if (collabRoom?.active && user?.provider === 'google') {
+          const frameIdx = Math.max(0, frames.findIndex((f) => f.id === activeFrameId))
+          const fMeta = frames[frameIdx]
+          const layerIdx = Math.max(0, fMeta?.layers.findIndex((l) => l.id === st.layerId) ?? 0)
+          const remaining = useEditorStore
+            .getState()
+            .wiggleStrokes.filter((w) => w.frameId === activeFrameId && w.layerId === st.layerId)
+            .map((w) => ({
+              id: w.id,
+              style: w.style,
+              tip: w.tip,
+              color: w.color,
+              size: w.size,
+              opacity: w.opacity,
+              points: w.points.map((p) => ({
+                x: Math.round(p.x * 10) / 10,
+                y: Math.round(p.y * 10) / 10,
+              })),
+            }))
+          publishCollabStroke(collabRoom.id, {
+            senderUid: user.uid,
+            frameIndex: frameIdx,
+            layerIndex: layerIdx,
+            kind: 'action',
+            payload: {
+              type: 'wiggle-replace-layer',
+              frameIndex: frameIdx,
+              layerIndex: layerIdx,
+              strokes: remaining,
+            },
+          })
+        }
       }
       wiggleEraseBeforeRef.current = null
       wiggleEraseChangedRef.current = false
+      if (collabRoom?.active && user?.provider === 'google' && collabRasterPointsRef.current) {
+        const r = collabRasterPointsRef.current
+        collabRasterPointsRef.current = null
+        if (r.points.length > 0) {
+          const frameIdx = Math.max(0, frames.findIndex((f) => f.id === activeFrameId))
+          const fMeta = frames[frameIdx]
+          const layerIdx = Math.max(0, fMeta?.layers.findIndex((l) => l.id === st.layerId) ?? 0)
+          publishCollabStroke(collabRoom.id, {
+            senderUid: user.uid,
+            frameIndex: frameIdx,
+            layerIndex: layerIdx,
+            kind: 'raster',
+            payload: {
+              tool: r.tool,
+              brushMode,
+              penType,
+              eraserMode,
+              highlighterTip,
+              color,
+              size: brushSize,
+              opacity: brushOpacity,
+              points: r.points,
+            },
+          })
+        }
+      }
       syncHistoryFlags()
       if (auth?.currentUser?.uid) void recordDrawingStreak(auth.currentUser.uid)
       bumpRender()
@@ -1709,6 +1944,60 @@ export function Viewport() {
             className="pointer-events-none absolute inset-0 h-full w-full"
             style={{ imageRendering: isDrawing ? 'auto' : 'pixelated' }}
           />
+          {/* Live collaborator cursors (pixel-accurate on canvas; hidden off-canvas to avoid panel-layout mismatch) */}
+          {collabRoom?.active &&
+            typeof document !== 'undefined' &&
+            collabOthers.length > 0 &&
+            createPortal(
+              <>
+                {collabOthers.map((peer) => {
+                  const onCanvas =
+                    peer.x >= 0 && peer.y >= 0 && peer.x <= width && peer.y <= height
+                  if (!onCanvas) return null
+                  const canvasEl = canvasRef.current
+                  if (!canvasEl) return null
+                  const rect = canvasEl.getBoundingClientRect()
+                  const screenX = rect.left + (peer.x / Math.max(1, width)) * rect.width
+                  const screenY = rect.top + (peer.y / Math.max(1, height)) * rect.height
+                  const myFrameIdx = frames.findIndex((f) => f.id === activeFrameId)
+                  const sameFrame = peer.activeFrameIndex === myFrameIdx
+                  return (
+                    <div
+                      key={peer.uid}
+                      aria-hidden="true"
+                      className={`pointer-events-none fixed z-[70] transition-[left,top,opacity] duration-75 ease-linear ${
+                        sameFrame ? 'opacity-100' : 'opacity-65'
+                      }`}
+                      style={{ left: screenX, top: screenY }}
+                    >
+                      <svg
+                        width="18"
+                        height="18"
+                        viewBox="0 0 24 24"
+                        fill={peer.color}
+                        stroke="#000"
+                        strokeWidth="1.5"
+                        className="-translate-x-0.5 -translate-y-0.5 drop-shadow-md"
+                      >
+                        <path d="M5.5 3.5l13 7.5-6 1.8-2.2 6.2-4.8-15.5z" />
+                      </svg>
+                      <span
+                        className="ml-3 -mt-1 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap text-white shadow-md"
+                        style={{ backgroundColor: peer.color }}
+                      >
+                        <span>{peer.name}</span>
+                        {!sameFrame && (
+                          <span className="rounded bg-black/25 px-1 text-[9px] tabular-nums">
+                            F{peer.activeFrameIndex + 1}
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                  )
+                })}
+              </>,
+              document.body
+            )}
           {showPixelGrid && (
             <div
               className="animate-pixel-grid-sweep pointer-events-none absolute inset-0"

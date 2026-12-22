@@ -1346,6 +1346,77 @@ service cloud.firestore {
     }
 
     // ===============================================================
+    // Live Collaborative Drawing Rooms
+    // ===============================================================
+
+    match /collabRooms/{roomId} {
+      allow read: if isAuthenticated();
+
+      allow create: if isAuthenticated() &&
+        request.resource.data.keys().hasOnly(['ownerUid', 'name', 'studioMode', 'paperStyle', 'width', 'height', 'fps', 'active', 'createdAt', 'updatedAt']) &&
+        request.resource.data.keys().hasAll(['ownerUid', 'name', 'studioMode', 'paperStyle', 'width', 'height', 'fps', 'active', 'createdAt', 'updatedAt']) &&
+        request.resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 120 &&
+        request.resource.data.studioMode in ['pixel', 'drawing'] &&
+        request.resource.data.paperStyle in ['warm', 'white', 'sketch', 'slate'] &&
+        request.resource.data.width is number && request.resource.data.width >= 8 && request.resource.data.width <= 1280 &&
+        request.resource.data.height is number && request.resource.data.height >= 8 && request.resource.data.height <= 1280 &&
+        request.resource.data.fps is number && request.resource.data.fps >= 1 && request.resource.data.fps <= 30 &&
+        request.resource.data.active is bool &&
+        request.resource.data.createdAt is number && request.resource.data.createdAt > 0 &&
+        request.resource.data.updatedAt is number && request.resource.data.updatedAt > 0;
+
+      allow update: if isAuthenticated() &&
+        resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.ownerUid == resource.data.ownerUid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'active', 'updatedAt', 'fps', 'paperStyle']) &&
+        request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 120 &&
+        request.resource.data.active is bool &&
+        request.resource.data.updatedAt is number && request.resource.data.updatedAt > 0 &&
+        request.resource.data.fps is number && request.resource.data.fps >= 1 && request.resource.data.fps <= 30 &&
+        request.resource.data.paperStyle in ['warm', 'white', 'sketch', 'slate'];
+
+      allow delete: if isAuthenticated() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+
+      match /presence/{userId} {
+        allow read: if isAuthenticated();
+
+        allow create, update: if isOwner(userId) &&
+          request.resource.data.keys().hasOnly(['uid', 'name', 'photoURL', 'color', 'x', 'y', 'activeFrameIndex', 'tool', 'isDrawing', 'updatedAt']) &&
+          request.resource.data.uid == userId &&
+          request.resource.data.name is string && request.resource.data.name.size() <= 80 &&
+          (!('photoURL' in request.resource.data) || request.resource.data.photoURL == null || (request.resource.data.photoURL is string && request.resource.data.photoURL.size() <= 1000)) &&
+          request.resource.data.color is string && request.resource.data.color.size() <= 16 &&
+          request.resource.data.x is number &&
+          request.resource.data.y is number &&
+          request.resource.data.activeFrameIndex is number &&
+          (!('tool' in request.resource.data) || request.resource.data.tool == null || (request.resource.data.tool is string && request.resource.data.tool.size() <= 40)) &&
+          (!('isDrawing' in request.resource.data) || request.resource.data.isDrawing is bool) &&
+          request.resource.data.updatedAt is number;
+
+        allow delete: if isOwner(userId) || isAdmin();
+      }
+
+      match /strokes/{strokeId} {
+        allow read: if isAuthenticated();
+
+        allow create: if isAuthenticated() &&
+          request.resource.data.keys().hasOnly(['senderUid', 'frameIndex', 'layerIndex', 'kind', 'payloadJson', 'createdAt']) &&
+          request.resource.data.keys().hasAll(['senderUid', 'frameIndex', 'layerIndex', 'kind', 'payloadJson', 'createdAt']) &&
+          request.resource.data.senderUid == request.auth.uid &&
+          request.resource.data.frameIndex is number && request.resource.data.frameIndex >= 0 && request.resource.data.frameIndex < 500 &&
+          request.resource.data.layerIndex is number && request.resource.data.layerIndex >= 0 && request.resource.data.layerIndex < 100 &&
+          request.resource.data.kind in ['wiggle', 'raster', 'action'] &&
+          request.resource.data.payloadJson is string && request.resource.data.payloadJson.size() <= 60000 &&
+          request.resource.data.createdAt is number && request.resource.data.createdAt > 0;
+
+        allow update: if false;
+
+        allow delete: if isAuthenticated() && (resource.data.senderUid == request.auth.uid || isAdmin());
+      }
+    }
+
+    // ===============================================================
     // Default Deny All Other Paths
     // ===============================================================
 

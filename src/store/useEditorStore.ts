@@ -1,6 +1,86 @@
 import { create } from 'zustand'
 import { spriteEngine } from '@/engine/spriteEngine'
+import {
+  isApplyingRemoteCollab,
+  publishCollabStroke,
+  type CollabActionPayload,
+} from '@/io/collabSession'
+import { auth } from '@/lib/firebase'
+import { useCollabStore } from '@/store/useCollabStore'
 import { getInitialTheme, transitionThemeWave, type ThemeMode } from '@/theme'
+
+function emitCollabAction(payload: CollabActionPayload, frameIndex = 0, layerIndex = 0) {
+  if (isApplyingRemoteCollab()) return
+  const room = useCollabStore.getState().room
+  const uid = auth?.currentUser?.uid
+  if (!room?.active || !uid) return
+  publishCollabStroke(room.id, {
+    senderUid: uid,
+    frameIndex,
+    layerIndex,
+    kind: 'action',
+    payload,
+  })
+}
+
+function emitCollabLayerPngSync(frameId: string, layerId: string) {
+  if (isApplyingRemoteCollab()) return
+  const room = useCollabStore.getState().room
+  const uid = auth?.currentUser?.uid
+  if (!room?.active || !uid) return
+  const frames = useEditorStore.getState().frames
+  const fIdx = frames.findIndex((f) => f.id === frameId)
+  if (fIdx === -1) return
+  const lIdx = frames[fIdx].layers.findIndex((l) => l.id === layerId)
+  if (lIdx === -1) return
+  try {
+    const dataUrl = spriteEngine.getContext(layerId).canvas.toDataURL('image/png')
+    if (dataUrl.length <= 58_000) {
+      publishCollabStroke(room.id, {
+        senderUid: uid,
+        frameIndex: fIdx,
+        layerIndex: lIdx,
+        kind: 'action',
+        payload: { type: 'set-layer-png', frameIndex: fIdx, layerIndex: lIdx, dataUrl },
+      })
+    }
+  } catch {
+    // Ignore if canvas cannot be serialized
+  }
+}
+
+function emitCollabWiggleSync(frameId: string, layerId: string) {
+  if (isApplyingRemoteCollab()) return
+  const room = useCollabStore.getState().room
+  const uid = auth?.currentUser?.uid
+  if (!room?.active || !uid) return
+  const s = useEditorStore.getState()
+  const fIdx = s.frames.findIndex((f) => f.id === frameId)
+  if (fIdx === -1) return
+  const lIdx = s.frames[fIdx].layers.findIndex((l) => l.id === layerId)
+  if (lIdx === -1) return
+  const strokes = s.wiggleStrokes
+    .filter((w) => w.frameId === frameId && w.layerId === layerId)
+    .map((w) => ({
+      id: w.id,
+      style: w.style,
+      tip: w.tip,
+      color: w.color,
+      size: w.size,
+      opacity: w.opacity,
+      points: w.points.map((p) => ({
+        x: Math.round(p.x * 10) / 10,
+        y: Math.round(p.y * 10) / 10,
+      })),
+    }))
+  publishCollabStroke(room.id, {
+    senderUid: uid,
+    frameIndex: fIdx,
+    layerIndex: lIdx,
+    kind: 'action',
+    payload: { type: 'wiggle-replace-layer', frameIndex: fIdx, layerIndex: lIdx, strokes },
+  })
+}
 import { DEFAULT_TONE, type ToneSettings } from '@/utils/toneAdjust'
 import {
   DEFAULT_PALETTE,
@@ -564,6 +644,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       activeLayerId: frame.layers[0].id,
       renderTick: s.renderTick + 1,
     }))
+    emitCollabAction({ type: 'add-frame' })
   },
 
   duplicateFrame: (frameId) => {
@@ -599,6 +680,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       activeLayerId: clonedLayers[0]?.id ?? s.activeLayerId,
       renderTick: s.renderTick + 1,
     }))
+    emitCollabAction({ type: 'duplicate-frame', frameIndex: idx }, idx)
   },
 
   deleteFrame: (frameId) => {
@@ -639,6 +721,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       canRedo: hasAnyRedo(),
       renderTick: s.renderTick + 1,
     }))
+    emitCollabAction({ type: 'delete-frame', frameIndex: idx }, idx)
   },
 
   moveFrame: (fromIndex, toIndex) => {
@@ -749,9 +832,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   addLayer: (name) => {
     const { frames, activeFrameId } = get()
-    const frame = frames.find((f) => f.id === activeFrameId)
+    const fIdx = Math.max(0, frames.findIndex((f) => f.id === activeFrameId))
+    const frame = frames[fIdx]
     const nextNum = (frame?.layers.length ?? 0) + 1
-    const layer = makeLayer(name ?? `Layer ${nextNum}`)
+    const finalName = name ?? `Layer ${nextNum}`
+    const layer = makeLayer(finalName)
     set((s) => ({
       frames: s.frames.map((f) =>
         f.id === s.activeFrameId ? { ...f, layers: [layer, ...f.layers] } : f
@@ -759,16 +844,21 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       activeLayerId: layer.id,
       renderTick: s.renderTick + 1,
     }))
+    emitCollabAction({ type: 'add-layer', frameIndex: fIdx, name: finalName }, fIdx, 0)
     return layer.id
   },
 
   duplicateLayer: (layerId) => {
+    let fIdxOut = -1
+    let lIdxOut = -1
     set((s) => {
       let clonedWiggles: WiggleStroke[] = []
-      const nextFrames = s.frames.map((f) => {
+      const nextFrames = s.frames.map((f, fi) => {
         if (f.id !== s.activeFrameId) return f
         const idx = f.layers.findIndex((l) => l.id === layerId)
         if (idx === -1) return f
+        fIdxOut = fi
+        lIdxOut = idx
         const src = f.layers[idx]
         const newId = uid('layer')
         spriteEngine.cloneLayer(src.id, newId)
@@ -790,14 +880,22 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         renderTick: s.renderTick + 1,
       }
     })
+    if (fIdxOut >= 0 && lIdxOut >= 0) {
+      emitCollabAction({ type: 'duplicate-layer', frameIndex: fIdxOut, layerIndex: lIdxOut }, fIdxOut, lIdxOut)
+    }
   },
 
   deleteLayer: (layerId) => {
+    let fIdxOut = -1
+    let lIdxOut = -1
     set((s) => {
-      const frame = s.frames.find((f) => f.id === s.activeFrameId)
+      const fIdx = s.frames.findIndex((f) => f.id === s.activeFrameId)
+      const frame = s.frames[fIdx]
       if (!frame || frame.layers.length <= 1) return s
       const idx = frame.layers.findIndex((l) => l.id === layerId)
       if (idx === -1) return s
+      fIdxOut = fIdx
+      lIdxOut = idx
       const removedLayer = frame.layers[idx]
       const snapshot = spriteEngine.snapshotLayer(layerId)
       const removedWiggles = s.wiggleStrokes
@@ -825,6 +923,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         renderTick: s.renderTick + 1,
       }
     })
+    if (fIdxOut >= 0 && lIdxOut >= 0) {
+      emitCollabAction({ type: 'delete-layer', frameIndex: fIdxOut, layerIndex: lIdxOut }, fIdxOut, lIdxOut)
+    }
   },
 
   toggleLayerVisibility: (layerId) =>
@@ -928,6 +1029,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       canRedo: hasAnyRedo(),
       renderTick: s.renderTick + 1,
     }))
+    const fIdx = Math.max(0, get().frames.findIndex((f) => f.id === activeFrameId))
+    const lIdx = Math.max(0, get().frames[fIdx]?.layers.findIndex((l) => l.id === activeLayerId) ?? 0)
+    emitCollabAction({ type: 'clear-layer', frameIndex: fIdx, layerIndex: lIdx }, fIdx, lIdx)
   },
 
   removeActiveLayerBg: (tolerance = 40) => {
@@ -1024,6 +1128,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         canRedo: hasAnyRedo(),
         renderTick: s.renderTick + 1,
       }))
+      emitCollabWiggleSync(get().activeFrameId, get().activeLayerId)
       return
     }
     if (top?.kind === 'wiggle-add') {
@@ -1046,6 +1151,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           renderTick: s.renderTick + 1,
         }
       })
+      emitCollabWiggleSync(top.stroke.frameId, top.stroke.layerId)
       return
     }
     const changedLayerId = spriteEngine.undo()
@@ -1075,6 +1181,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         renderTick: s.renderTick + 1,
       }
     })
+    const undoFrame = get().frames.find((f) => f.layers.some((l) => l.id === changedLayerId))
+    if (undoFrame) emitCollabLayerPngSync(undoFrame.id, changedLayerId)
   },
 
   redo: () => {
@@ -1160,6 +1268,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           renderTick: s.renderTick + 1,
         }
       })
+      emitCollabWiggleSync(top.stroke.frameId, top.stroke.layerId)
       return
     }
     const changedLayerId = spriteEngine.redo()
@@ -1185,6 +1294,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         renderTick: s.renderTick + 1,
       }
     })
+    const redoFrame = get().frames.find((f) => f.layers.some((l) => l.id === changedLayerId))
+    if (redoFrame) emitCollabLayerPngSync(redoFrame.id, changedLayerId)
   },
 }))
 

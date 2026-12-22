@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { spriteEngine } from '@/engine/spriteEngine'
 import { exportFrameToPng } from '@/io/exportGif'
+import { useCollabStore } from '@/store/useCollabStore'
 import { useEditorStore } from '@/store/useEditorStore'
 import type { FrameMeta } from '@/types'
 
@@ -49,6 +50,8 @@ function FrameThumb({ frame, renderTick }: { frame: FrameMeta; renderTick: numbe
 export function Timeline() {
   const frames = useEditorStore((s) => s.frames)
   const activeFrameId = useEditorStore((s) => s.activeFrameId)
+  const collabRoom = useCollabStore((s) => s.room)
+  const collabOthers = useCollabStore((s) => s.others)
   const isPlaying = useEditorStore((s) => s.isPlaying)
   const fps = useEditorStore((s) => s.fps)
   const onionSkin = useEditorStore((s) => s.onionSkin)
@@ -304,6 +307,37 @@ export function Timeline() {
               <span className="pointer-events-none absolute bottom-1.5 left-1.5 rounded bg-black/75 px-1 text-[10px] font-semibold tabular-nums text-white">
                 {index + 1}
               </span>
+              {collabRoom?.active && (() => {
+                const peersHere = collabOthers.filter((p) => p.activeFrameIndex === index)
+                if (peersHere.length === 0) return null
+                return (
+                  <span
+                    className="pointer-events-none absolute top-1 right-1 flex items-center -space-x-1"
+                    title={peersHere.map((p) => `${p.name} is on Frame ${index + 1}`).join(', ')}
+                  >
+                    {peersHere.slice(0, 3).map((peer) => (
+                      <span
+                        key={peer.uid}
+                        className="flex h-4 w-4 items-center justify-center rounded-full text-[8px] font-bold text-white ring-1 ring-black/60 shadow"
+                        style={{ backgroundColor: peer.color }}
+                      >
+                        {(peer.name || '?').slice(0, 1).toUpperCase()}
+                      </span>
+                    ))}
+                  </span>
+                )
+              })()}
+              {collabRoom?.active && (() => {
+                const firstPeer = collabOthers.find((p) => p.activeFrameIndex === index)
+                if (!firstPeer || active) return null
+                return (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-lg"
+                    style={{ boxShadow: `inset 0 0 0 2px ${firstPeer.color}` }}
+                  />
+                )
+              })()}
               {showAfter && (
                 <span
                   aria-hidden="true"

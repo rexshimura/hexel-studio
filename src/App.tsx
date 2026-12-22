@@ -8,6 +8,7 @@ import { touchPublicPresence, upsertPublicProfile } from '@/io/notificationsAndP
 import { auth } from '@/lib/firebase'
 import { navigateTo, parseRoute } from '@/router'
 import { LandingPage } from '@/components/LandingPage'
+import { getCollabRoomIdFromUrl } from '@/io/collabSession'
 import { importImageToNewLayer, importPastedImageAsLayer } from '@/io/importImage'
 import {
   listProjectsFromLibrary,
@@ -21,6 +22,12 @@ import {
 import { useEditorStore } from '@/store/useEditorStore'
 import type { ProjectSummary } from '@/types'
 
+const CollabManager = lazy(() =>
+  import('@/components/CollabManager').then((m) => ({ default: m.CollabManager }))
+)
+const CollabModal = lazy(() =>
+  import('@/components/CollabModal').then((m) => ({ default: m.CollabModal }))
+)
 const AdminPage = lazy(() =>
   import('@/components/AdminPage').then((m) => ({ default: m.AdminPage }))
 )
@@ -338,8 +345,9 @@ export default function App() {
         setView('notfound')
         return
       }
+      const collabId = getCollabRoomIdFromUrl()
       const ok = await loadProjectFromLibrary(route.projectId).catch(() => false)
-      if (ok) {
+      if (ok || collabId) {
         setAccessDeniedProject(false)
         setView('editor')
       } else {
@@ -1081,7 +1089,7 @@ export default function App() {
               <LayersPanel />
             </>
           )}
-          <Viewport />
+          <Viewport user={user} />
           {panelSide === 'right' && (
             <>
               <RightPanel />
@@ -1093,6 +1101,11 @@ export default function App() {
         <Timeline />
 
         <ExportModal />
+        <CollabManager user={user} />
+        <CollabModal
+          user={user}
+          onOpenAuth={() => setAuthModal({ open: true, mode: 'signin', reason: null })}
+        />
         {feedbackOpen && (
           <FeedbackModal
             open={feedbackOpen}
