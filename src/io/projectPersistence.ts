@@ -2,6 +2,7 @@ import { spriteEngine } from '@/engine/spriteEngine'
 import { auth } from '@/lib/firebase'
 import {
   deleteProjectFromCloud,
+  getProjectCloudUpdatedAt,
   getProjectFromCloud,
   isCloudSyncActive,
   listProjectsFromCloud,
@@ -122,6 +123,14 @@ function buildThumbnail(
   return out.toDataURL('image/png')
 }
 
+let lastKnownCloudProjectId: string | null = null
+let lastKnownCloudUpdatedAt = 0
+
+function setLastKnownCloudVersion(projectId: string | null, updatedAt: number): void {
+  lastKnownCloudProjectId = projectId
+  lastKnownCloudUpdatedAt = updatedAt
+}
+
 export function serializeProject(): ProjectFileData {
   const s = useEditorStore.getState()
   const layerPngs: Record<string, string> = {}
@@ -212,6 +221,7 @@ export async function deserializeProject(data: ProjectFileData): Promise<void> {
     maxDim <= 16 ? 24 : maxDim <= 32 ? 14 : maxDim <= 64 ? 8 : maxDim <= 128 ? 4 : maxDim <= 256 ? 2 : maxDim <= 512 ? 1 : 0.75
 
   activeProjectName = name
+  setLastKnownCloudVersion(id, typeof data.updatedAt === 'number' ? data.updatedAt : 0)
 
   useEditorStore.setState((s) => ({
     projectId: id,
@@ -277,6 +287,25 @@ export async function saveCurrentProjectToLibrary(): Promise<void> {
   store.setSaveStatus('saving', null)
 
   const data = serializeProject()
+
+  // Prevent a stale tab from overwriting newer progress saved from another tab/device
+  if (isCloudSyncActive() && data.id) {
+    try {
+      const remoteUpdatedAt = await getProjectCloudUpdatedAt(data.id)
+      const knownUpdatedAt =
+        lastKnownCloudProjectId === data.id ? lastKnownCloudUpdatedAt : 0
+      if (remoteUpdatedAt && knownUpdatedAt > 0 && remoteUpdatedAt > knownUpdatedAt + 1500) {
+        store.setSaveStatus(
+          'error',
+          'Updated in another tab — refresh this tab to avoid overwriting newer progress.'
+        )
+        return
+      }
+    } catch {
+      // Offline or unable to verify remote version; allow local fallback save
+    }
+  }
+
   const currentUid = auth?.currentUser?.uid
   const localRecord: ProjectFileData = currentUid
     ? { ...data, ownerUid: currentUid }
@@ -308,7 +337,8 @@ export async function saveCurrentProjectToLibrary(): Promise<void> {
         )
         return
       }
-      await saveProjectToCloud(data)
+      const savedAt = await saveProjectToCloud(data)
+      if (data.id) setLastKnownCloudVersion(data.id, savedAt)
       store.setSaveStatus('saved', null)
     } catch (err) {
       const code = (err as { code?: string })?.code

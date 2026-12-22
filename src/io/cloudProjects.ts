@@ -29,9 +29,19 @@ export function isCloudSyncActive(): boolean {
   return Boolean(db && getCurrentUid())
 }
 
-export async function saveProjectToCloud(data: ProjectFileData): Promise<void> {
+export async function getProjectCloudUpdatedAt(projectId: string): Promise<number | null> {
   const uid = getCurrentUid()
-  if (!uid || !db || !data.id) return
+  if (!uid || !db || !projectId) return null
+  const snap = await getDoc(userProjectDoc(uid, projectId))
+  if (!snap.exists()) return null
+  const raw = snap.data() as { updatedAt?: unknown }
+  return typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : null
+}
+
+export async function saveProjectToCloud(data: ProjectFileData): Promise<number> {
+  const uid = getCurrentUid()
+  if (!uid || !db || !data.id) return data.updatedAt
+  const savedAt = Date.now()
   const payload: Record<string, unknown> = {
     format: 'sprite-studio',
     version: 1,
@@ -48,7 +58,7 @@ export async function saveProjectToCloud(data: ProjectFileData): Promise<void> {
     frames: data.frames,
     layerPngs: data.layerPngs,
     thumbnail: data.thumbnail || '',
-    updatedAt: Date.now(),
+    updatedAt: savedAt,
   }
   if (Array.isArray(data.wiggleStrokes) && data.wiggleStrokes.length > 0) {
     const json = JSON.stringify(data.wiggleStrokes)
@@ -59,6 +69,7 @@ export async function saveProjectToCloud(data: ProjectFileData): Promise<void> {
     }
   }
   await setDoc(userProjectDoc(uid, data.id), payload)
+  return savedAt
 }
 
 export async function listProjectsFromCloud(): Promise<ProjectSummary[]> {
