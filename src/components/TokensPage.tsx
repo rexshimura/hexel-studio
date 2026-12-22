@@ -1,5 +1,16 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, Check, FolderKanban, Globe, MessageSquare, Moon, Sun, X } from 'lucide-react'
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  ExternalLink,
+  FolderKanban,
+  Globe,
+  MessageSquare,
+  Moon,
+  Sun,
+  X,
+} from 'lucide-react'
 import type { UserProfile } from '@/components/AuthModal'
 import { HexTokenBadge } from '@/components/HexTokenBadge'
 import { NotificationsBell } from '@/components/NotificationsBell'
@@ -34,7 +45,7 @@ const TOKEN_PACKS: TokenPack[] = [
     name: 'Starter Pack',
     amount: 300,
     bonus: '',
-    priceLabel: '$2.99',
+    priceLabel: '$2 · ~₱116',
     tagline: 'Enough to unlock 1 custom profile banner.',
   },
   {
@@ -42,7 +53,7 @@ const TOKEN_PACKS: TokenPack[] = [
     name: 'Creator Pack',
     amount: 600,
     bonus: '+50 bonus',
-    priceLabel: '$4.99',
+    priceLabel: '$3 · ~₱174',
     tagline: 'Unlock any animated profile background or 2 banners.',
     highlight: true,
   },
@@ -51,7 +62,7 @@ const TOKEN_PACKS: TokenPack[] = [
     name: 'Studio Pack',
     amount: 1500,
     bonus: '+200 bonus',
-    priceLabel: '$9.99',
+    priceLabel: '$6 · ~₱348',
     tagline: 'Best value for mixing borders, banners, and backgrounds.',
   },
   {
@@ -59,7 +70,7 @@ const TOKEN_PACKS: TokenPack[] = [
     name: 'Collector Pack',
     amount: 3500,
     bonus: '+600 bonus',
-    priceLabel: '$19.99',
+    priceLabel: '$12 · ~₱696',
     tagline: 'Built for collectors who want every seasonal drop.',
   },
 ]
@@ -80,6 +91,9 @@ export function TokensPage({
   const isSignedIn = Boolean(user && user.provider === 'google')
   const [balance, setBalance] = useState(0)
   const [selectedPack, setSelectedPack] = useState<TokenPack | null>(null)
+  const [copiedUid, setCopiedUid] = useState(false)
+
+  const KOFI_URL = 'https://ko-fi.com/rexshimura'
 
   useEffect(() => {
     document.title = 'Hex Tokens — Hexel'
@@ -366,7 +380,7 @@ export function TokensPage({
         </div>
       </main>
 
-      {/* Display-only notice modal when clicking a bundle */}
+      {/* Ko-fi checkout modal */}
       {selectedPack && (
         <div className="animate-modal-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-[2px]">
           <div
@@ -384,30 +398,101 @@ export function TokensPage({
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedPack(null)}
+                onClick={() => {
+                  setSelectedPack(null)
+                  setCopiedUid(false)
+                }}
                 className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                 aria-label="Close modal"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <p className="mt-3 text-xs leading-relaxed text-[var(--text-secondary)]">
-              Online payments aren&apos;t connected yet — this is a preview of the{' '}
-              <strong className="text-[var(--text-primary)]">
-                {selectedPack.amount.toLocaleString()} Hex Token
-              </strong>{' '}
-              bundle ({selectedPack.priceLabel}).
-            </p>
-            <p className="mt-2 text-[11px] text-[var(--text-muted)]">
-              Once a payment provider (like Stripe, Lemon Squeezy, or PayMongo) is connected, tokens will credit automatically to your account.
-            </p>
-            <button
-              type="button"
-              onClick={() => setSelectedPack(null)}
-              className="mt-5 h-9 w-full rounded-lg bg-[var(--accent)] text-xs font-semibold text-white hover:bg-[var(--accent-hover)]"
-            >
-              Got it
-            </button>
+
+            <div className="mt-3 flex items-baseline justify-between rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-3.5 py-2.5">
+              <div>
+                <div className="text-xs font-semibold text-[var(--text-primary)]">
+                  {selectedPack.amount.toLocaleString()} Hex Tokens
+                  {selectedPack.bonus ? (
+                    <span className="ml-1.5 text-[10px] font-medium text-[var(--accent)]">
+                      {selectedPack.bonus}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="text-[10px] text-[var(--text-muted)]">Paid via Ko-fi (Card / PayPal)</div>
+              </div>
+              <span className="text-base font-bold tabular-nums text-[var(--text-primary)]">
+                {selectedPack.priceLabel}
+              </span>
+            </div>
+
+            {isSignedIn && user ? (
+              <>
+                <div className="mt-3 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-3">
+                  <div className="text-[11px] font-medium text-[var(--text-primary)]">
+                    Paste your Hexel UID in the Ko-fi message
+                  </div>
+                  <p className="mt-0.5 text-[10px] leading-relaxed text-[var(--text-muted)]">
+                    So your tokens credit automatically the instant payment completes.
+                  </p>
+                  <div className="mt-2 flex items-center gap-1.5">
+                    <code className="min-w-0 flex-1 truncate rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-[10px] text-[var(--text-secondary)]">
+                      uid:{user.uid}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(`uid:${user.uid}`)
+                        setCopiedUid(true)
+                        window.setTimeout(() => setCopiedUid(false), 1800)
+                      }}
+                      className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-panel)] px-2.5 text-[10px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                    >
+                      {copiedUid ? (
+                        <>
+                          <Check className="h-3 w-3 text-[#22c55e]" />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3 w-3" />
+                          <span>Copy</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <a
+                  href={KOFI_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-4 flex h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] text-xs font-semibold text-white transition-colors hover:bg-[var(--accent-hover)]"
+                >
+                  <span>Continue to Ko-fi ({selectedPack.priceLabel})</span>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+                <p className="mt-2 text-center text-[10px] text-[var(--text-muted)]">
+                  Or pay using your Hexel email ({user.email}).
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="mt-3 text-xs leading-relaxed text-[var(--text-secondary)]">
+                  Sign in with Google first so we know which account to credit your Hex Tokens to.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedPack(null)
+                    onOpenAuth()
+                  }}
+                  className="mt-4 h-9 w-full rounded-lg bg-[var(--accent)] text-xs font-semibold text-white hover:bg-[var(--accent-hover)]"
+                >
+                  Sign in to purchase
+                </button>
+              </>
+            )}
           </div>
         </div>
       )}
