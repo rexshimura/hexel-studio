@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { onAuthStateChanged, signOut } from 'firebase/auth'
 import { ImagePlus, Loader2 } from 'lucide-react'
 import { AuthModal, type UserProfile } from '@/components/AuthModal'
+import { AlphaNoticeToast } from '@/components/AlphaNoticeToast'
 import { syncUserProjectCount, upsertUserProfile } from '@/io/adminAndFeedback'
 import { touchPublicPresence, upsertPublicProfile } from '@/io/notificationsAndProfiles'
 import { auth } from '@/lib/firebase'
@@ -185,16 +186,24 @@ export default function App() {
     setView('landing')
   }, [])
 
+  const [showAlphaNotice, setShowAlphaNotice] = useState(false)
+
   const goProjects = useCallback((replace = false) => {
     setAccessDeniedProject(false)
     navigateTo({ name: 'projects' }, replace)
-    setView('home')
+    setView((prev) => {
+      if (prev === 'landing') setShowAlphaNotice(true)
+      return 'home'
+    })
   }, [])
 
   const goCommunity = useCallback((replace = false) => {
     setAccessDeniedProject(false)
     navigateTo({ name: 'community' }, replace)
-    setView('community')
+    setView((prev) => {
+      if (prev === 'landing') setShowAlphaNotice(true)
+      return 'community'
+    })
   }, [])
 
   const goTokens = useCallback((replace = false) => {
@@ -881,6 +890,11 @@ export default function App() {
               useEditorStore.getState().setNewCanvasOpen(true)
             }}
           />
+          <AlphaNoticeToast
+            open={showAlphaNotice}
+            onDismiss={() => setShowAlphaNotice(false)}
+            onOpenFeedback={() => setFeedbackOpen(true)}
+          />
           {feedbackOpen && (
             <FeedbackModal
               open={feedbackOpen}
@@ -965,6 +979,11 @@ export default function App() {
               void refreshProjects()
               goEditor(useEditorStore.getState().projectId)
             }}
+          />
+          <AlphaNoticeToast
+            open={showAlphaNotice}
+            onDismiss={() => setShowAlphaNotice(false)}
+            onOpenFeedback={() => setFeedbackOpen(true)}
           />
           {shortcutsOpen && (
             <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />

@@ -401,7 +401,7 @@ export function LoopingSpriteDemo() {
 
 const CHANGELOG_ITEMS = [
   {
-    version: '1.3.4',
+    version: '1.3.9',
     tag: 'Latest',
     items: [
       'Docked bottom-right 1-on-1 Chat with Mutuals list, creator search, online dots & live last-active status',

@@ -278,7 +278,7 @@ export function HomeScreen({
               Alpha
             </span>
             <span className="text-[9px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
-              1.3.4
+              1.3.9
             </span>
           </div>
 
