@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
-import { updateProfile } from 'firebase/auth'
-import { Check, Cloud, LogOut, Pencil, User } from 'lucide-react'
+import { reauthenticateWithPopup, updateProfile } from 'firebase/auth'
+import { doc, updateDoc } from 'firebase/firestore'
+import { Check, Cloud, Loader2, LogOut, Pencil, RefreshCw, User } from 'lucide-react'
 import type { UserProfile } from '@/components/AuthModal'
-import { auth } from '@/lib/firebase'
+import { upsertPublicProfile } from '@/io/notificationsAndProfiles'
+import { auth, db, googleProvider } from '@/lib/firebase'
 import type { ProjectSummary } from '@/types'
 
 interface ProfileModalProps {
@@ -14,6 +16,7 @@ interface ProfileModalProps {
   onSignOut: () => void
   onNameUpdated?: (nextName: string) => void
   onViewPublicProfile?: (uid: string) => void
+  isViewingOwnProfile?: boolean
 }
 
 export function ProfileModal({
@@ -25,6 +28,7 @@ export function ProfileModal({
   onSignOut,
   onNameUpdated,
   onViewPublicProfile,
+  isViewingOwnProfile = false,
 }: ProfileModalProps) {
   const [imgFailed, setImgFailed] = useState(false)
   const [editingName, setEditingName] = useState(false)
@@ -32,6 +36,8 @@ export function ProfileModal({
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [confirmingSignOut, setConfirmingSignOut] = useState(false)
+  const [syncingPhoto, setSyncingPhoto] = useState(false)
+  const [photoStatus, setPhotoStatus] = useState<'idle' | 'done' | 'error'>('idle')
 
   useEffect(() => {
     if (open && user) {
@@ -39,6 +45,7 @@ export function ProfileModal({
       setEditingName(false)
       setSaveError(null)
       setConfirmingSignOut(false)
+      setPhotoStatus('idle')
     }
   }, [open, user])
 
@@ -78,6 +85,39 @@ export function ProfileModal({
       setSaveError('Could not update display name. Please try again.')
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handleRefreshGoogleProfile = async () => {
+    if (!auth?.currentUser || !googleProvider || syncingPhoto) return
+    setSyncingPhoto(true)
+    setPhotoStatus('idle')
+    try {
+      const cred = await reauthenticateWithPopup(auth.currentUser, googleProvider)
+      const freshProvider = cred.user.providerData.find((p) => p.providerId === 'google.com')
+      const freshPhoto = freshProvider?.photoURL || cred.user.photoURL || ''
+      const freshName = cred.user.displayName || user.name
+      if (freshPhoto) {
+        await updateProfile(auth.currentUser, { photoURL: freshPhoto })
+      }
+      await upsertPublicProfile({
+        uid: user.uid,
+        name: freshName,
+        photoURL: freshPhoto,
+      })
+      if (db && freshPhoto) {
+        await updateDoc(doc(db, 'users', user.uid), {
+          photoURL: freshPhoto,
+          lastSeenAt: Date.now(),
+        })
+      }
+      setImgFailed(false)
+      setPhotoStatus('done')
+      window.setTimeout(() => window.location.reload(), 650)
+    } catch {
+      setPhotoStatus('error')
+    } finally {
+      setSyncingPhoto(false)
     }
   }
 
@@ -222,16 +262,50 @@ export function ProfileModal({
         {/* Actions */}
         <div className="mt-2.5 flex flex-col gap-0.5 border-t border-[var(--border)] pt-2">
           {onViewPublicProfile && (
+            <div className="group relative">
+              <button
+                type="button"
+                disabled={isViewingOwnProfile}
+                onClick={() => {
+                  if (isViewingOwnProfile) return
+                  onClose()
+                  onViewPublicProfile(user.uid)
+                }}
+                className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent"
+              >
+                <User className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                <span>View My Profile</span>
+              </button>
+              {isViewingOwnProfile && (
+                <div className="pointer-events-none absolute right-2 bottom-full z-20 mb-1.5 hidden rounded-md border border-[var(--border-strong)] bg-[var(--bg-app)] px-2 py-1 text-[10px] font-medium whitespace-nowrap text-[var(--text-primary)] shadow-lg group-hover:block">
+                  You&apos;re already on your profile
+                </div>
+              )}
+            </div>
+          )}
+          {user.provider === 'google' && (
             <button
               type="button"
-              onClick={() => {
-                onClose()
-                onViewPublicProfile(user.uid)
-              }}
-              className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+              disabled={syncingPhoto}
+              onClick={() => void handleRefreshGoogleProfile()}
+              className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-60"
             >
-              <User className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-              <span>View My Profile</span>
+              {syncingPhoto ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--text-secondary)]" />
+              ) : photoStatus === 'done' ? (
+                <Check className="h-3.5 w-3.5 text-[#22c55e]" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+              )}
+              <span>
+                {syncingPhoto
+                  ? 'Syncing Google photo…'
+                  : photoStatus === 'done'
+                    ? 'Profile photo updated!'
+                    : photoStatus === 'error'
+                      ? 'Sync cancelled — retry'
+                      : 'Refresh Google photo'}
+              </span>
             </button>
           )}
           <button

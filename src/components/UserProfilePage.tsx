@@ -97,6 +97,7 @@ interface UserProfilePageProps {
   onOpenAuth: () => void
   onNameUpdated: (nextName: string) => void
   onOpenProfile: (uid: string) => void
+  onOpenAccountMenu?: (rect: DOMRect) => void
   onOpenPostFromNotif: (postId: string) => void
   onOpenFeedback?: () => void
   onOpenTokens?: () => void
@@ -111,6 +112,7 @@ export function UserProfilePage({
   onOpenAuth,
   onNameUpdated,
   onOpenProfile,
+  onOpenAccountMenu,
   onOpenPostFromNotif,
   onOpenFeedback,
   onOpenTokens,
@@ -611,9 +613,15 @@ export function UserProfilePage({
           {isSignedIn && user ? (
             <button
               type="button"
-              onClick={() => onOpenProfile(user.uid)}
+              onClick={(e) => {
+                if (onOpenAccountMenu) {
+                  onOpenAccountMenu(e.currentTarget.getBoundingClientRect())
+                } else {
+                  onOpenProfile(user.uid)
+                }
+              }}
               className="hidden h-9 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] py-1 pr-2.5 pl-1.5 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] sm:inline-flex"
-              title="Go to your profile"
+              title="Account menu"
             >
               {(() => {
                 const myBorderId = (isOwnProfile ? publicProfile?.border : myPublicProfile?.border) || ''

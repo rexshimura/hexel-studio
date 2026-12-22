@@ -136,6 +136,12 @@ export default function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [canvasSettingsOpen, setCanvasSettingsOpen] = useState(false)
   const [editorProfileOpen, setEditorProfileOpen] = useState(false)
+  const [profileMenuAnchor, setProfileMenuAnchor] = useState<{
+    top: number
+    bottom: number
+    left: number
+    right: number
+  } | null>(null)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
   const [publishTarget, setPublishTarget] = useState<ProjectSummary | null>(null)
   const [pasteNotice, setPasteNotice] = useState(false)
@@ -832,11 +838,38 @@ export default function App() {
             onOpenAuth={() => setAuthModal({ open: true, mode: 'signin', reason: null })}
             onNameUpdated={handleNameUpdated}
             onOpenProfile={(uid) => goUserProfile(uid)}
+            onOpenAccountMenu={(rect) => {
+              setProfileMenuAnchor({
+                top: rect.top,
+                bottom: rect.bottom,
+                left: rect.left,
+                right: rect.right,
+              })
+              setEditorProfileOpen(true)
+            }}
             onOpenPostFromNotif={handleOpenPostFromNotif}
             onOpenFeedback={() => setFeedbackOpen(true)}
             onOpenTokens={() => goTokens()}
           />
         </Suspense>
+        {editorProfileOpen && (
+          <Suspense fallback={null}>
+            <ProfileModal
+              open={editorProfileOpen}
+              user={user}
+              projects={projects}
+              anchorRect={profileMenuAnchor}
+              isViewingOwnProfile={Boolean(user && profileUid === user.uid)}
+              onClose={() => {
+                setEditorProfileOpen(false)
+                setProfileMenuAnchor(null)
+              }}
+              onSignOut={() => void handleSignOut()}
+              onNameUpdated={handleNameUpdated}
+              onViewPublicProfile={(uid) => goUserProfile(uid)}
+            />
+          </Suspense>
+        )}
         {feedbackOpen && (
           <Suspense fallback={null}>
             <FeedbackModal
