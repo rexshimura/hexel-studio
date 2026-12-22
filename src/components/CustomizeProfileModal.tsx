@@ -8,14 +8,17 @@ import {
   type UserWallet,
 } from '@/io/notificationsAndProfiles'
 import {
+  BACKGROUND_COLOR_VARIANTS,
   DEFAULT_PROFILE_BANNER,
   PROFILE_BACKGROUNDS,
   PROFILE_BACKGROUND_MAP,
   PROFILE_BANNERS,
   PROFILE_BANNER_MAP,
   cosmeticItemKey,
+  formatBackgroundValue,
   getBorderOverlayStyle,
   getDiscountedPrice,
+  parseBackgroundValue,
   useBorderConfig,
 } from '@/utils/profileCosmetics'
 
@@ -160,9 +163,11 @@ export function CustomizeProfileModal({
       }
     }
 
+    const bgParsed = parseBackgroundValue(background)
+    const curBgParsed = parseBackgroundValue(currentBackground)
     check('border', border, currentBorder, borderMap.get(border)?.name || 'Border')
     check('banner', banner, currentBanner, PROFILE_BANNER_MAP.get(banner)?.name || 'Banner')
-    check('bg', background, currentBackground, PROFILE_BACKGROUND_MAP.get(background)?.name || 'Background')
+    check('bg', bgParsed.id, curBgParsed.id, PROFILE_BACKGROUND_MAP.get(bgParsed.id)?.name || 'Background')
     return { pendingPurchases: items, blockedItems: blocked }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -189,7 +194,9 @@ export function CustomizeProfileModal({
 
   const activeBorderDef = borderMap.get(border)
   const activeBannerDef = PROFILE_BANNER_MAP.get(banner) ?? DEFAULT_PROFILE_BANNER
-  const activeBackgroundDef = PROFILE_BACKGROUND_MAP.get(background)
+  const activeBgParsed = parseBackgroundValue(background)
+  const currentBgParsed = parseBackgroundValue(currentBackground)
+  const activeBackgroundDef = PROFILE_BACKGROUND_MAP.get(activeBgParsed.id)
 
   const handleSave = async () => {
     if (hasBlocked) {
@@ -322,7 +329,7 @@ export function CustomizeProfileModal({
               <div className="relative mt-5 w-full overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-app)] p-4 shadow-lg">
                 {activeBackgroundDef && (
                   <ProfileBackground
-                    backgroundId={activeBackgroundDef.id}
+                    backgroundId={background}
                     scrimOpacity={0.3}
                     className="absolute inset-0 z-0"
                   />
@@ -474,7 +481,7 @@ export function CustomizeProfileModal({
           <aside className="relative flex shrink-0 flex-col gap-4 overflow-hidden border-b border-[var(--border)] bg-[var(--bg-app)] p-5 md:w-[340px] md:border-r md:border-b-0 lg:w-[370px]">
             {activeBackgroundDef && (
               <ProfileBackground
-                backgroundId={activeBackgroundDef.id}
+                backgroundId={background}
                 scrimOpacity={0.32}
                 className="absolute inset-0 z-0"
               />
@@ -917,110 +924,153 @@ export function CustomizeProfileModal({
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <button
-                type="button"
-                onClick={() => setBackground('')}
-                className={`group relative flex h-28 flex-col justify-between overflow-hidden rounded-xl border p-3.5 text-left transition-colors ${
-                  background === ''
-                    ? 'border-[var(--accent)] bg-[var(--accent)]/10'
-                    : 'border-[var(--border)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-[var(--text-primary)]">None</span>
-                  {background === '' && (
-                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-white">
-                      <Check className="h-3 w-3" />
+            <div className="space-y-3">
+              {/* Color Hue selector (unlocked once you own the background) */}
+              {activeBgParsed.id && (
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-3">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-[var(--text-primary)]">
+                      Color Hue — {activeBackgroundDef?.name || 'Background'}
                     </span>
-                  )}
+                    <span className="text-[10px] text-[var(--text-muted)]">
+                      {activeBgParsed.id === currentBgParsed.id ||
+                      ownedSet.has(cosmeticItemKey('bg', activeBgParsed.id))
+                        ? 'Included · switch freely'
+                        : 'Unlock background to keep'}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {BACKGROUND_COLOR_VARIANTS.map((v) => {
+                      const selected = activeBgParsed.variant === v.id
+                      return (
+                        <button
+                          key={v.id}
+                          type="button"
+                          onClick={() => setBackground(formatBackgroundValue(activeBgParsed.id, v.id))}
+                          className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium transition-colors ${
+                            selected
+                              ? 'border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--text-primary)]'
+                              : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="h-3.5 w-3.5 shrink-0 rounded-full border border-black/20"
+                            style={{ background: v.swatch }}
+                          />
+                          <span>{v.label}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
                 </div>
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  Default clean solid background
-                </span>
-              </button>
+              )}
 
-              {[...PROFILE_BACKGROUNDS]
-                .sort((a, b) => {
-                  const rank = (x: typeof a) => {
-                    const info = getItemStoreInfo('bg', x.id)
-                    const owned = x.id === currentBackground || ownedSet.has(info.key)
-                    if (!owned && info.notForSale) return 2
-                    if (!owned && info.discountPct > 0 && info.finalPrice > 0) return 0
-                    return 1
-                  }
-                  return rank(a) - rank(b)
-                })
-                .map((bg) => {
-                const active = background === bg.id
-                return (
-                  <button
-                    key={bg.id}
-                    type="button"
-                    onClick={() => setBackground(bg.id)}
-                    className={`group relative flex h-28 flex-col justify-between overflow-hidden rounded-xl border p-3.5 text-left transition-colors ${
-                      active
-                        ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]'
-                        : 'border-[var(--border)] hover:border-[var(--border-strong)]'
-                    }`}
-                  >
-                    <img
-                      src={bg.previewSrc}
-                      alt={bg.name}
-                      className="pointer-events-none absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                    />
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-black/25"
-                    />
-                    <div className="relative z-10 flex w-full items-center justify-between gap-2">
-                      <span className="truncate text-xs font-semibold text-white">{bg.name}</span>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        {(() => {
-                          const info = getItemStoreInfo('bg', bg.id)
-                          const owned = bg.id === currentBackground || ownedSet.has(info.key)
-                          if (owned) return null
-                          if (info.notForSale) {
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => setBackground('')}
+                  className={`group relative flex h-28 flex-col justify-between overflow-hidden rounded-xl border p-3.5 text-left transition-colors ${
+                    background === ''
+                      ? 'border-[var(--accent)] bg-[var(--accent)]/10'
+                      : 'border-[var(--border)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-[var(--text-primary)]">None</span>
+                    {background === '' && (
+                      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-white">
+                        <Check className="h-3 w-3" />
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    Default clean solid background
+                  </span>
+                </button>
+
+                {[...PROFILE_BACKGROUNDS]
+                  .sort((a, b) => {
+                    const rank = (x: typeof a) => {
+                      const info = getItemStoreInfo('bg', x.id)
+                      const owned = x.id === currentBgParsed.id || ownedSet.has(info.key)
+                      if (!owned && info.notForSale) return 2
+                      if (!owned && info.discountPct > 0 && info.finalPrice > 0) return 0
+                      return 1
+                    }
+                    return rank(a) - rank(b)
+                  })
+                  .map((bg) => {
+                  const active = activeBgParsed.id === bg.id
+                  return (
+                    <button
+                      key={bg.id}
+                      type="button"
+                      onClick={() => setBackground(formatBackgroundValue(bg.id, activeBgParsed.variant))}
+                      className={`group relative flex h-28 flex-col justify-between overflow-hidden rounded-xl border p-3.5 text-left transition-colors ${
+                        active
+                          ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]'
+                          : 'border-[var(--border)] hover:border-[var(--border-strong)]'
+                      }`}
+                    >
+                      <img
+                        src={bg.previewSrc}
+                        alt={bg.name}
+                        className="pointer-events-none absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-black/25"
+                      />
+                      <div className="relative z-10 flex w-full items-center justify-between gap-2">
+                        <span className="truncate text-xs font-semibold text-white">{bg.name}</span>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {(() => {
+                            const info = getItemStoreInfo('bg', bg.id)
+                            const owned = bg.id === currentBgParsed.id || ownedSet.has(info.key)
+                            if (owned) return null
+                            if (info.notForSale) {
+                              return (
+                                <span className="inline-flex items-center gap-1 rounded border border-white/25 bg-black/70 px-1.5 py-0.5 text-[9px] font-semibold text-white/85 uppercase leading-none backdrop-blur-sm">
+                                  <Lock className="h-2.5 w-2.5" />
+                                  Off sale
+                                </span>
+                              )
+                            }
+                            if (info.finalPrice <= 0) return null
                             return (
-                              <span className="inline-flex items-center gap-1 rounded border border-white/25 bg-black/70 px-1.5 py-0.5 text-[9px] font-semibold text-white/85 uppercase leading-none backdrop-blur-sm">
-                                <Lock className="h-2.5 w-2.5" />
-                                Off sale
+                              <span className="inline-flex items-center gap-1 rounded-md border border-white/20 bg-black/65 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-white leading-none backdrop-blur-sm">
+                                <img src="/images/hex-token.png" alt="" className="h-3 w-3 shrink-0 object-contain" />
+                                {info.discountPct > 0 && (
+                                  <span className="font-normal text-white/55 line-through">
+                                    {info.basePrice}
+                                  </span>
+                                )}
+                                <span>{info.finalPrice.toLocaleString()}</span>
+                                {info.discountPct > 0 && (
+                                  <span className="text-emerald-400">-{info.discountPct}%</span>
+                                )}
                               </span>
                             )
-                          }
-                          if (info.finalPrice <= 0) return null
-                          return (
-                            <span className="inline-flex items-center gap-1 rounded-md border border-white/20 bg-black/65 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-white leading-none backdrop-blur-sm">
-                              <img src="/images/hex-token.png" alt="" className="h-3 w-3 shrink-0 object-contain" />
-                              {info.discountPct > 0 && (
-                                <span className="font-normal text-white/55 line-through">
-                                  {info.basePrice}
-                                </span>
-                              )}
-                              <span>{info.finalPrice.toLocaleString()}</span>
-                              {info.discountPct > 0 && (
-                                <span className="text-emerald-400">-{info.discountPct}%</span>
-                              )}
+                          })()}
+                          {active && (
+                            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-white">
+                              <Check className="h-3 w-3" />
                             </span>
-                          )
-                        })()}
-                        {active && (
-                          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-white">
-                            <Check className="h-3 w-3" />
-                          </span>
-                        )}
+                          )}
+                        </div>
                       </div>
-                    </div>
-                    <span className="relative z-10 text-[11px] text-white/80">
-                      {(() => {
-                        const info = getItemStoreInfo('bg', bg.id)
-                        const owned = bg.id === currentBackground || ownedSet.has(info.key)
-                        return !owned && info.notForSale ? info.reason : bg.description
-                      })()}
-                    </span>
-                  </button>
-                )
-              })}
+                      <span className="relative z-10 text-[11px] text-white/80">
+                        {(() => {
+                          const info = getItemStoreInfo('bg', bg.id)
+                          const owned = bg.id === currentBgParsed.id || ownedSet.has(info.key)
+                          return !owned && info.notForSale ? info.reason : bg.description
+                        })()}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
             </div>
           )}
 

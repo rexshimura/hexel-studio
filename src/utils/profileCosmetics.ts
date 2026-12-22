@@ -64,6 +64,50 @@ export interface ProfileBackgroundDef {
   price: number
 }
 
+export type BackgroundColorVariant = 'default' | 'purple' | 'red' | 'gold' | 'blue' | 'bw'
+
+export const BACKGROUND_COLOR_VARIANTS: {
+  id: BackgroundColorVariant
+  label: string
+  swatch: string
+}[] = [
+  { id: 'default', label: 'Default', swatch: 'linear-gradient(135deg, #64748b, #cbd5e1)' },
+  { id: 'purple', label: 'Purple Hue', swatch: '#a855f7' },
+  { id: 'red', label: 'Red Hue', swatch: '#ef4444' },
+  { id: 'gold', label: 'Gold Hue', swatch: '#f59e0b' },
+  { id: 'blue', label: 'Blue Hue', swatch: '#3b82f6' },
+  { id: 'bw', label: 'Black & White', swatch: 'linear-gradient(135deg, #18181b 50%, #f4f4f5 50%)' },
+]
+
+const VALID_BG_VARIANTS = new Set<BackgroundColorVariant>([
+  'default',
+  'purple',
+  'red',
+  'gold',
+  'blue',
+  'bw',
+])
+
+export function parseBackgroundValue(raw: string): {
+  id: string
+  variant: BackgroundColorVariant
+} {
+  if (!raw) return { id: '', variant: 'default' }
+  const idx = raw.indexOf(':')
+  if (idx === -1) return { id: raw, variant: 'default' }
+  const id = raw.slice(0, idx)
+  const v = raw.slice(idx + 1) as BackgroundColorVariant
+  return {
+    id,
+    variant: VALID_BG_VARIANTS.has(v) ? v : 'default',
+  }
+}
+
+export function formatBackgroundValue(id: string, variant: BackgroundColorVariant): string {
+  if (!id) return ''
+  return variant === 'default' ? id : `${id}:${variant}`
+}
+
 export const AVATAR_BORDERS: AvatarBorderDef[] = [
   { id: 'santa-hat', name: 'Santa Hat', category: 'Christmas', src: '/borders/santa-hat.png', scale: 1.76, offsetX: 0, offsetY: 0 },
   { id: 'reindeer', name: 'Reindeer', category: 'Christmas', src: '/borders/reindeer.png', scale: 1.76, offsetX: 0, offsetY: 0 },
@@ -130,6 +174,34 @@ export const PROFILE_BACKGROUNDS: ProfileBackgroundDef[] = [
     name: 'Lightfall',
     description: 'Falling starlight streaks in motion',
     previewSrc: '/backgrounds/lightfall.jpg',
+    price: 599,
+  },
+  {
+    id: 'magic-rings',
+    name: 'Magic Rings',
+    description: 'Pulsing luminous concentric rings',
+    previewSrc: '/backgrounds/magic-rings.jpg',
+    price: 599,
+  },
+  {
+    id: 'grid-scan',
+    name: 'Grid Scan',
+    description: 'Perspective cyber grid & scan beam',
+    previewSrc: '/backgrounds/grid-scan.jpg',
+    price: 599,
+  },
+  {
+    id: 'beams',
+    name: 'Beams',
+    description: 'Sleek undulating volumetric beams',
+    previewSrc: '/backgrounds/beams.jpg',
+    price: 599,
+  },
+  {
+    id: 'prismatic-burst',
+    name: 'Prismatic Burst',
+    description: 'Radiant rotating prism light rays',
+    previewSrc: '/backgrounds/prismatic-burst.jpg',
     price: 599,
   },
 ]

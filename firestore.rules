@@ -468,24 +468,31 @@ service cloud.firestore {
         );
     }
 
-    function isValidOwnerGiftClaimUpdate(userId) {
-      let giftId = request.resource.data.lastClaimedGiftId;
-      let giftPath = /databases/$(database)/documents/users/$(userId)/notifications/$(giftId);
+    function isValidGiftClaimData(giftPath) {
       let beforeGift = get(giftPath).data;
       let afterGift = getAfter(giftPath).data;
       let affected = request.resource.data.diff(resource.data).affectedKeys();
 
-      return 'lastClaimedGiftId' in request.resource.data &&
-        isValidString(giftId, 1, 128) &&
-        !giftId.matches('.*/.*') &&
-        exists(giftPath) &&
-        existsAfter(giftPath) &&
-        beforeGift.type == 'gift' &&
+      return beforeGift.type == 'gift' &&
         'giftClaimed' in beforeGift &&
         beforeGift.giftClaimed == false &&
         'giftClaimed' in afterGift &&
         afterGift.giftClaimed == true &&
         (isValidTokenGiftClaim(beforeGift, affected) || isValidItemGiftClaim(beforeGift, affected));
+    }
+
+    function isValidGiftClaimDoc(userId, giftId) {
+      let giftPath = /databases/$(database)/documents/users/$(userId)/notifications/$(giftId);
+      return exists(giftPath) &&
+        existsAfter(giftPath) &&
+        isValidGiftClaimData(giftPath);
+    }
+
+    function isValidOwnerGiftClaimUpdate(userId) {
+      return 'lastClaimedGiftId' in request.resource.data &&
+        isValidString(request.resource.data.lastClaimedGiftId, 1, 128) &&
+        !request.resource.data.lastClaimedGiftId.matches('.*/.*') &&
+        isValidGiftClaimDoc(userId, request.resource.data.lastClaimedGiftId);
     }
 
     function isValidPublicProfile(data, userId) {
@@ -902,17 +909,19 @@ service cloud.firestore {
         (!('hexTokens' in request.resource.data) || request.resource.data.hexTokens == 0) &&
         (!('ownedItems' in request.resource.data) || request.resource.data.ownedItems.size() == 0);
 
-      allow update: if (isOwner(userId) &&
+      allow update: if (isAdmin() &&
+          isValidUserProfile(request.resource.data, userId) &&
+          areImmutableFieldsUnchanged(['uid', 'createdAt'])) ||
+        (isOwner(userId) &&
           isValidUserProfile(request.resource.data, userId) &&
           areImmutableFieldsUnchanged(['uid', 'createdAt', 'lastClaimedGiftId']) &&
           isValidOwnerHexTokenUpdate()) ||
         (isOwner(userId) &&
           isValidUserProfile(request.resource.data, userId) &&
           areImmutableFieldsUnchanged(['uid', 'createdAt']) &&
-          isValidOwnerGiftClaimUpdate(userId)) ||
-        (isAdmin() &&
-          isValidUserProfile(request.resource.data, userId) &&
-          areImmutableFieldsUnchanged(['uid', 'createdAt']));
+          'lastClaimedGiftId' in request.resource.data &&
+          (!('lastClaimedGiftId' in resource.data) || request.resource.data.lastClaimedGiftId != resource.data.lastClaimedGiftId) &&
+          isValidOwnerGiftClaimUpdate(userId));
 
       allow delete: if isAdmin();
     }

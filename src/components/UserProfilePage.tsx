@@ -38,6 +38,7 @@ import {
   getPublicProfile,
   listFollowers,
   listFollowing,
+  subscribeToPublicProfile,
   unfollowUser,
   updatePublicProfileBio,
   updatePublicProfileCosmetics,
@@ -164,7 +165,7 @@ export function UserProfilePage({
         listFollowers(profileUid),
         listFollowing(profileUid),
       ])
-      setPublicProfile(prof)
+      if (prof) setPublicProfile(prof)
       setPosts(userPosts)
       setFollowers(fwers)
       setFollowing(fwing)
@@ -184,18 +185,26 @@ export function UserProfilePage({
         setLikedIds(liked)
         setMyFollowingIds(new Set(myFwing.map((x) => x.uid)))
         setMyFollowerIds(new Set(myFwers.map((x) => x.uid)))
-        setMyPublicProfile(myProf)
+        if (myProf) setMyPublicProfile(myProf)
       } else {
         setLikedIds(new Set())
         setMyFollowingIds(new Set())
         setMyFollowerIds(new Set())
-        setMyPublicProfile(null)
         setMyPublicProfile(null)
       }
     } finally {
       setLoading(false)
     }
   }, [profileUid, user?.uid])
+
+  // Keep profile synced live and recover automatically if initial getDoc misses transiently
+  useEffect(() => {
+    setPublicProfile(null)
+    const unsub = subscribeToPublicProfile(profileUid, (prof) => {
+      if (prof) setPublicProfile(prof)
+    })
+    return () => unsub?.()
+  }, [profileUid])
 
   useEffect(() => {
     void load()
