@@ -24,6 +24,21 @@ type UnifiedHistoryItem =
   | { kind: 'pixel' }
   | { kind: 'wiggle-add'; stroke: WiggleStroke }
   | { kind: 'wiggle-replace'; before: WiggleStroke[]; after: WiggleStroke[] }
+  | {
+      kind: 'frame-delete'
+      frame: FrameMeta
+      index: number
+      layerSnapshots: Record<string, ImageData>
+      wiggleStrokes: WiggleStroke[]
+    }
+  | {
+      kind: 'layer-delete'
+      frameId: string
+      layer: LayerMeta
+      index: number
+      snapshot: ImageData
+      wiggleStrokes: WiggleStroke[]
+    }
 
 let historyUndo: UnifiedHistoryItem[] = []
 let historyRedo: UnifiedHistoryItem[] = []
@@ -552,12 +567,14 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   duplicateFrame: (frameId) => {
-    const { frames } = get()
+    const { frames, wiggleStrokes } = get()
     const idx = frames.findIndex((f) => f.id === frameId)
     if (idx === -1) return
     const src = frames[idx]
+    const layerIdMap = new Map<string, string>()
     const clonedLayers: LayerMeta[] = src.layers.map((layer) => {
       const newId = uid('layer')
+      layerIdMap.set(layer.id, newId)
       spriteEngine.cloneLayer(layer.id, newId)
       return { ...layer, id: newId }
     })
@@ -565,9 +582,19 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       id: uid('frame'),
       layers: clonedLayers,
     }
+    const clonedWiggles: WiggleStroke[] = wiggleStrokes
+      .filter((st) => st.frameId === src.id)
+      .map((st) => ({
+        ...st,
+        id: uid('wiggle'),
+        frameId: clonedFrame.id,
+        layerId: layerIdMap.get(st.layerId) ?? clonedLayers[0]?.id ?? st.layerId,
+        points: st.points.map((pt) => ({ x: pt.x, y: pt.y })),
+      }))
     const nextFrames = [...frames.slice(0, idx + 1), clonedFrame, ...frames.slice(idx + 1)]
     set((s) => ({
       frames: nextFrames,
+      wiggleStrokes: clonedWiggles.length > 0 ? [...s.wiggleStrokes, ...clonedWiggles] : s.wiggleStrokes,
       activeFrameId: clonedFrame.id,
       activeLayerId: clonedLayers[0]?.id ?? s.activeLayerId,
       renderTick: s.renderTick + 1,
@@ -575,21 +602,41 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   deleteFrame: (frameId) => {
-    const { frames, activeFrameId } = get()
+    const { frames, activeFrameId, wiggleStrokes } = get()
     if (frames.length <= 1) return
     const idx = frames.findIndex((f) => f.id === frameId)
     if (idx === -1) return
     const removed = frames[idx]
-    removed.layers.forEach((l) => spriteEngine.deleteLayer(l.id))
+    const layerSnapshots: Record<string, ImageData> = {}
+    removed.layers.forEach((l) => {
+      layerSnapshots[l.id] = spriteEngine.snapshotLayer(l.id)
+      spriteEngine.deleteLayer(l.id)
+    })
+    const removedWiggles = wiggleStrokes
+      .filter((st) => st.frameId === frameId)
+      .map((st) => ({ ...st, points: st.points.map((pt) => ({ x: pt.x, y: pt.y })) }))
+    historyUndo.push({
+      kind: 'frame-delete',
+      frame: {
+        ...removed,
+        layers: removed.layers.map((l) => ({ ...l })),
+      },
+      index: idx,
+      layerSnapshots,
+      wiggleStrokes: removedWiggles,
+    })
+    if (historyUndo.length > 100) historyUndo.shift()
+    historyRedo = []
     const nextFrames = frames.filter((f) => f.id !== frameId)
     const fallback = nextFrames[Math.min(idx, nextFrames.length - 1)]
     set((s) => ({
       frames: nextFrames,
+      wiggleStrokes: s.wiggleStrokes.filter((st) => st.frameId !== frameId),
       activeFrameId: activeFrameId === frameId ? fallback.id : activeFrameId,
       activeLayerId: activeFrameId === frameId ? fallback.layers[0].id : s.activeLayerId,
       isPlaying: nextFrames.length <= 1 ? false : s.isPlaying,
-      canUndo: spriteEngine.canUndo(),
-      canRedo: spriteEngine.canRedo(),
+      canUndo: hasAnyUndo(),
+      canRedo: hasAnyRedo(),
       renderTick: s.renderTick + 1,
     }))
   },
@@ -717,6 +764,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   duplicateLayer: (layerId) => {
     set((s) => {
+      let clonedWiggles: WiggleStroke[] = []
       const nextFrames = s.frames.map((f) => {
         if (f.id !== s.activeFrameId) return f
         const idx = f.layers.findIndex((l) => l.id === layerId)
@@ -724,11 +772,23 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         const src = f.layers[idx]
         const newId = uid('layer')
         spriteEngine.cloneLayer(src.id, newId)
+        clonedWiggles = s.wiggleStrokes
+          .filter((st) => st.frameId === f.id && st.layerId === src.id)
+          .map((st) => ({
+            ...st,
+            id: uid('wiggle'),
+            layerId: newId,
+            points: st.points.map((pt) => ({ x: pt.x, y: pt.y })),
+          }))
         const clone: LayerMeta = { ...src, id: newId, name: `${src.name} copy` }
         const nextLayers = [...f.layers.slice(0, idx), clone, ...f.layers.slice(idx)]
         return { ...f, layers: nextLayers }
       })
-      return { frames: nextFrames, renderTick: s.renderTick + 1 }
+      return {
+        frames: nextFrames,
+        wiggleStrokes: clonedWiggles.length > 0 ? [...s.wiggleStrokes, ...clonedWiggles] : s.wiggleStrokes,
+        renderTick: s.renderTick + 1,
+      }
     })
   },
 
@@ -738,14 +798,30 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       if (!frame || frame.layers.length <= 1) return s
       const idx = frame.layers.findIndex((l) => l.id === layerId)
       if (idx === -1) return s
+      const removedLayer = frame.layers[idx]
+      const snapshot = spriteEngine.snapshotLayer(layerId)
+      const removedWiggles = s.wiggleStrokes
+        .filter((st) => st.frameId === frame.id && st.layerId === layerId)
+        .map((st) => ({ ...st, points: st.points.map((pt) => ({ x: pt.x, y: pt.y })) }))
+      historyUndo.push({
+        kind: 'layer-delete',
+        frameId: frame.id,
+        layer: { ...removedLayer },
+        index: idx,
+        snapshot,
+        wiggleStrokes: removedWiggles,
+      })
+      if (historyUndo.length > 100) historyUndo.shift()
+      historyRedo = []
       spriteEngine.deleteLayer(layerId)
       const nextLayers = frame.layers.filter((l) => l.id !== layerId)
       const fallback = nextLayers[Math.min(idx, nextLayers.length - 1)]
       return {
         frames: s.frames.map((f) => (f.id === frame.id ? { ...f, layers: nextLayers } : f)),
+        wiggleStrokes: s.wiggleStrokes.filter((st) => st.layerId !== layerId),
         activeLayerId: s.activeLayerId === layerId ? fallback.id : s.activeLayerId,
-        canUndo: spriteEngine.canUndo(),
-        canRedo: spriteEngine.canRedo(),
+        canUndo: hasAnyUndo(),
+        canRedo: hasAnyRedo(),
         renderTick: s.renderTick + 1,
       }
     })
@@ -882,6 +958,64 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   undo: () => {
     const top = historyUndo.pop()
+    if (top?.kind === 'layer-delete') {
+      historyRedo.push(top)
+      spriteEngine.restoreSnapshot(top.layer.id, top.snapshot)
+      set((s) => {
+        const frame = s.frames.find((f) => f.id === top.frameId)
+        if (!frame || frame.layers.some((l) => l.id === top.layer.id)) return s
+        const insertAt = Math.max(0, Math.min(frame.layers.length, top.index))
+        const nextLayers = [
+          ...frame.layers.slice(0, insertAt),
+          top.layer,
+          ...frame.layers.slice(insertAt),
+        ]
+        const existingIds = new Set(s.wiggleStrokes.map((w) => w.id))
+        const restoredWiggles = top.wiggleStrokes.filter((w) => !existingIds.has(w.id))
+        return {
+          frames: s.frames.map((f) => (f.id === top.frameId ? { ...f, layers: nextLayers } : f)),
+          wiggleStrokes:
+            restoredWiggles.length > 0 ? [...s.wiggleStrokes, ...restoredWiggles] : s.wiggleStrokes,
+          activeFrameId: top.frameId,
+          activeLayerId: top.layer.id,
+          selectedLayerIds: [top.layer.id],
+          canUndo: hasAnyUndo(),
+          canRedo: hasAnyRedo(),
+          renderTick: s.renderTick + 1,
+        }
+      })
+      return
+    }
+    if (top?.kind === 'frame-delete') {
+      historyRedo.push(top)
+      top.frame.layers.forEach((l) => {
+        const snap = top.layerSnapshots[l.id]
+        if (snap) spriteEngine.restoreSnapshot(l.id, snap)
+      })
+      set((s) => {
+        if (s.frames.some((f) => f.id === top.frame.id)) return s
+        const insertAt = Math.max(0, Math.min(s.frames.length, top.index))
+        const nextFrames = [
+          ...s.frames.slice(0, insertAt),
+          top.frame,
+          ...s.frames.slice(insertAt),
+        ]
+        const existingIds = new Set(s.wiggleStrokes.map((w) => w.id))
+        const restoredWiggles = top.wiggleStrokes.filter((w) => !existingIds.has(w.id))
+        return {
+          frames: nextFrames,
+          wiggleStrokes:
+            restoredWiggles.length > 0 ? [...s.wiggleStrokes, ...restoredWiggles] : s.wiggleStrokes,
+          activeFrameId: top.frame.id,
+          activeLayerId: top.frame.layers[0]?.id ?? s.activeLayerId,
+          selectedLayerIds: top.frame.layers[0]?.id ? [top.frame.layers[0].id] : s.selectedLayerIds,
+          canUndo: hasAnyUndo(),
+          canRedo: hasAnyRedo(),
+          renderTick: s.renderTick + 1,
+        }
+      })
+      return
+    }
     if (top?.kind === 'wiggle-replace') {
       historyRedo.push(top)
       set((s) => ({
@@ -945,6 +1079,56 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   redo: () => {
     const top = historyRedo.pop()
+    if (top?.kind === 'layer-delete') {
+      historyUndo.push(top)
+      spriteEngine.deleteLayer(top.layer.id)
+      set((s) => {
+        const frame = s.frames.find((f) => f.id === top.frameId)
+        if (!frame || frame.layers.length <= 1) return s
+        const idx = frame.layers.findIndex((l) => l.id === top.layer.id)
+        if (idx === -1) return s
+        const nextLayers = frame.layers.filter((l) => l.id !== top.layer.id)
+        const fallback = nextLayers[Math.min(idx, nextLayers.length - 1)]
+        return {
+          frames: s.frames.map((f) => (f.id === top.frameId ? { ...f, layers: nextLayers } : f)),
+          wiggleStrokes: s.wiggleStrokes.filter((st) => st.layerId !== top.layer.id),
+          activeFrameId: top.frameId,
+          activeLayerId: s.activeLayerId === top.layer.id ? fallback.id : s.activeLayerId,
+          selectedLayerIds:
+            s.activeLayerId === top.layer.id ? [fallback.id] : s.selectedLayerIds,
+          canUndo: hasAnyUndo(),
+          canRedo: hasAnyRedo(),
+          renderTick: s.renderTick + 1,
+        }
+      })
+      return
+    }
+    if (top?.kind === 'frame-delete') {
+      historyUndo.push(top)
+      top.frame.layers.forEach((l) => spriteEngine.deleteLayer(l.id))
+      set((s) => {
+        const idx = s.frames.findIndex((f) => f.id === top.frame.id)
+        if (idx === -1 || s.frames.length <= 1) return s
+        const nextFrames = s.frames.filter((f) => f.id !== top.frame.id)
+        const fallback = nextFrames[Math.min(idx, nextFrames.length - 1)]
+        return {
+          frames: nextFrames,
+          wiggleStrokes: s.wiggleStrokes.filter((st) => st.frameId !== top.frame.id),
+          activeFrameId: s.activeFrameId === top.frame.id ? fallback.id : s.activeFrameId,
+          activeLayerId:
+            s.activeFrameId === top.frame.id ? fallback.layers[0].id : s.activeLayerId,
+          selectedLayerIds:
+            s.activeFrameId === top.frame.id && fallback.layers[0]?.id
+              ? [fallback.layers[0].id]
+              : s.selectedLayerIds,
+          isPlaying: nextFrames.length <= 1 ? false : s.isPlaying,
+          canUndo: hasAnyUndo(),
+          canRedo: hasAnyRedo(),
+          renderTick: s.renderTick + 1,
+        }
+      })
+      return
+    }
     if (top?.kind === 'wiggle-replace') {
       historyUndo.push(top)
       set((s) => ({

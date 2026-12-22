@@ -419,10 +419,40 @@ export async function syncAllLocalProjectsToCloud(ids: string[]): Promise<number
 }
 
 export async function loadProjectFromLibrary(id: string): Promise<boolean> {
+  let localRecord: ProjectFileData | null = null
+  if (typeof indexedDB !== 'undefined') {
+    try {
+      const db = await openDb()
+      const rec = await new Promise<unknown>((resolve, reject) => {
+        const tx = db.transaction(PROJECTS_STORE, 'readonly')
+        const req = tx.objectStore(PROJECTS_STORE).get(id)
+        req.onsuccess = () => resolve(req.result)
+        req.onerror = () => reject(req.error ?? new Error('Failed to load project'))
+      })
+      db.close()
+      if (isValidProjectData(rec)) {
+        const currentUid = auth?.currentUser?.uid ?? null
+        if (!rec.ownerUid || rec.ownerUid === currentUid) {
+          localRecord = rec
+        }
+      }
+    } catch {
+      // Ignore local read errors
+    }
+  }
+
   if (isCloudSyncActive()) {
     try {
       const cloudRecord = await getProjectFromCloud(id)
       if (isValidProjectData(cloudRecord)) {
+        // Recover local squiggly strokes if the cloud copy predates wiggle sync
+        if (
+          (!Array.isArray(cloudRecord.wiggleStrokes) || cloudRecord.wiggleStrokes.length === 0) &&
+          localRecord?.wiggleStrokes &&
+          localRecord.wiggleStrokes.length > 0
+        ) {
+          cloudRecord.wiggleStrokes = localRecord.wiggleStrokes
+        }
         activeFileHandle = null
         await deserializeProject(cloudRecord)
         return true
@@ -432,20 +462,9 @@ export async function loadProjectFromLibrary(id: string): Promise<boolean> {
     }
   }
 
-  if (typeof indexedDB === 'undefined') return false
-  const db = await openDb()
-  const record = await new Promise<unknown>((resolve, reject) => {
-    const tx = db.transaction(PROJECTS_STORE, 'readonly')
-    const req = tx.objectStore(PROJECTS_STORE).get(id)
-    req.onsuccess = () => resolve(req.result)
-    req.onerror = () => reject(req.error ?? new Error('Failed to load project'))
-  })
-  db.close()
-  if (!isValidProjectData(record)) return false
-  const currentUid = auth?.currentUser?.uid ?? null
-  if (record.ownerUid && record.ownerUid !== currentUid) return false
+  if (!localRecord) return false
   activeFileHandle = null
-  await deserializeProject(record)
+  await deserializeProject(localRecord)
   return true
 }
 

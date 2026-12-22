@@ -32,7 +32,7 @@ export function isCloudSyncActive(): boolean {
 export async function saveProjectToCloud(data: ProjectFileData): Promise<void> {
   const uid = getCurrentUid()
   if (!uid || !db || !data.id) return
-  const payload = {
+  const payload: Record<string, unknown> = {
     format: 'sprite-studio',
     version: 1,
     id: data.id,
@@ -49,6 +49,14 @@ export async function saveProjectToCloud(data: ProjectFileData): Promise<void> {
     layerPngs: data.layerPngs,
     thumbnail: data.thumbnail || '',
     updatedAt: Date.now(),
+  }
+  if (Array.isArray(data.wiggleStrokes) && data.wiggleStrokes.length > 0) {
+    const json = JSON.stringify(data.wiggleStrokes)
+    if (json.length <= 700_000) {
+      payload.wiggleStrokesJson = json
+    } else {
+      throw new Error('Squiggly strokes are too large to sync to the cloud. Save a local backup (.spritestudio).')
+    }
   }
   await setDoc(userProjectDoc(uid, data.id), payload)
 }
@@ -81,7 +89,22 @@ export async function getProjectFromCloud(projectId: string): Promise<ProjectFil
   if (!uid || !db) return null
   const snap = await getDoc(userProjectDoc(uid, projectId))
   if (!snap.exists()) return null
-  return snap.data() as ProjectFileData
+  const raw = snap.data() as ProjectFileData & { wiggleStrokesJson?: unknown }
+  if (
+    (!Array.isArray(raw.wiggleStrokes) || raw.wiggleStrokes.length === 0) &&
+    typeof raw.wiggleStrokesJson === 'string' &&
+    raw.wiggleStrokesJson.length > 0
+  ) {
+    try {
+      const parsed = JSON.parse(raw.wiggleStrokesJson)
+      if (Array.isArray(parsed)) {
+        raw.wiggleStrokes = parsed
+      }
+    } catch {
+      // Ignore malformed JSON
+    }
+  }
+  return raw
 }
 
 export async function deleteProjectFromCloud(projectId: string): Promise<void> {

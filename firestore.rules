@@ -346,6 +346,7 @@ service cloud.firestore {
         'activeLayerId',
         'frames',
         'layerPngs',
+        'wiggleStrokesJson',
         'thumbnail',
         'updatedAt'
       ];
@@ -383,6 +384,7 @@ service cloud.firestore {
         isValidString(data.activeLayerId, 1, 128) &&
         data.frames is list && data.frames.size() >= 1 && data.frames.size() <= 500 &&
         data.layerPngs is map && data.layerPngs.size() <= 1000 &&
+        (!('wiggleStrokesJson' in data) || (data.wiggleStrokesJson is string && data.wiggleStrokesJson.size() <= 700000)) &&
         isValidOptionalPngDataUrl(data, 'thumbnail', 200000) &&
         data.updatedAt is number && data.updatedAt > 0;
     }
