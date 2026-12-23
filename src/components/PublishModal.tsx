@@ -92,7 +92,7 @@ function renderLiveWiggleBoilFrames(frameIndex = 0): string[] {
   if (!frame) return []
   const w = state.width
   const h = state.height
-  const scale = Math.min(1, 640 / Math.max(w, h))
+  const scale = Math.min(1, 420 / Math.max(w, h))
   const outW = Math.max(1, Math.round(w * scale))
   const outH = Math.max(1, Math.round(h * scale))
 
@@ -123,7 +123,7 @@ async function renderSavedWiggleBoilFrames(
 
   const w = data.width
   const h = data.height
-  const scale = Math.min(1, 640 / Math.max(w, h))
+  const scale = Math.min(1, 420 / Math.max(w, h))
   const outW = Math.max(1, Math.round(w * scale))
   const outH = Math.max(1, Math.round(h * scale))
 
@@ -322,19 +322,24 @@ export function PublishModal({ project, user, onClose, onPublished }: PublishMod
         project.height,
         selectedBgColor,
         pixelated,
-        720
+        512
       )
 
       let outFrames: string[] | undefined
       let outFps: number | undefined
       if (isSquigglyDrawing) {
         const boilRendered: string[] = []
+        let total = mainOut.dataUrl.length
         for (const f of wiggleFrames) {
-          const r = await renderWithBackground(f, project.width, project.height, selectedBgColor, false, 560)
+          const r = await renderWithBackground(f, project.width, project.height, selectedBgColor, false, 420)
+          if (total + r.dataUrl.length > 900_000) break
+          total += r.dataUrl.length
           boilRendered.push(r.dataUrl)
         }
-        outFrames = boilRendered
-        outFps = 7
+        if (boilRendered.length > 1) {
+          outFrames = boilRendered
+          outFps = 7
+        }
       } else if (isAnimatedMode && frameThumbnails.length > 1) {
         const renderedList: string[] = []
         let total = 0

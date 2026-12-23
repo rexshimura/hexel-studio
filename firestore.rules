@@ -811,7 +811,7 @@ service cloud.firestore {
         data.height is number && data.height >= 8 && data.height <= 1280 &&
         data.frameCount is number && data.frameCount >= 1 && data.frameCount <= 500 &&
         (!('fps' in data) || (data.fps is number && data.fps >= 1 && data.fps <= 30)) &&
-        isValidRequiredPngDataUrl(data.thumbnail, 250000) &&
+        isValidRequiredPngDataUrl(data.thumbnail, 600000) &&
         (!('frameThumbnails' in data) || (data.frameThumbnails is list && data.frameThumbnails.size() <= 30)) &&
         data.likeCount is number && data.likeCount >= 0 && data.likeCount <= 1000000 &&
         data.createdAt is number && data.createdAt > 0;
