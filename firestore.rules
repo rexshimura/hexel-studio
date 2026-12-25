@@ -526,10 +526,19 @@ service cloud.firestore {
       let existsConfig = exists(configPath);
       let cfg = existsConfig ? get(configPath).data : {};
       let rewardCap = (existsConfig && 'days' in cfg && cfg.days is list && cfg.days.size() == 7) ? cfg.days[dayIndex] : 75;
-      let expectedMax = (prevTokens + rewardCap > 10000000) ? 10000000 : (prevTokens + rewardCap);
       let hasDayGifts = existsConfig && 'dayGifts' in cfg && cfg.dayGifts is list && cfg.dayGifts.size() == 7;
       let gift = (hasDayGifts && cfg.dayGifts[dayIndex] is map) ? cfg.dayGifts[dayIndex] : {};
       let prevOwned = ('ownedItems' in resource.data && resource.data.ownedItems is list) ? resource.data.ownedItems : [];
+      let dupBonus = (
+        hasDayGifts &&
+        'kind' in gift && gift.kind is string &&
+        'itemId' in gift && gift.itemId is string && gift.itemId.size() > 0 && gift.itemId.size() <= 64
+      ) ? (
+        (gift.kind == 'border' && ('border:' + gift.itemId) in prevOwned) ? 20 :
+        (gift.kind == 'banner' && ('banner:' + gift.itemId) in prevOwned) ? 40 :
+        (gift.kind == 'background' && ('bg:' + gift.itemId) in prevOwned) ? 50 : 0
+      ) : 0;
+      let expectedMax = (prevTokens + rewardCap + dupBonus > 10000000) ? 10000000 : (prevTokens + rewardCap + dupBonus);
 
       return (!existsConfig || (cfg.enabled != false && 'days' in cfg && cfg.days is list && cfg.days.size() == 7)) &&
         nextTokens >= prevTokens &&

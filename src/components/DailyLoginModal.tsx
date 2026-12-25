@@ -23,8 +23,12 @@ import {
   DEFAULT_DAILY_REWARDS,
   claimDailyLoginReward,
   computeNextLoginStreak,
+  getDuplicateRewardHex,
+  getGiftOwnedItemKey,
   getTodayKey,
+  getYesterdayKey,
   subscribeDailyRewardsConfig,
+  subscribeUserOwnedItems,
   subscribeUserStreakState,
   type DailyRewardsConfig,
   type UserStreakState,
@@ -60,17 +64,23 @@ export function DailyLoginButton({ uid }: DailyLoginButtonProps) {
     reward: number
     newStreak: number
     unlockedItemLabel?: string | null
+    convertedFromOwned?: boolean
+    convertedItemLabel?: string | null
     kind: string
     itemId?: string
   } | null>(null)
   const [profile, setProfile] = useState<PublicProfile | null>(null)
+  const [ownedItems, setOwnedItems] = useState<string[]>([])
+  const [lostStreakCount, setLostStreakCount] = useState<number | null>(null)
 
   useEffect(() => {
     const u1 = subscribeDailyRewardsConfig(setCfg)
     const u2 = subscribeUserStreakState(uid, setState)
+    const u3 = subscribeUserOwnedItems(uid, setOwnedItems)
     return () => {
       u1?.()
       u2?.()
+      u3?.()
     }
   }, [uid])
 
@@ -81,6 +91,71 @@ export function DailyLoginButton({ uid }: DailyLoginButtonProps) {
   }, [open, uid])
 
   const today = getTodayKey()
+  const yesterday = getYesterdayKey()
+  const lastKnownKey = `hexel:last-known-streak:${uid}`
+
+  useEffect(() => {
+    if (!uid || state.loginStreak <= 0) return
+    try {
+      window.localStorage.setItem(lastKnownKey, String(state.loginStreak))
+    } catch {
+      // ignore storage errors
+    }
+  }, [uid, lastKnownKey, state.loginStreak])
+
+  const getLastKnownStreak = (): number => {
+    if (!uid) return 0
+    try {
+      const raw = Number(window.localStorage.getItem(lastKnownKey))
+      return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0
+    } catch {
+      return 0
+    }
+  }
+
+  const isMissedDayStreakLost = Boolean(
+    state.loginStreak > 0 &&
+      state.lastDailyClaimDay &&
+      state.lastDailyClaimDay !== today &&
+      state.lastDailyClaimDay !== yesterday
+  )
+  const storedLastStreak = state.loginStreak === 0 && !state.lastDailyClaimDay ? getLastKnownStreak() : 0
+  const isResetStreakLost = storedLastStreak > 0
+  const isStreakLost = isMissedDayStreakLost || isResetStreakLost
+  const lostStreakDisplayCount = isMissedDayStreakLost ? state.loginStreak : storedLastStreak
+  const lostStreakKey = isMissedDayStreakLost
+    ? `hexel:lost-streak-dismissed:${uid}:${state.lastDailyClaimDay}`
+    : ''
+
+  const isStreakLostDismissed = () => {
+    if (isResetStreakLost) return false
+    if (!lostStreakKey) return true
+    try {
+      return window.localStorage.getItem(lostStreakKey) === '1'
+    } catch {
+      return false
+    }
+  }
+
+  const dismissLostStreakModal = (openDailyAfter = false) => {
+    try {
+      if (isMissedDayStreakLost && lostStreakKey) {
+        window.localStorage.setItem(lostStreakKey, '1')
+      }
+      if (isResetStreakLost) {
+        window.localStorage.removeItem(lastKnownKey)
+      }
+    } catch {
+      // ignore storage errors
+    }
+    setLostStreakCount(null)
+    if (openDailyAfter) {
+      setError(null)
+      setJustClaimed(null)
+      setOpen(true)
+    }
+  }
+
   const claimedToday = state.lastDailyClaimDay === today
   const canClaim = cfg.enabled && !claimedToday
   const nextStreak = computeNextLoginStreak(state)
@@ -121,12 +196,27 @@ export function DailyLoginButton({ uid }: DailyLoginButtonProps) {
     return 'Hex'
   }
 
+  const ownedSet = new Set(ownedItems)
+  const isGiftOwned = (gift: { kind: string; itemId?: string }) => {
+    const key = getGiftOwnedItemKey(gift as { kind: 'tokens' | 'border' | 'banner' | 'background'; itemId?: string })
+    return Boolean(key && ownedSet.has(key))
+  }
+
   const todayGift = resolveGiftForDay(activeDayIndex)
   const isTodayCosmetic = Boolean(todayGift.kind !== 'tokens' && todayGift.itemId)
+  const isTodayOwned = isTodayCosmetic && isGiftOwned(todayGift)
+  const todayDupHex = isTodayOwned
+    ? getDuplicateRewardHex(todayGift as { kind: 'tokens' | 'border' | 'banner' | 'background'; itemId?: string })
+    : 0
+  const todayTotalHex = todayReward + todayDupHex
   const todayGiftName = getGiftLabel(todayGift, todayReward)
 
   const day7Gift = resolveGiftForDay(6)
   const isDay7Cosmetic = Boolean(day7Gift.kind !== 'tokens' && day7Gift.itemId)
+  const isDay7Owned = isDay7Cosmetic && isGiftOwned(day7Gift)
+  const day7DupHex = isDay7Owned
+    ? getDuplicateRewardHex(day7Gift as { kind: 'tokens' | 'border' | 'banner' | 'background'; itemId?: string })
+    : 0
   const isDay7Background = Boolean(day7Gift.kind === 'background' && day7Gift.itemId)
   const resolvedGiftName = getGiftLabel(day7Gift, day7Amount)
   const day7Image = getGiftImage(day7Gift)
@@ -159,6 +249,8 @@ export function DailyLoginButton({ uid }: DailyLoginButtonProps) {
         reward: res.reward,
         newStreak: res.newStreak,
         unlockedItemLabel: res.unlockedItemLabel,
+        convertedFromOwned: res.convertedFromOwned,
+        convertedItemLabel: res.convertedItemLabel,
         kind: claimedGiftDef.kind,
         itemId: claimedGiftDef.itemId,
       })
@@ -180,6 +272,10 @@ export function DailyLoginButton({ uid }: DailyLoginButtonProps) {
         onClick={() => {
           setError(null)
           setJustClaimed(null)
+          if (isStreakLost && !isStreakLostDismissed()) {
+            setLostStreakCount(lostStreakDisplayCount)
+            return
+          }
           setOpen(true)
         }}
         className="relative flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
@@ -228,7 +324,23 @@ export function DailyLoginButton({ uid }: DailyLoginButtonProps) {
                     Day {((justClaimed.newStreak - 1) % 7) + 1} Reward Claimed
                   </h2>
 
-                  {justClaimed.kind === 'border' && justClaimed.itemId ? (() => {
+                  {justClaimed.convertedFromOwned ? (
+                    <div className="flex flex-col items-center py-2">
+                      <img
+                        src="/images/hex-token.png"
+                        alt="Hex Tokens"
+                        className="h-16 w-16 object-contain"
+                      />
+                      <p className="mt-3 text-xl font-bold tabular-nums text-[var(--text-primary)]">
+                        +{justClaimed.reward.toLocaleString()} Hex Tokens
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                        {justClaimed.convertedItemLabel
+                          ? `${justClaimed.convertedItemLabel} already owned — converted to Hex`
+                          : 'Already owned — converted to Hex'}
+                      </p>
+                    </div>
+                  ) : justClaimed.kind === 'border' && justClaimed.itemId ? (() => {
                     const bDef = borders.find((b) => b.id === justClaimed.itemId) ?? null
                     return (
                       <div className="flex flex-col items-center">
@@ -318,7 +430,7 @@ export function DailyLoginButton({ uid }: DailyLoginButtonProps) {
                     </div>
                   )}
 
-                  {justClaimed.kind !== 'tokens' && justClaimed.reward > 0 && (
+                  {!justClaimed.convertedFromOwned && justClaimed.kind !== 'tokens' && justClaimed.reward > 0 && (
                     <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-1 text-[11px] font-semibold tabular-nums text-[var(--text-primary)]">
                       <img src="/images/hex-token.png" alt="" className="h-3.5 w-3.5 object-contain" />
                       <span>+{justClaimed.reward.toLocaleString()} Hex bonus</span>
@@ -376,9 +488,11 @@ export function DailyLoginButton({ uid }: DailyLoginButtonProps) {
                 <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
                   <Flame className="h-4 w-4 text-amber-500" />
                   <span>
-                    {state.loginStreak > 0
-                      ? `${state.loginStreak}-day login streak`
-                      : 'Start your login streak!'}
+                    {isStreakLost
+                      ? 'Streak reset — start Day 1!'
+                      : state.loginStreak > 0
+                        ? `${state.loginStreak}-day login streak`
+                        : 'Start your login streak!'}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -414,6 +528,10 @@ export function DailyLoginButton({ uid }: DailyLoginButtonProps) {
                     const isToday = i === activeDayIndex && !claimedToday
                     const slotGift = resolveGiftForDay(i)
                     const isGiftSlot = Boolean(slotGift.kind !== 'tokens' && slotGift.itemId)
+                    const slotOwned = isGiftSlot && isGiftOwned(slotGift)
+                    const slotDupHex = slotOwned
+                      ? getDuplicateRewardHex(slotGift as { kind: 'tokens' | 'border' | 'banner' | 'background'; itemId?: string })
+                      : 0
                     const slotImage = isGiftSlot ? getGiftImage(slotGift) : null
                     const slotLabel = isGiftSlot ? getGiftLabel(slotGift, amt) : amt.toLocaleString()
                     const slotSub = isGiftSlot ? getGiftKindShort(slotGift.kind) : 'Hex'
@@ -435,6 +553,11 @@ export function DailyLoginButton({ uid }: DailyLoginButtonProps) {
                           {isToday && (
                             <span className="rounded bg-[var(--accent)] px-1 py-0.5 text-[8px] font-bold tracking-wide text-white uppercase leading-none">
                               Today
+                            </span>
+                          )}
+                          {!isToday && !isClaimed && slotOwned && (
+                            <span className="rounded border border-[#22c55e]/35 bg-[#22c55e]/12 px-1 py-0.5 text-[8px] font-semibold text-[#22c55e] uppercase leading-none">
+                              Owned
                             </span>
                           )}
                           {isClaimed && (
@@ -496,7 +619,11 @@ export function DailyLoginButton({ uid }: DailyLoginButtonProps) {
                             {slotLabel}
                           </span>
                           <span className="block text-[9px] font-medium text-[var(--text-muted)]">
-                            {isGiftSlot && amt > 0 ? `${slotSub} +${amt}` : slotSub}
+                            {slotOwned
+                              ? `Owned · +${(amt + slotDupHex).toLocaleString()} Hex`
+                              : isGiftSlot && amt > 0
+                                ? `${slotSub} +${amt}`
+                                : slotSub}
                           </span>
                         </div>
                       </div>
@@ -629,11 +756,13 @@ export function DailyLoginButton({ uid }: DailyLoginButtonProps) {
                         isDay7Background ? 'text-white/75 drop-shadow' : 'text-[var(--text-muted)]'
                       }`}
                     >
-                      {isDay7Cosmetic
-                        ? day7Amount > 0
-                          ? `${day7KindLabel} + ${day7Amount.toLocaleString()} Hex`
-                          : day7KindLabel
-                        : 'Grand Prize'}
+                      {isDay7Owned
+                        ? `Owned · +${(day7Amount + day7DupHex).toLocaleString()} Hex`
+                        : isDay7Cosmetic
+                          ? day7Amount > 0
+                            ? `${day7KindLabel} + ${day7Amount.toLocaleString()} Hex`
+                            : day7KindLabel
+                          : 'Grand Prize'}
                     </p>
                   </div>
                 </div>
@@ -663,6 +792,8 @@ export function DailyLoginButton({ uid }: DailyLoginButtonProps) {
                     <Check className="h-4 w-4" />
                     <span>Claimed for today</span>
                   </>
+                ) : isTodayOwned ? (
+                  <span>Claim +{todayTotalHex.toLocaleString()} Hex (Owned)</span>
                 ) : day7IsToday ? (
                   <span>Claim Day 7 Gift!</span>
                 ) : isTodayCosmetic ? (
@@ -676,6 +807,59 @@ export function DailyLoginButton({ uid }: DailyLoginButtonProps) {
               </button>
                 </>
               )}
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {lostStreakCount !== null &&
+        !open &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="animate-modal-backdrop-in fixed inset-0 z-[95] flex items-center justify-center bg-black/75 p-4 backdrop-blur-[2px]">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Login streak lost"
+              className="animate-modal-pop-in relative w-full max-w-sm overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-6 text-center shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={() => dismissLostStreakModal(false)}
+                className="absolute top-3 right-3 flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                aria-label="Close lost streak modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-muted)]">
+                <Flame className="h-7 w-7 opacity-60" />
+              </div>
+
+              <h2 className="mt-4 text-base font-semibold tracking-tight text-[var(--text-primary)]">
+                You lost your {lostStreakCount}-day streak
+              </h2>
+              <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-muted)]">
+                You missed a day, so your daily login streak has reset to Day 1. Check in today to start a new streak!
+              </p>
+
+              <div className="mt-5 flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => dismissLostStreakModal(true)}
+                  className="flex h-10 w-full items-center justify-center rounded-xl bg-[var(--accent)] text-xs font-semibold text-white transition-colors hover:bg-[var(--accent-hover)]"
+                >
+                  Start Fresh (Day 1)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => dismissLostStreakModal(false)}
+                  className="flex h-9 w-full items-center justify-center rounded-xl border border-[var(--border)] bg-transparent text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                >
+                  Dismiss
+                </button>
+              </div>
             </div>
           </div>,
           document.body

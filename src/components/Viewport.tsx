@@ -625,10 +625,12 @@ export function Viewport({ user = null }: ViewportProps) {
       }
     }
 
-    spriteEngine.compositeLayers(ctx, activeFrame.layers, (layer, layerCtx) => {
+    spriteEngine.compositeLayers(ctx, activeFrame.layers, (layer, layerCtx, pass) => {
       if (frameWiggles.length === 0) return
       frameWiggles.forEach((stroke, idx) => {
         if (stroke.layerId !== layer.id) return
+        const isOver = Boolean(stroke.over)
+        if ((pass === 'over') !== isOver) return
         drawWigglePath(
           layerCtx,
           stroke.points,
@@ -1092,10 +1094,17 @@ export function Viewport({ user = null }: ViewportProps) {
     }
 
     if (tool === 'pencil' || tool === 'eraser') {
-      const before = spriteEngine.snapshotLayer(activeLayer.id)
       const isErase = tool === 'eraser'
+      const hasUnderWiggle = !isErase && wiggleStrokes.some(
+        (s) => s.frameId === activeFrameId && s.layerId === activeLayer.id && !s.over
+      )
+      const useOverTarget = !isErase && hasUnderWiggle
+      const before = useOverTarget
+        ? spriteEngine.snapshotOverLayer(activeLayer.id)
+        : spriteEngine.snapshotLayer(activeLayer.id)
       const wiggleStyle = !isErase && studioMode === 'drawing' ? getWiggleStyle(penType) : null
       if (wiggleStyle) {
+        spriteEngine.setLayerStrokeTarget(activeLayer.id, false)
         activeWiggleRef.current = {
           points: [{ x: pt.x, y: pt.y }],
           style: wiggleStyle,
@@ -1125,6 +1134,7 @@ export function Viewport({ user = null }: ViewportProps) {
         }
         return
       }
+      spriteEngine.setLayerStrokeTarget(activeLayer.id, useOverTarget)
       if (studioMode === 'drawing' && !isErase && penType === 'highlighter') {
         activeHighlighterRef.current = {
           points: [{ x: pt.x, y: pt.y }],
@@ -1639,6 +1649,7 @@ export function Viewport({ user = null }: ViewportProps) {
     } else if (st.mode === 'draw' && activeWiggleRef.current) {
       const aw = activeWiggleRef.current
       activeWiggleRef.current = null
+      const placeOver = spriteEngine.hasOverLayer(aw.layerId)
       addWiggleStroke({
         frameId: activeFrameId,
         layerId: aw.layerId,
@@ -1648,6 +1659,7 @@ export function Viewport({ user = null }: ViewportProps) {
         size: aw.size,
         opacity: aw.opacity,
         points: aw.points,
+        ...(placeOver ? { over: true } : {}),
       })
       if (collabRoom?.active && user?.provider === 'google') {
         const frameIdx = Math.max(0, frames.findIndex((f) => f.id === activeFrameId))
@@ -1677,7 +1689,10 @@ export function Viewport({ user = null }: ViewportProps) {
     } else if (st.mode === 'draw' && activeHighlighterRef.current) {
       const ah = activeHighlighterRef.current
       activeHighlighterRef.current = null
-      const ctx = spriteEngine.getContext(ah.layerId)
+      const useOver = spriteEngine.isLayerStrokeTargetOver(ah.layerId)
+      const ctx = useOver
+        ? spriteEngine.getOverContext(ah.layerId)
+        : spriteEngine.getContext(ah.layerId)
       drawCleanHighlighterPath(ctx, ah.points, ah.size, ah.color, ah.opacity, ah.tip)
       if (collabRoom?.active && user?.provider === 'google' && ah.points.length > 0) {
         const frameIdx = Math.max(0, frames.findIndex((f) => f.id === activeFrameId))
@@ -1705,12 +1720,15 @@ export function Viewport({ user = null }: ViewportProps) {
         })
       }
       clearPreview()
-      spriteEngine.pushHistory(ah.layerId, ah.snapshot)
+      spriteEngine.pushHistory(ah.layerId, ah.snapshot, useOver)
+      spriteEngine.setLayerStrokeTarget(ah.layerId, false)
       syncHistoryFlags()
       if (auth?.currentUser?.uid) void recordDrawingStreak(auth.currentUser.uid)
       bumpRender()
     } else if (st.mode === 'draw' && st.layerId && st.snapshot) {
-      spriteEngine.pushHistory(st.layerId, st.snapshot)
+      const useOver = spriteEngine.isLayerStrokeTargetOver(st.layerId)
+      spriteEngine.pushHistory(st.layerId, st.snapshot, useOver)
+      spriteEngine.setLayerStrokeTarget(st.layerId, false)
       if (wiggleEraseChangedRef.current && wiggleEraseBeforeRef.current) {
         commitWiggleEraseHistory(
           wiggleEraseBeforeRef.current,

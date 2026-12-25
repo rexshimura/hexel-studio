@@ -25,6 +25,8 @@ export interface WiggleStroke {
   size: number
   opacity: number
   points: Array<{ x: number; y: number }>
+  /** When true, renders above the layer's over-raster canvas (drawn after normal strokes over earlier wiggles). */
+  over?: boolean
 }
 
 export type PaperStyle = 'warm' | 'white' | 'sketch' | 'slate'

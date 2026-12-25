@@ -105,8 +105,8 @@ function renderLiveWiggleBoilFrames(frameIndex = 0): string[] {
     ctx.imageSmoothingEnabled = state.studioMode === 'drawing'
     ctx.save()
     ctx.scale(scale, scale)
-    spriteEngine.compositeLayers(ctx, frame.layers, (layer, layerCtx) => {
-      spriteEngine.drawLayerWiggles(layerCtx, layer.id, layer.opacity, boil)
+    spriteEngine.compositeLayers(ctx, frame.layers, (layer, layerCtx, pass) => {
+      spriteEngine.drawLayerWiggles(layerCtx, layer.id, layer.opacity, boil, pass)
     })
     ctx.restore()
     results.push(c.toDataURL('image/png'))
@@ -128,10 +128,13 @@ async function renderSavedWiggleBoilFrames(
   const outH = Math.max(1, Math.round(h * scale))
 
   const layerImages = new Map<string, HTMLImageElement | null>()
+  const layerOverImages = new Map<string, HTMLImageElement | null>()
   for (const layer of frame.layers) {
     if (!layer.visible || layer.opacity <= 0) continue
     const png = data.layerPngs[layer.id]
     if (png) layerImages.set(layer.id, await loadImage(png))
+    const overPng = data.layerPngs[`${layer.id}__over`]
+    if (overPng) layerOverImages.set(layer.id, await loadImage(overPng))
   }
 
   const results: string[] = []
@@ -152,22 +155,30 @@ async function renderSavedWiggleBoilFrames(
       ctx.globalCompositeOperation = (layer.blendMode || 'source-over') as GlobalCompositeOperation
       const img = layerImages.get(layer.id)
       if (img) ctx.drawImage(img, 0, 0, w, h)
-      let sIdx = 0
-      for (const stroke of wiggles) {
-        if (stroke.frameId !== frame.id || stroke.layerId !== layer.id) continue
-        drawWigglePath(
-          ctx,
-          stroke.points,
-          stroke.size,
-          stroke.color,
-          stroke.opacity * layer.opacity,
-          boil,
-          sIdx * 17.3 + 7.1,
-          stroke.style ?? 'solid',
-          stroke.tip ?? 'round'
-        )
-        sIdx++
+      const drawWigglesPass = (overPass: boolean) => {
+        let sIdx = 0
+        for (const stroke of wiggles) {
+          if (stroke.frameId !== frame.id || stroke.layerId !== layer.id) continue
+          if (Boolean(stroke.over) === overPass) {
+            drawWigglePath(
+              ctx,
+              stroke.points,
+              stroke.size,
+              stroke.color,
+              stroke.opacity * layer.opacity,
+              boil,
+              sIdx * 17.3 + 7.1,
+              stroke.style ?? 'solid',
+              stroke.tip ?? 'round'
+            )
+          }
+          sIdx++
+        }
       }
+      drawWigglesPass(false)
+      const overImg = layerOverImages.get(layer.id)
+      if (overImg) ctx.drawImage(overImg, 0, 0, w, h)
+      drawWigglesPass(true)
       ctx.restore()
     }
     ctx.restore()

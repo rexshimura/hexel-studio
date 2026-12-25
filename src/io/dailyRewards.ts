@@ -180,6 +180,37 @@ export function computeNextLoginStreak(state: UserStreakState): number {
   return 1
 }
 
+export const DUPLICATE_REWARD_HEX: Record<Exclude<Day7GiftKind, 'tokens'>, number> = {
+  border: 20,
+  banner: 40,
+  background: 50,
+}
+
+export function getDuplicateRewardHex(gift?: Day7GiftConfig | null): number {
+  if (!gift || gift.kind === 'tokens' || !gift.itemId) return 0
+  return DUPLICATE_REWARD_HEX[gift.kind] ?? 0
+}
+
+export function subscribeUserOwnedItems(
+  uid: string,
+  onUpdate: (items: string[]) => void
+): Unsubscribe | null {
+  if (!db || !uid) return null
+  return onSnapshot(
+    doc(db, 'users', uid),
+    (snap) => {
+      if (!snap.exists()) return
+      const d = snap.data() as { ownedItems?: unknown }
+      onUpdate(
+        Array.isArray(d.ownedItems)
+          ? d.ownedItems.filter((x): x is string => typeof x === 'string')
+          : []
+      )
+    },
+    () => {}
+  )
+}
+
 export function getGiftOwnedItemKey(gift?: Day7GiftConfig | null): string | null {
   if (!gift || gift.kind === 'tokens' || !gift.itemId) return null
   const id = gift.itemId.trim()
@@ -196,6 +227,8 @@ export async function claimDailyLoginReward(uid: string): Promise<{
   newBalance: number
   unlockedItemKey: string | null
   unlockedItemLabel: string | null
+  convertedFromOwned: boolean
+  convertedItemLabel: string | null
 }> {
   if (!db || !uid) throw new Error('Not signed in')
   const [cfg, userSnap] = await Promise.all([
@@ -222,13 +255,7 @@ export async function claimDailyLoginReward(uid: string): Promise<{
       : 0
   const newStreak = lastClaim === yesterday ? prevStreak + 1 : 1
   const dayIndex = (newStreak - 1) % 7
-  const reward = cfg.days[dayIndex] ?? DEFAULT_DAILY_REWARDS.days[dayIndex]
-
-  const currentTokens =
-    typeof d.hexTokens === 'number' && Number.isFinite(d.hexTokens)
-      ? Math.max(0, Math.floor(d.hexTokens))
-      : 0
-  const newBalance = Math.min(10_000_000, currentTokens + reward)
+  const baseReward = cfg.days[dayIndex] ?? DEFAULT_DAILY_REWARDS.days[dayIndex]
 
   const dayGift =
     cfg.dayGifts?.[dayIndex] ??
@@ -237,7 +264,16 @@ export async function claimDailyLoginReward(uid: string): Promise<{
   const currentOwned = Array.isArray(d.ownedItems)
     ? d.ownedItems.filter((x): x is string => typeof x === 'string')
     : []
-  const shouldUnlock = Boolean(itemKey && !currentOwned.includes(itemKey))
+  const alreadyOwned = Boolean(itemKey && currentOwned.includes(itemKey))
+  const shouldUnlock = Boolean(itemKey && !alreadyOwned)
+  const dupBonus = alreadyOwned ? getDuplicateRewardHex(dayGift) : 0
+  const reward = baseReward + dupBonus
+
+  const currentTokens =
+    typeof d.hexTokens === 'number' && Number.isFinite(d.hexTokens)
+      ? Math.max(0, Math.floor(d.hexTokens))
+      : 0
+  const newBalance = Math.min(10_000_000, currentTokens + reward)
 
   const updatePayload: Record<string, unknown> = {
     hexTokens: newBalance,
@@ -256,6 +292,8 @@ export async function claimDailyLoginReward(uid: string): Promise<{
     newBalance,
     unlockedItemKey: shouldUnlock ? itemKey : null,
     unlockedItemLabel: shouldUnlock ? (dayGift?.label?.trim() || dayGift?.itemId || null) : null,
+    convertedFromOwned: alreadyOwned,
+    convertedItemLabel: alreadyOwned ? (dayGift?.label?.trim() || dayGift?.itemId || null) : null,
   }
 }
 

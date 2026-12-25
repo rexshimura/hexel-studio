@@ -5,6 +5,7 @@ interface HistoryEntry {
   layerId: string
   before: ImageData
   after: ImageData
+  over?: boolean
 }
 
 const MAX_HISTORY = 50
@@ -37,6 +38,8 @@ export class SpriteEngine {
   width: number
   height: number
   private canvases = new Map<string, HTMLCanvasElement>()
+  private overCanvases = new Map<string, HTMLCanvasElement>()
+  private overTargetLayers = new Set<string>()
   private undoStack: HistoryEntry[] = []
   private redoStack: HistoryEntry[] = []
   private wiggleStrokes: WiggleStroke[] = []
@@ -75,6 +78,41 @@ export class SpriteEngine {
     return c
   }
 
+  hasOverLayer(layerId: string): boolean {
+    return this.overCanvases.has(layerId)
+  }
+
+  getOverCanvas(layerId: string): HTMLCanvasElement | undefined {
+    return this.overCanvases.get(layerId)
+  }
+
+  ensureOverLayer(layerId: string): HTMLCanvasElement {
+    let c = this.overCanvases.get(layerId)
+    if (!c) {
+      c = this.createBlankCanvas()
+      this.overCanvases.set(layerId, c)
+    }
+    return c
+  }
+
+  setLayerStrokeTarget(layerId: string, over: boolean): void {
+    if (over) {
+      this.overTargetLayers.add(layerId)
+    } else {
+      this.overTargetLayers.delete(layerId)
+    }
+  }
+
+  isLayerStrokeTargetOver(layerId: string): boolean {
+    return this.overTargetLayers.has(layerId)
+  }
+
+  private getDrawContext(layerId: string): CanvasRenderingContext2D {
+    return this.overTargetLayers.has(layerId)
+      ? this.getOverContext(layerId)
+      : this.getContext(layerId)
+  }
+
   cloneLayer(sourceLayerId: string, targetLayerId: string): void {
     const src = this.canvases.get(sourceLayerId)
     const dst = this.createBlankCanvas()
@@ -84,10 +122,23 @@ export class SpriteEngine {
       ctx.drawImage(src, 0, 0)
     }
     this.canvases.set(targetLayerId, dst)
+
+    const srcOver = this.overCanvases.get(sourceLayerId)
+    if (srcOver) {
+      const dstOver = this.createBlankCanvas()
+      const oCtx = dstOver.getContext('2d')!
+      oCtx.imageSmoothingEnabled = false
+      oCtx.drawImage(srcOver, 0, 0)
+      this.overCanvases.set(targetLayerId, dstOver)
+    } else {
+      this.overCanvases.delete(targetLayerId)
+    }
   }
 
   deleteLayer(layerId: string): void {
     this.canvases.delete(layerId)
+    this.overCanvases.delete(layerId)
+    this.overTargetLayers.delete(layerId)
     this.undoStack = this.undoStack.filter((h) => h.layerId !== layerId)
     this.redoStack = this.redoStack.filter((h) => h.layerId !== layerId)
   }
@@ -96,6 +147,8 @@ export class SpriteEngine {
     this.width = width
     this.height = height
     this.canvases.clear()
+    this.overCanvases.clear()
+    this.overTargetLayers.clear()
     this.undoStack = []
     this.redoStack = []
     this.tempCanvas.width = width
@@ -110,20 +163,24 @@ export class SpriteEngine {
     scaleContent = false,
     onlyScaleLayerIds?: Set<string>
   ): void {
-    this.canvases.forEach((canvas, id) => {
-      const next = this.createBlankCanvas(width, height)
-      const ctx = next.getContext('2d')!
-      ctx.imageSmoothingEnabled = false
-      const shouldScale = scaleContent && (!onlyScaleLayerIds || onlyScaleLayerIds.has(id))
-      if (shouldScale) {
-        ctx.drawImage(canvas, 0, 0, width, height)
-      } else {
-        const dx = Math.floor((width - canvas.width) / 2)
-        const dy = Math.floor((height - canvas.height) / 2)
-        ctx.drawImage(canvas, dx, dy)
-      }
-      this.canvases.set(id, next)
-    })
+    const resizeMap = (map: Map<string, HTMLCanvasElement>) => {
+      map.forEach((canvas, id) => {
+        const next = this.createBlankCanvas(width, height)
+        const ctx = next.getContext('2d')!
+        ctx.imageSmoothingEnabled = false
+        const shouldScale = scaleContent && (!onlyScaleLayerIds || onlyScaleLayerIds.has(id))
+        if (shouldScale) {
+          ctx.drawImage(canvas, 0, 0, width, height)
+        } else {
+          const dx = Math.floor((width - canvas.width) / 2)
+          const dy = Math.floor((height - canvas.height) / 2)
+          ctx.drawImage(canvas, dx, dy)
+        }
+        map.set(id, next)
+      })
+    }
+    resizeMap(this.canvases)
+    resizeMap(this.overCanvases)
     this.width = width
     this.height = height
     this.tempCanvas.width = width
@@ -138,8 +195,17 @@ export class SpriteEngine {
     return this.ensureLayer(layerId).getContext('2d', { willReadFrequently: true })!
   }
 
+  getOverContext(layerId: string): CanvasRenderingContext2D {
+    return this.ensureOverLayer(layerId).getContext('2d', { willReadFrequently: true })!
+  }
+
   snapshotLayer(layerId: string): ImageData {
     const ctx = this.getContext(layerId)
+    return ctx.getImageData(0, 0, this.width, this.height)
+  }
+
+  snapshotOverLayer(layerId: string): ImageData {
+    const ctx = this.getOverContext(layerId)
     return ctx.getImageData(0, 0, this.width, this.height)
   }
 
@@ -148,9 +214,14 @@ export class SpriteEngine {
     ctx.putImageData(data, 0, 0)
   }
 
-  pushHistory(layerId: string, before: ImageData): void {
-    const after = this.snapshotLayer(layerId)
-    this.undoStack.push({ layerId, before, after })
+  restoreOverSnapshot(layerId: string, data: ImageData): void {
+    const ctx = this.getOverContext(layerId)
+    ctx.putImageData(data, 0, 0)
+  }
+
+  pushHistory(layerId: string, before: ImageData, over = false): void {
+    const after = over ? this.snapshotOverLayer(layerId) : this.snapshotLayer(layerId)
+    this.undoStack.push({ layerId, before, after, over: over || undefined })
     if (this.undoStack.length > MAX_HISTORY) {
       this.undoStack.shift()
     }
@@ -173,7 +244,11 @@ export class SpriteEngine {
   undo(): string | null {
     const entry = this.undoStack.pop()
     if (!entry) return null
-    this.restoreSnapshot(entry.layerId, entry.before)
+    if (entry.over) {
+      this.restoreOverSnapshot(entry.layerId, entry.before)
+    } else {
+      this.restoreSnapshot(entry.layerId, entry.before)
+    }
     this.redoStack.push(entry)
     return entry.layerId
   }
@@ -181,7 +256,11 @@ export class SpriteEngine {
   redo(): string | null {
     const entry = this.redoStack.pop()
     if (!entry) return null
-    this.restoreSnapshot(entry.layerId, entry.after)
+    if (entry.over) {
+      this.restoreOverSnapshot(entry.layerId, entry.after)
+    } else {
+      this.restoreSnapshot(entry.layerId, entry.after)
+    }
     this.undoStack.push(entry)
     return entry.layerId
   }
@@ -189,6 +268,10 @@ export class SpriteEngine {
   clearLayer(layerId: string): void {
     const ctx = this.getContext(layerId)
     ctx.clearRect(0, 0, this.width, this.height)
+    const over = this.overCanvases.get(layerId)
+    if (over) {
+      over.getContext('2d')!.clearRect(0, 0, this.width, this.height)
+    }
   }
 
   removeLayerBackground(layerId: string, tolerance = 40): boolean {
@@ -402,61 +485,71 @@ export class SpriteEngine {
     eraserMode: EraserMode = 'solid',
     opacity = 1
   ): void {
-    const ctx = this.getContext(layerId)
+    const drawOnCtx = (ctx: CanvasRenderingContext2D) => {
+      if (erase && eraserMode === 'soft') {
+        const dx = x1 - x0
+        const dy = y1 - y0
+        const dist = Math.hypot(dx, dy)
+        const step = Math.max(1, size * 0.25)
+        const count = Math.max(1, Math.ceil(dist / step))
+        for (let i = 0; i <= count; i++) {
+          const t = i / count
+          this.drawBrushDot(ctx, x0 + dx * t, y0 + dy * t, size, color, 'smooth', true, 'soft', opacity)
+        }
+        return
+      }
 
-    if (erase && eraserMode === 'soft') {
-      const dx = x1 - x0
-      const dy = y1 - y0
-      const dist = Math.hypot(dx, dy)
-      const step = Math.max(1, size * 0.25)
-      const count = Math.max(1, Math.ceil(dist / step))
-      for (let i = 0; i <= count; i++) {
-        const t = i / count
-        this.drawBrushDot(ctx, x0 + dx * t, y0 + dy * t, size, color, 'smooth', true, 'soft', opacity)
+      if (mode === 'smooth') {
+        ctx.save()
+        ctx.globalCompositeOperation = erase ? 'destination-out' : 'source-over'
+        if (!erase) ctx.globalAlpha = opacity
+        ctx.strokeStyle = erase ? '#000000' : color
+        ctx.lineWidth = size
+        ctx.lineCap = 'round'
+        ctx.lineJoin = 'round'
+        ctx.beginPath()
+        ctx.moveTo(x0, y0)
+        ctx.lineTo(x1, y1)
+        ctx.stroke()
+        ctx.restore()
+        return
+      }
+
+      // Crisp Bresenham line for pixel art
+      let ix0 = Math.floor(x0)
+      let iy0 = Math.floor(y0)
+      const ix1 = Math.floor(x1)
+      const iy1 = Math.floor(y1)
+      const dx = Math.abs(ix1 - ix0)
+      const dy = Math.abs(iy1 - iy0)
+      const sx = ix0 < ix1 ? 1 : -1
+      const sy = iy0 < iy1 ? 1 : -1
+      let err = dx - dy
+
+      while (true) {
+        this.drawBrushDot(ctx, ix0, iy0, size, color, 'pixel', erase, eraserMode, opacity)
+        if (ix0 === ix1 && iy0 === iy1) break
+        const e2 = 2 * err
+        if (e2 > -dy) {
+          err -= dy
+          ix0 += sx
+        }
+        if (e2 < dx) {
+          err += dx
+          iy0 += sy
+        }
+      }
+    }
+
+    if (erase) {
+      drawOnCtx(this.getContext(layerId))
+      const over = this.overCanvases.get(layerId)
+      if (over) {
+        drawOnCtx(over.getContext('2d', { willReadFrequently: true })!)
       }
       return
     }
-
-    if (mode === 'smooth') {
-      ctx.save()
-      ctx.globalCompositeOperation = erase ? 'destination-out' : 'source-over'
-      if (!erase) ctx.globalAlpha = opacity
-      ctx.strokeStyle = erase ? '#000000' : color
-      ctx.lineWidth = size
-      ctx.lineCap = 'round'
-      ctx.lineJoin = 'round'
-      ctx.beginPath()
-      ctx.moveTo(x0, y0)
-      ctx.lineTo(x1, y1)
-      ctx.stroke()
-      ctx.restore()
-      return
-    }
-
-    // Crisp Bresenham line for pixel art
-    let ix0 = Math.floor(x0)
-    let iy0 = Math.floor(y0)
-    const ix1 = Math.floor(x1)
-    const iy1 = Math.floor(y1)
-    const dx = Math.abs(ix1 - ix0)
-    const dy = Math.abs(iy1 - iy0)
-    const sx = ix0 < ix1 ? 1 : -1
-    const sy = iy0 < iy1 ? 1 : -1
-    let err = dx - dy
-
-    while (true) {
-      this.drawBrushDot(ctx, ix0, iy0, size, color, 'pixel', erase, eraserMode, opacity)
-      if (ix0 === ix1 && iy0 === iy1) break
-      const e2 = 2 * err
-      if (e2 > -dy) {
-        err -= dy
-        ix0 += sx
-      }
-      if (e2 < dx) {
-        err += dx
-        iy0 += sy
-      }
-    }
+    drawOnCtx(this.getDrawContext(layerId))
   }
 
   drawPenSegment(
@@ -471,7 +564,7 @@ export class SpriteEngine {
     speedFactor = 1,
     opacity = 1
   ): void {
-    const ctx = this.getContext(layerId)
+    const ctx = this.getDrawContext(layerId)
     ctx.save()
     ctx.globalCompositeOperation = 'source-over'
     ctx.strokeStyle = color
@@ -792,21 +885,30 @@ export class SpriteEngine {
     return this.wiggleStrokes.filter((s) => s.layerId === layerId)
   }
 
-  drawLayerWiggles(ctx: CanvasRenderingContext2D, layerId: string, opacity = 1, boilFrame = 0): void {
+  drawLayerWiggles(
+    ctx: CanvasRenderingContext2D,
+    layerId: string,
+    opacity = 1,
+    boilFrame = 0,
+    pass?: 'under' | 'over'
+  ): void {
     let idx = 0
     for (const stroke of this.wiggleStrokes) {
       if (stroke.layerId !== layerId) continue
-      drawWigglePath(
-        ctx,
-        stroke.points,
-        stroke.size,
-        stroke.color,
-        stroke.opacity * opacity,
-        boilFrame,
-        idx * 17.3 + 7.1,
-        stroke.style ?? 'solid',
-        stroke.tip ?? 'round'
-      )
+      const isOver = Boolean(stroke.over)
+      if (!pass || (pass === 'over') === isOver) {
+        drawWigglePath(
+          ctx,
+          stroke.points,
+          stroke.size,
+          stroke.color,
+          stroke.opacity * opacity,
+          boilFrame,
+          idx * 17.3 + 7.1,
+          stroke.style ?? 'solid',
+          stroke.tip ?? 'round'
+        )
+      }
       idx++
     }
   }
@@ -814,13 +916,14 @@ export class SpriteEngine {
   compositeLayers(
     ctx: CanvasRenderingContext2D,
     layers: LayerMeta[],
-    layerOverlay?: (layer: LayerMeta, ctx: CanvasRenderingContext2D) => void
+    layerOverlay?: (layer: LayerMeta, ctx: CanvasRenderingContext2D, pass: 'under' | 'over') => void
   ): void {
     // Bottom-to-top render order (layers array stored top-to-bottom for UI list)
     for (let i = layers.length - 1; i >= 0; i--) {
       const layer = layers[i]
       if (!layer.visible || layer.opacity <= 0) continue
       const canvas = this.canvases.get(layer.id)
+      const overCanvas = this.overCanvases.get(layer.id)
       ctx.save()
       ctx.globalAlpha = layer.opacity
       ctx.globalCompositeOperation = layer.blendMode
@@ -829,9 +932,17 @@ export class SpriteEngine {
         ctx.drawImage(canvas, 0, 0)
       }
       if (layerOverlay) {
-        layerOverlay(layer, ctx)
+        layerOverlay(layer, ctx, 'under')
       } else {
-        this.drawLayerWiggles(ctx, layer.id, layer.opacity, 0)
+        this.drawLayerWiggles(ctx, layer.id, layer.opacity, 0, 'under')
+      }
+      if (overCanvas) {
+        ctx.drawImage(overCanvas, 0, 0)
+      }
+      if (layerOverlay) {
+        layerOverlay(layer, ctx, 'over')
+      } else {
+        this.drawLayerWiggles(ctx, layer.id, layer.opacity, 0, 'over')
       }
       ctx.restore()
     }
@@ -882,6 +993,11 @@ export class SpriteEngine {
     return this.ensureLayer(layerId).toDataURL('image/png')
   }
 
+  getOverLayerPngDataUrl(layerId: string): string | null {
+    const c = this.overCanvases.get(layerId)
+    return c ? c.toDataURL('image/png') : null
+  }
+
   cutSelection(layerId: string, rect: SelectionRect): HTMLCanvasElement {
     const sx = Math.max(0, Math.floor(rect.x))
     const sy = Math.max(0, Math.floor(rect.y))
@@ -929,6 +1045,21 @@ export class SpriteEngine {
         resolve()
       }
       img.onerror = () => reject(new Error(`Failed to decode layer ${layerId}`))
+      img.src = dataUrl
+    })
+  }
+
+  loadOverLayerFromDataUrl(layerId: string, dataUrl: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const img = new Image()
+      img.onload = () => {
+        const ctx = this.getOverContext(layerId)
+        ctx.clearRect(0, 0, this.width, this.height)
+        ctx.imageSmoothingEnabled = false
+        ctx.drawImage(img, 0, 0)
+        resolve()
+      }
+      img.onerror = () => reject(new Error(`Failed to decode over-layer ${layerId}`))
       img.src = dataUrl
     })
   }

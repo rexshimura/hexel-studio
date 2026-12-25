@@ -138,6 +138,10 @@ export function serializeProject(): ProjectFileData {
   for (const frame of s.frames) {
     for (const layer of frame.layers) {
       layerPngs[layer.id] = spriteEngine.getLayerPngDataUrl(layer.id)
+      const overPng = spriteEngine.getOverLayerPngDataUrl(layer.id)
+      if (overPng) {
+        layerPngs[`${layer.id}__over`] = overPng
+      }
     }
   }
 
@@ -205,6 +209,10 @@ export async function deserializeProject(data: ProjectFileData): Promise<void> {
       spriteEngine.ensureLayer(layer.id)
       if (png) {
         loads.push(spriteEngine.loadLayerFromDataUrl(layer.id, png))
+      }
+      const overPng = data.layerPngs[`${layer.id}__over`]
+      if (overPng) {
+        loads.push(spriteEngine.loadOverLayerFromDataUrl(layer.id, overPng))
       }
     }
   }
