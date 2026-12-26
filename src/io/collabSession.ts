@@ -67,6 +67,7 @@ export interface CollabWigglePayload {
   size: number
   opacity: number
   points: Array<{ x: number; y: number }>
+  over?: boolean
 }
 
 export type CollabActionPayload =
@@ -79,6 +80,7 @@ export type CollabActionPayload =
   | { type: 'clear-layer'; frameIndex: number; layerIndex: number }
   | { type: 'wiggle-replace-layer'; frameIndex: number; layerIndex: number; strokes: CollabWigglePayload[] }
   | { type: 'set-layer-png'; frameIndex: number; layerIndex: number; dataUrl: string }
+  | { type: 'set-layer-over-png'; frameIndex: number; layerIndex: number; dataUrl: string }
 
 export interface CollabStrokeEvent {
   id: string
@@ -268,19 +270,47 @@ export function publishCollabStroke(
     layerIndex: number
     kind: 'wiggle' | 'raster' | 'action'
     payload: CollabWigglePayload | CollabRasterPayload | CollabActionPayload
+    createdAt?: number
   }
 ): void {
   if (!db || !roomId || !params.senderUid) return
   const payloadJson = JSON.stringify(params.payload)
   if (payloadJson.length > 60_000) return
-  const strokeId = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
+  const ts = params.createdAt ?? Date.now()
+  const strokeId = `${ts.toString(36)}_${Math.random().toString(36).slice(2, 8)}`
   void setDoc(doc(db, 'collabRooms', roomId, 'strokes', strokeId), {
     senderUid: params.senderUid,
     frameIndex: Math.max(0, Math.min(499, params.frameIndex)),
     layerIndex: Math.max(0, Math.min(99, params.layerIndex)),
     kind: params.kind,
     payloadJson,
-    createdAt: Date.now(),
+    createdAt: ts,
+  }).catch(() => {})
+}
+
+export async function publishCollabStrokeAsync(
+  roomId: string,
+  params: {
+    senderUid: string
+    frameIndex: number
+    layerIndex: number
+    kind: 'wiggle' | 'raster' | 'action'
+    payload: CollabWigglePayload | CollabRasterPayload | CollabActionPayload
+    createdAt?: number
+  }
+): Promise<void> {
+  if (!db || !roomId || !params.senderUid) return
+  const payloadJson = JSON.stringify(params.payload)
+  if (payloadJson.length > 60_000) return
+  const ts = params.createdAt ?? Date.now()
+  const strokeId = `${ts.toString(36)}_${Math.random().toString(36).slice(2, 8)}`
+  await setDoc(doc(db, 'collabRooms', roomId, 'strokes', strokeId), {
+    senderUid: params.senderUid,
+    frameIndex: Math.max(0, Math.min(499, params.frameIndex)),
+    layerIndex: Math.max(0, Math.min(99, params.layerIndex)),
+    kind: params.kind,
+    payloadJson,
+    createdAt: ts,
   }).catch(() => {})
 }
 
@@ -348,5 +378,6 @@ export function wigglePayloadToStroke(
     size: payload.size,
     opacity: payload.opacity,
     points: payload.points,
+    ...(payload.over ? { over: true } : {}),
   }
 }

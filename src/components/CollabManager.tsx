@@ -1,4 +1,6 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { Radio, X } from 'lucide-react'
 import type { UserProfile } from '@/components/AuthModal'
 import { spriteEngine } from '@/engine/spriteEngine'
 import { drawCleanHighlighterPath } from '@/engine/wiggleRenderer'
@@ -10,6 +12,7 @@ import {
   parseRasterPayload,
   parseWigglePayload,
   runAsRemoteCollab,
+  setCollabRoomActive,
   subscribeCollabPresence,
   subscribeCollabRoom,
   subscribeCollabStrokes,
@@ -24,9 +27,28 @@ interface CollabManagerProps {
 
 export function CollabManager({ user }: CollabManagerProps) {
   const room = useCollabStore((s) => s.room)
+  const endedNotice = useCollabStore((s) => s.endedNotice)
+  const leaveConfirmOpen = useCollabStore((s) => s.leaveConfirmOpen)
+  const pendingLeaveAction = useCollabStore((s) => s.pendingLeaveAction)
   const setRoom = useCollabStore((s) => s.setRoom)
   const setOthers = useCollabStore((s) => s.setOthers)
+  const setEndedNotice = useCollabStore((s) => s.setEndedNotice)
+  const cancelLeaveConfirm = useCollabStore((s) => s.cancelLeaveConfirm)
+  const reset = useCollabStore((s) => s.reset)
+  const [leavingBusy, setLeavingBusy] = useState(false)
   const appliedStrokeIdsRef = useRef<Set<string>>(new Set())
+
+  const stripCollabQueryParam = () => {
+    try {
+      const url = new URL(window.location.href)
+      if (url.searchParams.has('collab')) {
+        url.searchParams.delete('collab')
+        window.history.replaceState(null, '', url.pathname + (url.search || '') + url.hash)
+      }
+    } catch {
+      // Ignore
+    }
+  }
 
   // Auto-join room when opening a ?collab=ROOM_ID link
   useEffect(() => {
@@ -36,7 +58,12 @@ export function CollabManager({ user }: CollabManagerProps) {
 
     let cancelled = false
     void getCollabRoom(urlRoomId).then((meta) => {
-      if (cancelled || !meta || !meta.active) return
+      if (cancelled) return
+      if (!meta || !meta.active) {
+        stripCollabQueryParam()
+        setEndedNotice('expired')
+        return
+      }
       const s = useEditorStore.getState()
       // Match the host's canvas dimensions/mode when joining as a guest
       if (meta.ownerUid !== user.uid) {
@@ -61,7 +88,7 @@ export function CollabManager({ user }: CollabManagerProps) {
     return () => {
       cancelled = true
     }
-  }, [user, setRoom])
+  }, [user, setRoom, setEndedNotice])
 
   // Subscribe to room metadata, live cursor presence, and incoming strokes
   useEffect(() => {
@@ -70,13 +97,19 @@ export function CollabManager({ user }: CollabManagerProps) {
       return
     }
     const roomId = room.id
+    const ownerUid = room.ownerUid
     const myUid = user.uid
+    const isHost = ownerUid === myUid
     appliedStrokeIdsRef.current = new Set()
 
     const unsubRoom = subscribeCollabRoom(roomId, (nextMeta) => {
       if (!nextMeta || !nextMeta.active) {
+        stripCollabQueryParam()
         setRoom(null)
         setOthers([])
+        if (!isHost) {
+          setEndedNotice('ended')
+        }
         return
       }
       setRoom(nextMeta)
@@ -165,7 +198,22 @@ export function CollabManager({ user }: CollabManagerProps) {
                 img.onload = () => {
                   const ctx = spriteEngine.getContext(l.id)
                   ctx.clearRect(0, 0, spriteEngine.width, spriteEngine.height)
-                  ctx.drawImage(img, 0, 0)
+                  ctx.drawImage(img, 0, 0, spriteEngine.width, spriteEngine.height)
+                  useEditorStore.getState().bumpRender()
+                }
+                img.src = action.dataUrl
+              }
+              break
+            }
+            case 'set-layer-over-png': {
+              const f = targetF(action.frameIndex)
+              const l = f?.layers[action.layerIndex]
+              if (f && l && typeof action.dataUrl === 'string' && action.dataUrl.startsWith('data:image/png;base64,')) {
+                const img = new Image()
+                img.onload = () => {
+                  const ctx = spriteEngine.getOverContext(l.id)
+                  ctx.clearRect(0, 0, spriteEngine.width, spriteEngine.height)
+                  ctx.drawImage(img, 0, 0, spriteEngine.width, spriteEngine.height)
                   useEditorStore.getState().bumpRender()
                 }
                 img.src = action.dataUrl
@@ -284,17 +332,142 @@ export function CollabManager({ user }: CollabManagerProps) {
 
     const onBeforeUnload = () => {
       leaveCollabPresence(roomId, myUid)
+      if (isHost) {
+        void setCollabRoomActive(roomId, false).catch(() => {})
+      }
     }
     window.addEventListener('beforeunload', onBeforeUnload)
+    window.addEventListener('pagehide', onBeforeUnload)
 
     return () => {
       window.removeEventListener('beforeunload', onBeforeUnload)
+      window.removeEventListener('pagehide', onBeforeUnload)
       leaveCollabPresence(roomId, myUid)
       unsubRoom?.()
       unsubPresence?.()
       unsubStrokes?.()
     }
-  }, [room?.id, user, setRoom, setOthers])
+  }, [room?.id, room?.ownerUid, user, setRoom, setOthers, setEndedNotice])
 
-  return null
+  const isHost = Boolean(room && user && room.ownerUid === user.uid)
+
+  const handleConfirmLeave = async () => {
+    const action = pendingLeaveAction
+    setLeavingBusy(true)
+    try {
+      if (room && user) {
+        leaveCollabPresence(room.id, user.uid)
+        if (isHost) {
+          await setCollabRoomActive(room.id, false).catch(() => {})
+        }
+      }
+      stripCollabQueryParam()
+      reset()
+      action?.()
+    } finally {
+      setLeavingBusy(false)
+    }
+  }
+
+  if (typeof document === 'undefined') return null
+
+  return createPortal(
+    <>
+      {endedNotice && (
+        <div
+          className="animate-modal-backdrop-in fixed inset-0 z-[100] flex items-center justify-center bg-black/75 p-4 backdrop-blur-[2px]"
+          onClick={() => setEndedNotice(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Live session ended"
+            className="animate-modal-pop-in relative w-full max-w-sm rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-6 text-center shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setEndedNotice(null)}
+              className="absolute top-3 right-3 flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              aria-label="Close"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-muted)]">
+              <Radio className="h-5 w-5" />
+            </div>
+            <h2 className="mt-4 text-base font-semibold tracking-tight text-[var(--text-primary)]">
+              {endedNotice === 'expired' ? 'Live session expired' : 'Live session ended'}
+            </h2>
+            <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-muted)]">
+              {endedNotice === 'expired'
+                ? 'This live collaboration link has expired or been closed by the host. Ask them for a new link to collaborate again.'
+                : 'The host ended this live collaboration session. Ask them to share a new link to collaborate again.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => setEndedNotice(null)}
+              className="mt-5 flex h-10 w-full items-center justify-center rounded-xl bg-[var(--accent)] text-xs font-semibold text-white transition-colors hover:bg-[var(--accent-hover)]"
+            >
+              Got it
+            </button>
+          </div>
+        </div>
+      )}
+
+      {leaveConfirmOpen && (
+        <div
+          className="animate-modal-backdrop-in fixed inset-0 z-[100] flex items-center justify-center bg-black/75 p-4 backdrop-blur-[2px]"
+          onClick={cancelLeaveConfirm}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={isHost ? 'End live session' : 'Leave live session'}
+            className="animate-modal-pop-in relative w-full max-w-sm rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#22c55e]/35 bg-[#22c55e]/12 text-[#22c55e]">
+                <Radio className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                  {isHost ? 'End live session?' : 'Leave live session?'}
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+                  {isHost
+                    ? 'Returning to Projects will end this live collaboration session for all collaborators and expire the invite link.'
+                    : 'Returning to Projects will disconnect you from this live collaboration session.'}
+                </p>
+              </div>
+            </div>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={leavingBusy}
+                onClick={cancelLeaveConfirm}
+                className="h-9 rounded-xl border border-[var(--border)] px-3.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-50"
+              >
+                Keep Live Going
+              </button>
+              <button
+                type="button"
+                disabled={leavingBusy}
+                onClick={() => void handleConfirmLeave()}
+                className="h-9 rounded-xl bg-[#ef4444] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#dc2626] disabled:opacity-50"
+              >
+                {leavingBusy
+                  ? 'Leaving…'
+                  : isHost
+                    ? 'End & Return'
+                    : 'Leave Session'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>,
+    document.body
+  )
 }

@@ -19,6 +19,7 @@ import {
   saveProject,
   saveProjectAs,
 } from '@/io/projectPersistence'
+import { useCollabStore } from '@/store/useCollabStore'
 import { useEditorStore } from '@/store/useEditorStore'
 import type { ProjectSummary } from '@/types'
 
@@ -669,10 +670,21 @@ export default function App() {
     }
   }
 
-  const handleBackHome = async () => {
+  const finishBackHome = async () => {
     await saveCurrentProjectToLibrary().catch(() => {})
     await refreshProjects()
     goProjects()
+  }
+
+  const handleBackHome = async () => {
+    const collab = useCollabStore.getState()
+    if (collab.room?.active) {
+      collab.requestLeaveConfirm(() => {
+        void finishBackHome()
+      })
+      return
+    }
+    await finishBackHome()
   }
 
   const handleDragOver = (e: React.DragEvent) => {

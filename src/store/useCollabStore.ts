@@ -7,11 +7,17 @@ interface CollabStoreState {
   modalOpen: boolean
   busy: boolean
   error: string | null
+  endedNotice: 'ended' | 'expired' | null
+  leaveConfirmOpen: boolean
+  pendingLeaveAction: (() => void) | null
   setRoom: (room: CollabRoomMeta | null) => void
   setOthers: (others: CollabPresence[]) => void
   setModalOpen: (open: boolean) => void
   setBusy: (busy: boolean) => void
   setError: (error: string | null) => void
+  setEndedNotice: (notice: 'ended' | 'expired' | null) => void
+  requestLeaveConfirm: (action: () => void) => void
+  cancelLeaveConfirm: () => void
   reset: () => void
 }
 
@@ -21,10 +27,25 @@ export const useCollabStore = create<CollabStoreState>((set) => ({
   modalOpen: false,
   busy: false,
   error: null,
+  endedNotice: null,
+  leaveConfirmOpen: false,
+  pendingLeaveAction: null,
   setRoom: (room) => set({ room }),
   setOthers: (others) => set({ others }),
   setModalOpen: (modalOpen) => set({ modalOpen, error: null }),
   setBusy: (busy) => set({ busy }),
   setError: (error) => set({ error }),
-  reset: () => set({ room: null, others: [], modalOpen: false, busy: false, error: null }),
+  setEndedNotice: (endedNotice) => set({ endedNotice }),
+  requestLeaveConfirm: (action) => set({ leaveConfirmOpen: true, pendingLeaveAction: action }),
+  cancelLeaveConfirm: () => set({ leaveConfirmOpen: false, pendingLeaveAction: null }),
+  reset: () =>
+    set({
+      room: null,
+      others: [],
+      modalOpen: false,
+      busy: false,
+      error: null,
+      leaveConfirmOpen: false,
+      pendingLeaveAction: null,
+    }),
 }))

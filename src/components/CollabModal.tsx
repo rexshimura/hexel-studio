@@ -1,15 +1,140 @@
 import { useState } from 'react'
 import { Check, Copy, Link2, Loader2, Radio, Users, X } from 'lucide-react'
 import type { UserProfile } from '@/components/AuthModal'
+import { spriteEngine } from '@/engine/spriteEngine'
 import {
   buildCollabShareUrl,
   createCollabRoom,
   getCollaboratorColor,
   leaveCollabPresence,
+  publishCollabStrokeAsync,
   setCollabRoomActive,
 } from '@/io/collabSession'
 import { useCollabStore } from '@/store/useCollabStore'
 import { useEditorStore } from '@/store/useEditorStore'
+
+function isCanvasEmpty(canvas: HTMLCanvasElement): boolean {
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  if (!ctx) return true
+  const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height)
+  for (let i = 3; i < data.length; i += 4) {
+    if (data[i] !== 0) return false
+  }
+  return true
+}
+
+function encodeCanvasUnderLimit(canvas: HTMLCanvasElement, maxLen = 54_000): string | null {
+  if (isCanvasEmpty(canvas)) return null
+  let dataUrl = canvas.toDataURL('image/png')
+  if (dataUrl.length <= maxLen) return dataUrl
+
+  const scales = [0.75, 0.5, 0.35, 0.25]
+  for (const scale of scales) {
+    const tmp = document.createElement('canvas')
+    tmp.width = Math.max(1, Math.round(canvas.width * scale))
+    tmp.height = Math.max(1, Math.round(canvas.height * scale))
+    const tCtx = tmp.getContext('2d')!
+    tCtx.imageSmoothingEnabled = true
+    tCtx.drawImage(canvas, 0, 0, tmp.width, tmp.height)
+    dataUrl = tmp.toDataURL('image/png')
+    if (dataUrl.length <= maxLen) return dataUrl
+  }
+  return null
+}
+
+async function seedExistingProjectIntoRoom(roomId: string, ownerUid: string): Promise<void> {
+  const s = useEditorStore.getState()
+  // Use strictly increasing timestamps strictly before "now" so live strokes always replay after
+  let seqTs = Date.now() - 10_000
+  const nextTs = () => {
+    seqTs += 1
+    return seqTs
+  }
+
+  // 1. Ensure extra frames exist on joiner
+  for (let fi = 1; fi < s.frames.length; fi++) {
+    await publishCollabStrokeAsync(roomId, {
+      senderUid: ownerUid,
+      frameIndex: fi,
+      layerIndex: 0,
+      kind: 'action',
+      payload: { type: 'add-frame' },
+      createdAt: nextTs(),
+    })
+  }
+
+  // 2. Ensure extra layers exist per frame & upload non-empty raster/over canvases + wiggle strokes
+  for (let fi = 0; fi < s.frames.length; fi++) {
+    const frame = s.frames[fi]
+    for (let li = 1; li < frame.layers.length; li++) {
+      await publishCollabStrokeAsync(roomId, {
+        senderUid: ownerUid,
+        frameIndex: fi,
+        layerIndex: li,
+        kind: 'action',
+        payload: { type: 'add-layer', frameIndex: fi, name: frame.layers[li].name },
+        createdAt: nextTs(),
+      })
+    }
+
+    for (let li = 0; li < frame.layers.length; li++) {
+      const layer = frame.layers[li]
+      const baseCanvas = spriteEngine.ensureLayer(layer.id)
+      const baseUrl = encodeCanvasUnderLimit(baseCanvas)
+      if (baseUrl) {
+        await publishCollabStrokeAsync(roomId, {
+          senderUid: ownerUid,
+          frameIndex: fi,
+          layerIndex: li,
+          kind: 'action',
+          payload: { type: 'set-layer-png', frameIndex: fi, layerIndex: li, dataUrl: baseUrl },
+          createdAt: nextTs(),
+        })
+      }
+
+      const overCanvas = spriteEngine.getOverCanvas(layer.id)
+      if (overCanvas) {
+        const overUrl = encodeCanvasUnderLimit(overCanvas)
+        if (overUrl) {
+          await publishCollabStrokeAsync(roomId, {
+            senderUid: ownerUid,
+            frameIndex: fi,
+            layerIndex: li,
+            kind: 'action',
+            payload: { type: 'set-layer-over-png', frameIndex: fi, layerIndex: li, dataUrl: overUrl },
+            createdAt: nextTs(),
+          })
+        }
+      }
+
+      const layerWiggles = s.wiggleStrokes.filter(
+        (w) => w.frameId === frame.id && w.layerId === layer.id
+      )
+      for (const w of layerWiggles) {
+        await publishCollabStrokeAsync(roomId, {
+          senderUid: ownerUid,
+          frameIndex: fi,
+          layerIndex: li,
+          kind: 'wiggle',
+          payload: {
+            id: w.id,
+            style: w.style,
+            tip: w.tip,
+            color: w.color,
+            size: w.size,
+            opacity: w.opacity,
+            points: w.points.map((p) => ({
+              x: Math.round(p.x * 10) / 10,
+              y: Math.round(p.y * 10) / 10,
+            })),
+            ...(w.over ? { over: true } : {}),
+          },
+          createdAt: nextTs(),
+        })
+      }
+    }
+  }
+}
 
 interface CollabModalProps {
   user: UserProfile | null
@@ -55,6 +180,8 @@ export function CollabModal({ user, onOpenAuth }: CollabModalProps) {
         height: s.height,
         fps: s.fps,
       })
+      // Seed the host's existing frames, layers, raster PNGs, and wiggle strokes into the room
+      await seedExistingProjectIntoRoom(created.id, user.uid)
       setRoom(created)
       const url = buildCollabShareUrl(s.projectId, created.id)
       window.history.replaceState(null, '', url)
