@@ -483,7 +483,11 @@ export function CustomizeProfileModal({
         {/* 2-Column Body: Left Preview | Right Selection */}
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
           {/* LEFT: Live Preview (background sits OUTSIDE the floating card) */}
-          <aside className="relative flex shrink-0 flex-col gap-4 overflow-hidden border-b border-[var(--border)] bg-[var(--bg-app)] p-5 md:w-[340px] md:border-r md:border-b-0 lg:w-[370px]">
+          <aside
+            className={`relative flex shrink-0 flex-col gap-3 overflow-hidden border-b border-[var(--border)] bg-[var(--bg-app)] transition-all duration-200 md:w-[340px] md:gap-4 md:border-r md:border-b-0 md:p-5 lg:w-[370px] ${
+              tab === 'backgrounds' ? 'px-5 py-4' : 'p-3'
+            }`}
+          >
             {activeBackgroundDef && (
               <ProfileBackground
                 backgroundId={background}
@@ -491,12 +495,20 @@ export function CustomizeProfileModal({
                 className="absolute inset-0 z-0"
               />
             )}
-            <div className="relative z-10 text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+            <div className="relative z-10 hidden text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase md:block">
               Live Preview
             </div>
 
-            <div className="relative z-10 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]/92 shadow-xl backdrop-blur-md">
-              <div className="relative h-36 w-full overflow-hidden">
+            <div
+              className={`relative z-10 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]/92 shadow-xl backdrop-blur-md transition-all duration-200 ${
+                tab === 'backgrounds' ? 'mx-auto w-[82%] md:w-full' : 'w-full'
+              }`}
+            >
+              <div
+                className={`relative w-full overflow-hidden transition-all duration-200 md:h-36 ${
+                  tab === 'backgrounds' ? 'h-16' : 'h-20'
+                }`}
+              >
                 {activeBannerDef ? (
                   <>
                     <img
@@ -525,8 +537,8 @@ export function CustomizeProfileModal({
                 <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/35 to-transparent" />
               </div>
 
-              <div className="relative z-10 px-4 pb-4 pt-2.5">
-                <div className="relative -mt-12 mb-3 h-20 w-20 shrink-0">
+              <div className="relative z-10 flex items-end gap-2.5 px-3 pb-2.5 pt-1.5 md:block md:px-4 md:pb-4 md:pt-2.5">
+                <div className="relative -mt-6 h-12 w-12 shrink-0 md:-mt-12 md:mb-3 md:h-20 md:w-20">
                   {photoURL ? (
                     <img
                       src={photoURL}
@@ -535,7 +547,7 @@ export function CustomizeProfileModal({
                       className="h-full w-full rounded-full bg-[var(--bg-app)] object-cover ring-2 ring-[var(--bg-app)]"
                     />
                   ) : (
-                    <span className="flex h-full w-full items-center justify-center rounded-full bg-[var(--accent)] text-2xl font-bold text-white ring-2 ring-[var(--bg-app)]">
+                    <span className="flex h-full w-full items-center justify-center rounded-full bg-[var(--accent)] text-lg font-bold text-white ring-2 ring-[var(--bg-app)] md:text-2xl">
                       {displayName.slice(0, 1).toUpperCase()}
                     </span>
                   )}
@@ -550,11 +562,60 @@ export function CustomizeProfileModal({
                   )}
                 </div>
 
-                <div className="min-w-0">
-                  <div className="truncate text-base font-semibold text-[var(--text-primary)]">
+                <div className="min-w-0 flex-1 pb-0.5 md:pb-0">
+                  <div className="truncate text-sm font-semibold text-[var(--text-primary)] md:text-base">
                     {displayName}
                   </div>
-                  <div className="mt-0.5 text-xs text-[var(--text-muted)]">
+                  {/* Mobile: show active tab selection name + price & discount */}
+                  {(() => {
+                    const activeInfo =
+                      tab === 'borders' && activeBorderDef
+                        ? getItemStoreInfo('border', activeBorderDef.id)
+                        : tab === 'banners' && activeBannerDef
+                          ? getItemStoreInfo('banner', activeBannerDef.id)
+                          : tab === 'backgrounds' && activeBackgroundDef
+                            ? getItemStoreInfo('bg', activeBackgroundDef.id)
+                            : null
+                    const activeName =
+                      tab === 'borders'
+                        ? activeBorderDef?.name || 'No border'
+                        : tab === 'banners'
+                          ? activeBannerDef?.name || 'No banner'
+                          : activeBackgroundDef?.name || 'No background'
+                    const activeOwned =
+                      activeInfo &&
+                      (ownedSet.has(activeInfo.key) ||
+                        (tab === 'borders' && activeBorderDef?.id === currentBorder) ||
+                        (tab === 'banners' && activeBannerDef?.id === currentBanner) ||
+                        (tab === 'backgrounds' && activeBgParsed.id === currentBgParsed.id))
+                    return (
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 md:hidden">
+                        <span className="truncate text-[11px] font-medium text-[var(--text-secondary)]">
+                          {activeName}
+                        </span>
+                        {activeInfo && !activeOwned && !activeInfo.notForSale && activeInfo.finalPrice > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[9px] font-semibold tabular-nums text-[var(--text-primary)] leading-none">
+                            <img src="/images/hex-token.png" alt="" className="h-2.5 w-2.5 shrink-0 object-contain" />
+                            {activeInfo.discountPct > 0 && (
+                              <span className="font-normal text-[var(--text-muted)] line-through">
+                                {activeInfo.basePrice}
+                              </span>
+                            )}
+                            <span>{activeInfo.finalPrice.toLocaleString()}</span>
+                            {activeInfo.discountPct > 0 && (
+                              <span className="font-bold text-[#16a34a]">-{activeInfo.discountPct}%</span>
+                            )}
+                          </span>
+                        )}
+                        {activeOwned && (
+                          <span className="rounded bg-[#16a34a]/15 px-1.5 py-0.5 text-[9px] font-semibold text-[#16a34a] leading-none">
+                            Owned
+                          </span>
+                        )}
+                      </div>
+                    )
+                  })()}
+                  <div className="hidden truncate text-[10px] text-[var(--text-muted)] md:mt-0.5 md:block md:whitespace-normal md:text-xs">
                     {activeBorderDef ? activeBorderDef.name : 'No border'} ·{' '}
                     {activeBannerDef ? activeBannerDef.name : 'No banner'}
                     {activeBannerDef && bannerColor ? ` (${bannerColor})` : ''}
@@ -613,22 +674,23 @@ export function CustomizeProfileModal({
           {/* RIGHT: Tabs + Selection Grid */}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             {/* Tabs */}
-            <div className="flex shrink-0 items-center gap-1 border-b border-[var(--border)] px-5 py-2.5">
+            <div className="grid shrink-0 grid-cols-3 gap-1 border-b border-[var(--border)] px-3 py-2 md:flex md:items-center md:px-5 md:py-2.5">
               <button
                 type="button"
                 onClick={() => setTab('borders')}
-                className={`h-8 rounded-lg px-3.5 text-xs font-semibold transition-colors ${
+                className={`h-8 rounded-lg px-2 text-xs font-semibold transition-colors md:px-3.5 ${
                   tab === 'borders'
                     ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                Avatar Borders
+                <span className="md:hidden">Borders</span>
+                <span className="hidden md:inline">Avatar Borders</span>
               </button>
               <button
                 type="button"
                 onClick={() => setTab('banners')}
-                className={`h-8 rounded-lg px-3.5 text-xs font-semibold transition-colors ${
+                className={`h-8 rounded-lg px-2 text-xs font-semibold transition-colors md:px-3.5 ${
                   tab === 'banners'
                     ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -639,33 +701,113 @@ export function CustomizeProfileModal({
               <button
                 type="button"
                 onClick={() => setTab('backgrounds')}
-                className={`h-8 rounded-lg px-3.5 text-xs font-semibold transition-colors ${
+                className={`h-8 rounded-lg px-2 text-xs font-semibold transition-colors md:px-3.5 ${
                   tab === 'backgrounds'
                     ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                Backgrounds
+                <span className="md:hidden">BG</span>
+                <span className="hidden md:inline">Backgrounds</span>
               </button>
             </div>
 
+            {/* Pinned seamless control bar right under tabs (zero gap, never scrolls away) */}
+            {tab === 'banners' && banner && (
+              <div className="shrink-0 border-b border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2 md:px-5 md:py-2.5">
+                <div className="flex items-center justify-between gap-2 md:gap-3">
+                  <span className="hidden text-[11px] font-semibold text-[var(--text-primary)] md:inline">
+                    Banner tint
+                  </span>
+
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5 md:flex-none">
+                    <input
+                      id="banner-color-wheel"
+                      type="color"
+                      value={bannerColor || '#3b82f6'}
+                      onChange={(e) => setBannerColor(e.target.value)}
+                      className="h-6 w-8 shrink-0 cursor-pointer rounded-md border border-[var(--border-strong)] bg-transparent p-0.5"
+                      title="Pick custom banner tint color"
+                      aria-label="Pick custom banner tint color"
+                    />
+                    <div className="flex min-w-0 flex-1 items-center justify-between gap-1 md:flex-none md:justify-start md:gap-1.5">
+                      {BANNER_COLOR_PRESETS.map((hex) => (
+                        <button
+                          key={hex}
+                          type="button"
+                          onClick={() => setBannerColor(hex)}
+                          className={`h-5 w-5 shrink-0 rounded-md border transition-transform hover:scale-110 md:h-6 md:w-6 ${
+                            bannerColor.toLowerCase() === hex
+                              ? 'scale-105 border-white ring-2 ring-[var(--accent)]'
+                              : 'border-black/20'
+                          }`}
+                          style={{ backgroundColor: hex }}
+                          aria-label={`Tint banner ${hex}`}
+                        />
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!bannerColor}
+                      onClick={() => setBannerColor('')}
+                      className="inline-flex h-6 shrink-0 items-center rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 text-[10px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      Reset
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {tab === 'backgrounds' && activeBackgroundDef && (
+              <div className="shrink-0 border-b border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2 md:px-5 md:py-2.5">
+                <div className="flex items-center justify-between gap-2 md:gap-3">
+                  <span className="truncate text-[10px] font-semibold tracking-wide text-[var(--text-secondary)] uppercase md:text-[11px] md:normal-case md:tracking-normal md:text-[var(--text-primary)]">
+                    Color hue<span className="hidden md:inline"> — {activeBackgroundDef.name}</span>
+                  </span>
+
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {BACKGROUND_COLOR_VARIANTS.map((v) => {
+                      const selected = activeBgParsed.variant === v.id
+                      return (
+                        <button
+                          key={v.id}
+                          type="button"
+                          onClick={() => setBackground(formatBackgroundValue(activeBgParsed.id, v.id))}
+                          title={v.label}
+                          aria-label={v.label}
+                          aria-pressed={selected}
+                          className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border transition-transform hover:scale-110 ${
+                            selected
+                              ? 'scale-105 border-white ring-2 ring-[var(--accent)]'
+                              : 'border-black/20'
+                          }`}
+                          style={{ background: v.swatch }}
+                        />
+                      )
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Selection grid */}
-            <div className="flex-1 overflow-y-auto p-5">
+            <div className="flex-1 overflow-y-auto p-3 md:p-5">
               {tab === 'borders' ? (
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+                <div className="grid grid-cols-3 gap-2 md:grid-cols-3 md:gap-3 lg:grid-cols-4">
               <button
                 type="button"
                 onClick={() => setBorder('')}
-                className={`flex flex-col items-center gap-2 rounded-xl border p-3 transition-colors ${
+                className={`flex aspect-square flex-col items-center justify-center gap-1 rounded-xl border p-2 transition-colors md:aspect-auto md:gap-2 md:p-3 ${
                   border === ''
                     ? 'border-[var(--accent)] bg-[var(--accent)]/10'
                     : 'border-[var(--border)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]'
                 }`}
               >
-                <div className="flex h-16 w-16 items-center justify-center rounded-full border-2 border-dashed border-[var(--border-strong)] text-[10px] text-[var(--text-muted)]">
+                <div className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-dashed border-[var(--border-strong)] text-[9px] text-[var(--text-muted)] md:h-16 md:w-16 md:text-[10px]">
                   None
                 </div>
-                <span className="text-[11px] font-medium text-[var(--text-primary)]">None</span>
+                <span className="text-[10px] font-medium text-[var(--text-primary)] md:text-[11px]">None</span>
               </button>
 
               {[...allBorders]
@@ -696,7 +838,7 @@ export function CustomizeProfileModal({
                     type="button"
                     disabled={locked}
                     onClick={() => setBorder(b.id)}
-                    className={`relative flex flex-col items-center gap-1.5 rounded-xl border p-3 transition-colors ${
+                    className={`relative flex aspect-square flex-col items-center justify-center gap-1 rounded-xl border p-2 transition-colors md:aspect-auto md:gap-1.5 md:p-3 ${
                       active
                         ? 'border-[var(--accent)] bg-[var(--accent)]/10'
                         : locked
@@ -706,35 +848,35 @@ export function CustomizeProfileModal({
                             : 'border-[var(--border)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]'
                     }`}
                   >
-                    {/* Top-right: checkmark, lock, OR % discount badge */}
+                    {/* Top-right: checkmark, lock, OR % discount badge (discount badge desktop only) */}
                     {active ? (
-                      <span className="absolute top-2 right-2 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--accent)] text-white">
+                      <span className="absolute top-1.5 right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--accent)] text-white md:top-2 md:right-2">
                         <Check className="h-2.5 w-2.5" />
                       </span>
                     ) : locked ? (
                       <span
-                        className="absolute top-2 right-2 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--bg-panel)] text-[var(--text-muted)]"
+                        className="absolute top-1.5 right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--bg-panel)] text-[var(--text-muted)] md:top-2 md:right-2"
                         title={`Requires ${b.requiredBadge} badge`}
                       >
                         <Lock className="h-2.5 w-2.5" />
                       </span>
                     ) : showPrice && info.discountPct > 0 ? (
-                      <span className="absolute top-2 right-2 rounded bg-[#16a34a]/15 px-1.5 py-0.5 text-[9px] font-bold text-[#15803d] leading-none">
+                      <span className="absolute top-2 right-2 hidden rounded bg-[#16a34a]/15 px-1.5 py-0.5 text-[9px] font-bold text-[#15803d] leading-none md:inline-flex">
                         -{info.discountPct}%
                       </span>
                     ) : null}
 
-                    {/* Top-left: Unavailable OR price (strikethrough old price on left + final price) */}
+                    {/* Top-left: Unavailable OR price (desktop only — mobile displays price below artwork cleanly) */}
                     {!locked && unavailable && (
                       <span
-                        className="absolute top-2 left-2 rounded border border-[var(--border-strong)] bg-[var(--bg-panel)]/95 px-1.5 py-0.5 text-[8px] font-semibold tracking-wide text-[var(--text-muted)] uppercase leading-none"
+                        className="absolute top-2 left-2 hidden rounded border border-[var(--border-strong)] bg-[var(--bg-panel)]/95 px-1.5 py-0.5 text-[8px] font-semibold tracking-wide text-[var(--text-muted)] uppercase leading-none md:inline-flex"
                         title={info.reason}
                       >
                         Unavailable
                       </span>
                     )}
                     {showPrice && (
-                      <span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-panel)]/90 px-1.5 py-0.5 text-[9px] font-semibold tabular-nums text-[var(--text-primary)] leading-none backdrop-blur-sm">
+                      <span className="absolute top-2 left-2 hidden items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-panel)]/90 px-1.5 py-0.5 text-[9px] font-semibold tabular-nums text-[var(--text-primary)] leading-none backdrop-blur-sm md:inline-flex">
                         <img src="/images/hex-token.png" alt="" className="h-2.5 w-2.5 shrink-0 object-contain" />
                         {info.discountPct > 0 && (
                           <span className="font-normal text-[var(--text-muted)] line-through">
@@ -744,11 +886,31 @@ export function CustomizeProfileModal({
                         <span>{info.finalPrice.toLocaleString()}</span>
                       </span>
                     )}
-                    <img src={b.src} alt={b.name} className="h-16 w-16 object-contain" />
-                    <span className="text-[11px] font-medium text-[var(--text-primary)]">
+                    <img src={b.src} alt={b.name} className="h-16 w-16 object-contain md:h-[72px] md:w-[72px]" />
+
+                    {/* Mobile: crisp single-line price / status below artwork */}
+                    <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold tabular-nums text-[var(--text-primary)] leading-none md:hidden">
+                      {showPrice ? (
+                        <>
+                          <img src="/images/hex-token.png" alt="" className="h-2.5 w-2.5 shrink-0 object-contain" />
+                          <span>{info.finalPrice.toLocaleString()}</span>
+                        </>
+                      ) : owned ? (
+                        <span className="text-[9px] font-medium text-[#16a34a]">Owned</span>
+                      ) : locked ? (
+                        <span className="text-[9px] font-medium text-[var(--text-muted)]">Locked</span>
+                      ) : unavailable ? (
+                        <span className="text-[9px] font-medium text-[var(--text-muted)]">Limited Only</span>
+                      ) : (
+                        <span className="text-[9px] font-medium text-[var(--text-muted)]">Free</span>
+                      )}
+                    </span>
+
+                    {/* Desktop: full name + category */}
+                    <span className="hidden text-[11px] font-medium text-[var(--text-primary)] md:inline">
                       {b.name}
                     </span>
-                    <span className="text-[9px] text-[var(--text-muted)]">
+                    <span className="hidden text-[9px] text-[var(--text-muted)] md:inline">
                       {locked
                         ? `Needs ${b.requiredBadge} badge`
                         : badgeEligible
@@ -762,68 +924,22 @@ export function CustomizeProfileModal({
               })}
             </div>
           ) : tab === 'banners' ? (
-            <div className="space-y-4">
-              {banner && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-3.5 py-2.5">
-                  <div className="flex items-center gap-2.5">
-                    <label
-                      htmlFor="banner-color-wheel"
-                      className="text-xs font-medium text-[var(--text-primary)]"
-                    >
-                      Banner tint
-                    </label>
-                    <input
-                      id="banner-color-wheel"
-                      type="color"
-                      value={bannerColor || '#3b82f6'}
-                      onChange={(e) => setBannerColor(e.target.value)}
-                      className="h-7 w-9 cursor-pointer rounded border border-[var(--border-strong)] bg-transparent p-0.5"
-                      title="Pick custom banner tint color"
-                    />
-                    <div className="flex items-center gap-1">
-                      {BANNER_COLOR_PRESETS.map((hex) => (
-                        <button
-                          key={hex}
-                          type="button"
-                          onClick={() => setBannerColor(hex)}
-                          className={`h-5 w-5 rounded-full border transition-transform hover:scale-110 ${
-                            bannerColor.toLowerCase() === hex
-                              ? 'scale-110 border-white ring-1 ring-[var(--accent)]'
-                              : 'border-white/20'
-                          }`}
-                          style={{ backgroundColor: hex }}
-                          aria-label={`Tint banner ${hex}`}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                  {bannerColor && (
-                    <button
-                      type="button"
-                      onClick={() => setBannerColor('')}
-                      className="text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline"
-                    >
-                      Reset color
-                    </button>
-                  )}
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                 <button
                   type="button"
                   onClick={() => {
                     setBanner('')
                     setBannerColor('')
                   }}
-                  className={`flex h-28 flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed transition-colors ${
+                  className={`flex h-20 flex-col items-center justify-center gap-0.5 rounded-xl border-2 border-dashed transition-colors sm:h-28 sm:gap-1 ${
                     banner === ''
                       ? 'border-[var(--accent)] bg-[var(--accent)]/10'
                       : 'border-[var(--border-strong)] bg-[var(--bg-surface)] hover:border-[var(--accent)]/50'
                   }`}
                 >
-                  <span className="text-xs font-medium text-[var(--text-primary)]">No banner</span>
-                  <span className="text-[10px] text-[var(--text-muted)]">Default clean header</span>
+                  <span className="text-[11px] font-medium text-[var(--text-primary)] sm:text-xs">No banner</span>
+                  <span className="text-[9px] text-[var(--text-muted)] sm:text-[10px]">Default clean header</span>
                 </button>
 
                 {[...PROFILE_BANNERS]
@@ -844,7 +960,7 @@ export function CustomizeProfileModal({
                       key={bn.id}
                       type="button"
                       onClick={() => setBanner(bn.id)}
-                      className={`group relative h-28 overflow-hidden rounded-xl border-2 transition-colors ${
+                      className={`group relative h-20 overflow-hidden rounded-xl border-2 transition-colors sm:h-28 ${
                         active
                           ? 'border-[var(--accent)]'
                           : 'border-[var(--border)] hover:border-[var(--border-strong)]'
@@ -935,52 +1051,11 @@ export function CustomizeProfileModal({
             </div>
           ) : (
             <div className="space-y-3">
-              {/* Color Hue selector (unlocked once you own the background) */}
-              {activeBgParsed.id && (
-                <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-3">
-                  <div className="mb-2 flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold text-[var(--text-primary)]">
-                      Color Hue — {activeBackgroundDef?.name || 'Background'}
-                    </span>
-                    <span className="text-[10px] text-[var(--text-muted)]">
-                      {activeBgParsed.id === currentBgParsed.id ||
-                      ownedSet.has(cosmeticItemKey('bg', activeBgParsed.id))
-                        ? 'Included · switch freely'
-                        : 'Unlock background to keep'}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {BACKGROUND_COLOR_VARIANTS.map((v) => {
-                      const selected = activeBgParsed.variant === v.id
-                      return (
-                        <button
-                          key={v.id}
-                          type="button"
-                          onClick={() => setBackground(formatBackgroundValue(activeBgParsed.id, v.id))}
-                          className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium transition-colors ${
-                            selected
-                              ? 'border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--text-primary)]'
-                              : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
-                          }`}
-                        >
-                          <span
-                            aria-hidden="true"
-                            className="h-3.5 w-3.5 shrink-0 rounded-full border border-black/20"
-                            style={{ background: v.swatch }}
-                          />
-                          <span>{v.label}</span>
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                 <button
                   type="button"
                   onClick={() => setBackground('')}
-                  className={`group relative flex h-28 flex-col justify-between overflow-hidden rounded-xl border p-3.5 text-left transition-colors ${
+                  className={`group relative flex h-24 flex-col justify-between overflow-hidden rounded-xl border p-2.5 text-left transition-colors sm:h-28 sm:p-3.5 ${
                     background === ''
                       ? 'border-[var(--accent)] bg-[var(--accent)]/10'
                       : 'border-[var(--border)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]'
@@ -1017,7 +1092,7 @@ export function CustomizeProfileModal({
                       key={bg.id}
                       type="button"
                       onClick={() => setBackground(formatBackgroundValue(bg.id, activeBgParsed.variant))}
-                      className={`group relative flex h-28 flex-col justify-between overflow-hidden rounded-xl border p-3.5 text-left transition-colors ${
+                      className={`group relative flex h-24 flex-col justify-between overflow-hidden rounded-xl border p-2.5 text-left transition-colors sm:h-28 sm:p-3.5 ${
                         active
                           ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]'
                           : 'border-[var(--border)] hover:border-[var(--border-strong)]'
@@ -1032,51 +1107,81 @@ export function CustomizeProfileModal({
                         aria-hidden="true"
                         className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-black/25"
                       />
-                      <div className="relative z-10 flex w-full items-center justify-between gap-2">
-                        <span className="truncate text-xs font-semibold text-white">{bg.name}</span>
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          {(() => {
-                            const info = getItemStoreInfo('bg', bg.id)
-                            const owned = bg.id === currentBgParsed.id || ownedSet.has(info.key)
-                            if (owned) return null
-                            if (info.notForSale) {
-                              return (
-                                <span className="inline-flex items-center gap-1 rounded border border-white/25 bg-black/70 px-1.5 py-0.5 text-[9px] font-semibold text-white/85 uppercase leading-none backdrop-blur-sm">
-                                  <Lock className="h-2.5 w-2.5" />
-                                  Off sale
-                                </span>
-                              )
-                            }
-                            if (info.finalPrice <= 0) return null
-                            return (
-                              <span className="inline-flex items-center gap-1 rounded-md border border-white/20 bg-black/65 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-white leading-none backdrop-blur-sm">
-                                <img src="/images/hex-token.png" alt="" className="h-3 w-3 shrink-0 object-contain" />
-                                {info.discountPct > 0 && (
-                                  <span className="font-normal text-white/55 line-through">
-                                    {info.basePrice}
-                                  </span>
-                                )}
-                                <span>{info.finalPrice.toLocaleString()}</span>
-                                {info.discountPct > 0 && (
-                                  <span className="text-emerald-400">-{info.discountPct}%</span>
-                                )}
-                              </span>
-                            )
-                          })()}
-                          {active && (
-                            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-white">
-                              <Check className="h-3 w-3" />
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <span className="relative z-10 text-[11px] text-white/80">
+                      <div className="relative z-10 flex w-full items-center justify-end gap-1.5">
                         {(() => {
                           const info = getItemStoreInfo('bg', bg.id)
                           const owned = bg.id === currentBgParsed.id || ownedSet.has(info.key)
-                          return !owned && info.notForSale ? info.reason : bg.description
+                          if (owned) return null
+                          if (info.notForSale) {
+                            return (
+                              <span className="inline-flex items-center gap-1 rounded border border-white/25 bg-black/70 px-1.5 py-0.5 text-[9px] font-semibold text-white/85 uppercase leading-none backdrop-blur-sm">
+                                <Lock className="h-2.5 w-2.5" />
+                                Off sale
+                              </span>
+                            )
+                          }
+                          if (info.finalPrice <= 0) return null
+                          return (
+                            <span className="inline-flex items-center gap-1 rounded-md border border-white/20 bg-black/65 px-1.5 py-0.5 text-[9px] font-semibold tabular-nums text-white leading-none backdrop-blur-sm sm:px-2 sm:text-[10px]">
+                              <img src="/images/hex-token.png" alt="" className="h-2.5 w-2.5 shrink-0 object-contain sm:h-3 sm:w-3" />
+                              {info.discountPct > 0 && (
+                                <span className="font-normal text-white/55 line-through">
+                                  {info.basePrice}
+                                </span>
+                              )}
+                              <span>{info.finalPrice.toLocaleString()}</span>
+                              {info.discountPct > 0 && (
+                                <span className="text-emerald-400">-{info.discountPct}%</span>
+                              )}
+                            </span>
+                          )
                         })()}
-                      </span>
+                        {active && (
+                          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-white">
+                            <Check className="h-3 w-3" />
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="relative z-10 w-full min-w-0">
+                        <div className="truncate text-xs font-semibold leading-tight text-white">
+                          {bg.name}
+                        </div>
+                        {(() => {
+                          const info = getItemStoreInfo('bg', bg.id)
+                          const owned = bg.id === currentBgParsed.id || ownedSet.has(info.key)
+                          const desc = !owned && info.notForSale ? info.reason : bg.description
+                          const isLong = desc.length > 22
+                          if (!isLong) {
+                            return (
+                              <div className="mt-0.5 truncate text-[10px] leading-tight text-white/80 sm:text-[11px]">
+                                {desc}
+                              </div>
+                            )
+                          }
+                          return (
+                            <div
+                              className="mt-0.5 overflow-hidden whitespace-nowrap text-[10px] leading-tight text-white/80 sm:text-[11px]"
+                              style={{
+                                maskImage:
+                                  'linear-gradient(to right, transparent 0%, black 6%, black 94%, transparent 100%)',
+                                WebkitMaskImage:
+                                  'linear-gradient(to right, transparent 0%, black 6%, black 94%, transparent 100%)',
+                              }}
+                            >
+                              <div
+                                className="animate-daily-marquee whitespace-nowrap"
+                                style={{ animationDuration: `${Math.max(8, desc.length * 0.28)}s` }}
+                              >
+                                <span className="pr-8">{desc}</span>
+                                <span className="pr-8" aria-hidden="true">
+                                  {desc}
+                                </span>
+                              </div>
+                            </div>
+                          )
+                        })()}
+                      </div>
                     </button>
                   )
                 })}

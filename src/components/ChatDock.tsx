@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { doc, getDoc } from 'firebase/firestore'
 import {
   Check,
   MessageCircle,
@@ -19,6 +20,8 @@ import {
   type CollabRoomMeta,
 } from '@/io/collabSession'
 import { PAPER_PRESETS } from '@/types'
+import { db } from '@/lib/firebase'
+import { COMMUNITY_MODE_LABELS, type CommunityPostMode } from '@/io/communityPosts'
 import {
   CHAT_REACTIONS,
   CHAT_REACTION_MAP,
@@ -51,6 +54,120 @@ function extractCollabInvite(text: string): { url: string; roomId: string } | nu
   const match = text.match(/https?:\/\/[^\s"'<>]*\/editor\/[^\s"'<>]*\?[^\s"'<>]*collab=([a-zA-Z0-9_-]+)/)
   if (!match) return null
   return { url: match[0], roomId: match[1] }
+}
+
+function extractCommunityPostLink(text: string): { url: string; postId: string } | null {
+  const match = text.match(/https?:\/\/[^\s"'<>]*\/community\?[^\s"'<>]*post=([a-zA-Z0-9_-]+)/)
+  if (!match) return null
+  return { url: match[0], postId: match[1] }
+}
+
+interface SharedPostMeta {
+  id: string
+  title: string
+  authorName: string
+  studioMode: CommunityPostMode
+  paperStyle?: string
+  thumbnail: string
+  width: number
+  height: number
+  frameCount: number
+}
+
+function CommunityPostShareCard({ url, postId }: { url: string; postId: string }) {
+  const [post, setPost] = useState<SharedPostMeta | null | undefined>(undefined)
+
+  useEffect(() => {
+    if (!db) {
+      setPost(null)
+      return
+    }
+    let cancelled = false
+    getDoc(doc(db, 'posts', postId))
+      .then((snap) => {
+        if (cancelled) return
+        if (!snap.exists()) {
+          setPost(null)
+          return
+        }
+        const d = snap.data() as Record<string, unknown>
+        setPost({
+          id: snap.id,
+          title: typeof d.title === 'string' && d.title.trim() ? d.title : 'Untitled Artwork',
+          authorName: typeof d.authorName === 'string' && d.authorName.trim() ? d.authorName : 'Creator',
+          studioMode: (typeof d.studioMode === 'string' ? d.studioMode : 'pixel') as CommunityPostMode,
+          paperStyle: typeof d.paperStyle === 'string' ? d.paperStyle : undefined,
+          thumbnail: typeof d.thumbnail === 'string' ? d.thumbnail : '',
+          width: Number(d.width) || 0,
+          height: Number(d.height) || 0,
+          frameCount: Number(d.frameCount) || 1,
+        })
+      })
+      .catch(() => {
+        if (!cancelled) setPost(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [postId])
+
+  const isDrawing = post?.studioMode === 'drawing' || post?.studioMode === 'animation'
+  const paperColor =
+    PAPER_PRESETS.find((p) => p.id === post?.paperStyle)?.color ?? '#faf6ee'
+
+  return (
+    <div className="w-56 overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-md">
+      <div
+        className={`relative flex h-44 w-full items-center justify-center overflow-hidden p-1.5 ${
+          isDrawing ? '' : 'checkerboard'
+        }`}
+        style={isDrawing ? { backgroundColor: paperColor } : undefined}
+      >
+        {post?.thumbnail ? (
+          <img
+            src={post.thumbnail}
+            alt={post.title}
+            className="h-full w-full object-contain"
+            style={{ imageRendering: isDrawing ? 'auto' : 'pixelated' }}
+          />
+        ) : (
+          <span className="text-[10px] text-[var(--text-muted)]">
+            {post === undefined ? 'Loading preview…' : 'Preview unavailable'}
+          </span>
+        )}
+        {post && (
+          <span className="absolute top-1.5 left-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[9px] font-semibold leading-none text-white">
+            {COMMUNITY_MODE_LABELS[post.studioMode] ?? 'Artwork'}
+          </span>
+        )}
+      </div>
+
+      <div className="border-t border-[var(--border)] p-2.5">
+        <div className="truncate text-xs font-semibold text-[var(--text-primary)]">
+          {post ? post.title : post === undefined ? 'Community Post' : 'Post unavailable'}
+        </div>
+        {post && (
+          <div className="mt-0.5 truncate text-[10px] text-[var(--text-muted)]">
+            by {post.authorName}
+            {post.width > 0 && post.height > 0 ? ` · ${post.width}×${post.height}` : ''}
+            {post.frameCount > 1 ? ` · ${post.frameCount}f` : ''}
+          </div>
+        )}
+        {post !== null ? (
+          <a
+            href={url}
+            className="mt-2 flex h-7 w-full items-center justify-center rounded-lg bg-[var(--accent)] text-[11px] font-semibold text-white transition-colors hover:bg-[var(--accent-hover)]"
+          >
+            View Post
+          </a>
+        ) : (
+          <span className="mt-2 flex h-7 w-full cursor-default items-center justify-center rounded-lg bg-[var(--bg-panel)] text-[11px] font-medium text-[var(--text-muted)]">
+            Post Removed
+          </span>
+        )}
+      </div>
+    </div>
+  )
 }
 
 function CollabInviteCard({
@@ -505,10 +622,48 @@ export function ChatDock({ user, onOpenProfile }: ChatDockProps) {
   )
 
   return (
-    <div className="pointer-events-none fixed right-4 bottom-0 z-40 hidden items-end gap-2.5 md:flex">
-      {/* Docked active conversation window (left of Chat list) */}
-      {activePeer && (
-        <div className="animate-modal-pop-in pointer-events-auto flex h-[430px] w-80 flex-col overflow-hidden rounded-t-xl border border-b-0 border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-2xl">
+    <>
+      {/* Mobile floating chat launcher button (bottom-right above tab bar) */}
+      {!listOpen && !activePeer && (
+        <button
+          type="button"
+          onClick={() => setListOpen(true)}
+          aria-label="Open chat"
+          title="Chat"
+          className="fixed right-4 bottom-[5.5rem] z-40 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] text-white shadow-xl transition-transform hover:bg-[var(--accent-hover)] active:scale-95 md:hidden"
+        >
+          <MessageCircle className="h-5 w-5" />
+          {unreadCount > 0 && (
+            <span className="absolute -top-0.5 -right-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#ef4444] px-1 text-[10px] font-bold tabular-nums text-white ring-2 ring-[var(--bg-app)] leading-none">
+              {unreadCount > 9 ? '9+' : unreadCount}
+            </span>
+          )}
+        </button>
+      )}
+
+      {/* Mobile backdrop when chat modal is open */}
+      {(listOpen || activePeer) && (
+        <div
+          aria-hidden="true"
+          onClick={() => {
+            setActivePeer(null)
+            setListOpen(false)
+            setEmojiOpen(false)
+          }}
+          className="fixed inset-0 z-40 bg-black/50 backdrop-blur-[2px] md:hidden"
+        />
+      )}
+
+      <div
+        className={`pointer-events-none fixed z-50 md:right-4 md:bottom-0 md:left-auto md:top-auto md:z-40 md:flex md:flex-row md:items-end md:gap-2.5 ${
+          listOpen || activePeer
+            ? 'inset-x-3 top-16 bottom-[5.5rem] flex flex-col'
+            : 'hidden'
+        }`}
+      >
+        {/* Docked active conversation window (left of Chat list on desktop, full modal on mobile) */}
+        {activePeer && (
+          <div className="animate-modal-pop-in pointer-events-auto flex h-full w-full flex-col overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-2xl md:h-[430px] md:w-80 md:rounded-t-xl md:rounded-b-none md:border-b-0">
           {/* Conversation Header */}
           <div className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--border)] px-3">
             <button
@@ -716,6 +871,23 @@ export function ChatDock({ user, onOpenProfile }: ChatDockProps) {
                               </>
                             )
                           }
+                          const postLink = extractCommunityPostLink(m.text)
+                          if (postLink) {
+                            return (
+                              <>
+                                <CommunityPostShareCard url={postLink.url} postId={postLink.postId} />
+                                {m.editedAt && (
+                                  <div
+                                    className={`mt-0.5 text-[9px] text-[var(--text-muted)] ${
+                                      isMine ? 'text-right' : 'text-left'
+                                    }`}
+                                  >
+                                    edited
+                                  </div>
+                                )}
+                              </>
+                            )
+                          }
                           return (
                             <>
                               <div
@@ -856,9 +1028,9 @@ export function ChatDock({ user, onOpenProfile }: ChatDockProps) {
 
       {/* Main Chat List Panel / Collapsed Dock Bar */}
       <div
-        className={`pointer-events-auto flex w-72 flex-col overflow-hidden rounded-t-xl border border-b-0 border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-2xl transition-[height] duration-200 ${
-          listOpen ? 'h-[430px]' : 'h-11'
-        }`}
+        className={`pointer-events-auto flex flex-col overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-2xl transition-[height] duration-200 md:w-72 md:rounded-t-xl md:rounded-b-none md:border-b-0 ${
+          activePeer ? 'hidden md:flex' : 'flex'
+        } ${listOpen ? 'h-full w-full md:h-[430px]' : 'hidden md:flex md:h-11'}`}
       >
         {/* Dock Header */}
         <div
@@ -874,20 +1046,34 @@ export function ChatDock({ user, onOpenProfile }: ChatDockProps) {
               </span>
             )}
           </div>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              setListOpen(true)
-              setComposeMode(true)
-              window.setTimeout(() => searchInputRef.current?.focus(), 60)
-            }}
-            className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-            title="New message"
-            aria-label="New message"
-          >
-            <SquarePen className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                setListOpen(true)
+                setComposeMode(true)
+                window.setTimeout(() => searchInputRef.current?.focus(), 60)
+              }}
+              className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              title="New message"
+              aria-label="New message"
+            >
+              <SquarePen className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                setListOpen(false)
+                setActivePeer(null)
+              }}
+              className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:hidden"
+              aria-label="Close chat"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         {/* Expanded body */}
@@ -1061,5 +1247,6 @@ export function ChatDock({ user, onOpenProfile }: ChatDockProps) {
         )}
       </div>
     </div>
+    </>
   )
 }

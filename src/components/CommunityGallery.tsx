@@ -6,13 +6,16 @@ import {
   Grid3x3,
   LayoutGrid,
   Link2,
+  Loader2,
   Maximize2,
+  MessageCircle,
   MessageSquare,
   Moon,
   Pencil,
   Plus,
   RefreshCw,
   Search,
+  Send,
   Sun,
   Trash2,
   Undo2,
@@ -24,9 +27,12 @@ import type { UserProfile } from '@/components/AuthModal'
 import { DailyLoginButton } from '@/components/DailyLoginModal'
 import { GlideSelect } from '@/components/GlideSelect'
 import { HexTokenBadge } from '@/components/HexTokenBadge'
+import { MobileHeaderMenu } from '@/components/MobileHeaderMenu'
 import { NotificationsBell } from '@/components/NotificationsBell'
 import { PostComments } from '@/components/PostComments'
 import PulseHeart from '@/components/PulseHeart'
+import { ScrollToTopButton } from '@/components/ScrollToTopButton'
+import { listDiscoverableCreators, sendChatMessage } from '@/io/directChat'
 import {
   COMMUNITY_MODE_LABELS,
   deleteCommunityPost,
@@ -55,7 +61,15 @@ function formatRelativeTime(timestamp: number): string {
   return new Date(timestamp).toLocaleDateString()
 }
 
-function GridHoverTitle({ text, active }: { text: string; active: boolean }) {
+function GridHoverTitle({
+  text,
+  active,
+  className = 'text-[11px] font-semibold leading-tight text-white',
+}: {
+  text: string
+  active: boolean
+  className?: string
+}) {
   const containerRef = useRef<HTMLDivElement>(null)
   const measureRef = useRef<HTMLSpanElement>(null)
   const [overflowing, setOverflowing] = useState(false)
@@ -78,7 +92,7 @@ function GridHoverTitle({ text, active }: { text: string; active: boolean }) {
   return (
     <div
       ref={containerRef}
-      className="relative overflow-hidden whitespace-nowrap text-[11px] font-semibold leading-tight text-white"
+      className={`relative min-w-0 flex-1 overflow-hidden whitespace-nowrap ${className}`}
       style={
         shouldScroll
           ? {
@@ -128,6 +142,7 @@ interface CommunityGalleryProps {
   onOpenFeedback: () => void
   onOpenTokens?: () => void
   onCreateNew: () => void
+  onSignOut?: () => void
 }
 
 type ModeFilter = 'all' | CommunityPostMode | 'squiggly'
@@ -150,6 +165,7 @@ export function CommunityGallery({
   onOpenFeedback,
   onOpenTokens,
   onCreateNew,
+  onSignOut,
 }: CommunityGalleryProps) {
   const theme = useEditorStore((s) => s.theme)
   const toggleTheme = useEditorStore((s) => s.toggleTheme)
@@ -207,6 +223,7 @@ export function CommunityGallery({
   const [searchQuery, setSearchQuery] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const mainRef = useRef<HTMLElement>(null)
   const [selectedPost, setSelectedPost] = useState<CommunityPost | null>(null)
   const [expandedPost, setExpandedPost] = useState<CommunityPost | null>(null)
   const [editingPost, setEditingPost] = useState(false)
@@ -215,6 +232,59 @@ export function CommunityGallery({
   const [savingPost, setSavingPost] = useState(false)
   const [editPostError, setEditPostError] = useState<string | null>(null)
   const [copiedPostLink, setCopiedPostLink] = useState(false)
+  const [shareChatOpen, setShareChatOpen] = useState(false)
+  const [shareCreators, setShareCreators] = useState<PublicProfile[]>([])
+  const [shareSearch, setShareSearch] = useState('')
+  const [shareLoading, setShareLoading] = useState(false)
+  const [sendingShareUid, setSendingShareUid] = useState<string | null>(null)
+  const [sentShareUids, setSentShareUids] = useState<Record<string, boolean>>({})
+
+  useEffect(() => {
+    setShareChatOpen(false)
+    setShareSearch('')
+    setSentShareUids({})
+  }, [selectedPost?.id])
+
+  useEffect(() => {
+    if (!shareChatOpen || !user || user.provider !== 'google') return
+    let cancelled = false
+    setShareLoading(true)
+    listDiscoverableCreators(user.uid)
+      .then((list) => {
+        if (!cancelled) setShareCreators(list)
+      })
+      .catch(() => {
+        if (!cancelled) setShareCreators([])
+      })
+      .finally(() => {
+        if (!cancelled) setShareLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [shareChatOpen, user])
+
+  const handleSharePostToCreator = async (post: CommunityPost, creator: PublicProfile) => {
+    if (!user || user.provider !== 'google' || sendingShareUid) return
+    setSendingShareUid(creator.uid)
+    try {
+      const shareUrl = `${window.location.origin}/community?post=${encodeURIComponent(post.id)}`
+      await sendChatMessage({
+        myUid: user.uid,
+        myName: user.name,
+        myPhotoURL: user.photoURL,
+        peerUid: creator.uid,
+        peerName: creator.name,
+        peerPhotoURL: creator.photoURL,
+        text: `Check out "${post.title}" on Hexel!\n${shareUrl}`,
+      })
+      setSentShareUids((prev) => ({ ...prev, [creator.uid]: true }))
+    } catch {
+      // Ignore transient failure
+    } finally {
+      setSendingShareUid(null)
+    }
+  }
 
   useEffect(() => {
     if (selectedPost) {
@@ -578,7 +648,19 @@ export function CommunityGallery({
       {/* Header matching HomeScreen */}
       <header className="shrink-0 border-b border-[var(--border)] bg-[var(--bg-panel)]">
         <div className="relative flex h-14 items-center justify-between gap-2 px-3.5 md:px-6">
-          <div className="flex min-w-0 items-center gap-2">
+          {/* Mobile Left: [+] New Project button */}
+          <button
+            type="button"
+            onClick={onCreateNew}
+            title="New Project"
+            aria-label="New Project"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--accent)] text-white transition-colors hover:bg-[var(--accent-hover)] active:scale-[0.98] md:hidden"
+          >
+            <Plus className="h-4 w-4" />
+          </button>
+
+          {/* Brand: centered on mobile, left on desktop */}
+          <div className="absolute left-1/2 flex -translate-x-1/2 items-center gap-1.5 md:static md:min-w-0 md:translate-x-0 md:gap-2">
             <button
               type="button"
               onClick={onBackToLanding}
@@ -605,12 +687,12 @@ export function CommunityGallery({
               </svg>
               <span className="text-base font-semibold tracking-tight">Hexel</span>
             </button>
-            <div className="hidden items-center gap-1.5 leading-none md:flex">
-              <span className="alpha-badge rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1.5 py-0.5 text-[9px] font-normal tracking-widest text-[var(--text-primary)] uppercase leading-none">
+            <div className="flex items-center gap-1.5 leading-none">
+              <span className="alpha-badge hidden rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1.5 py-0.5 text-[9px] font-normal tracking-widest text-[var(--text-primary)] uppercase leading-none sm:inline-block">
                 Alpha
               </span>
               <span className="text-[10px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
-                1.4.3
+                <span className="md:hidden">v</span>1.4.3
               </span>
             </div>
           </div>
@@ -688,7 +770,7 @@ export function CommunityGallery({
               <button
                 type="button"
                 onClick={onOpenProfile}
-                className="inline-flex h-9 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-1.5 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] md:py-1 md:pr-2.5 md:pl-1.5"
+                className="hidden h-9 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-1.5 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] md:inline-flex md:py-1 md:pr-2.5 md:pl-1.5"
                 aria-haspopup="menu"
                 title="Open account menu"
               >
@@ -732,7 +814,7 @@ export function CommunityGallery({
               <button
                 type="button"
                 onClick={onOpenAuth}
-                className="hidden h-9 items-center rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] sm:inline-flex"
+                className="hidden h-9 items-center rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] md:inline-flex"
               >
                 Sign in
               </button>
@@ -741,28 +823,26 @@ export function CommunityGallery({
             <button
               type="button"
               onClick={onCreateNew}
-              className="flex h-9 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 text-xs font-semibold text-white transition-colors hover:bg-[var(--accent-hover)] active:scale-[0.98] md:px-4"
+              className="hidden h-9 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 text-xs font-semibold text-white transition-colors hover:bg-[var(--accent-hover)] active:scale-[0.98] md:flex md:px-4"
             >
               <Plus className="h-4 w-4" />
-              <span className="hidden sm:inline">New</span>
+              <span>New</span>
             </button>
-          </div>
-        </div>
 
-        {/* Mobile Projects | Community | Minigames segmented tab row */}
-        <div className="px-3.5 pb-2.5 md:hidden">
-          <AppNavTabs
-            active="community"
-            onGoProjects={onGoProjects}
-            onGoCommunity={() => {}}
-            onGoMinigames={onGoMinigames}
-            variant="mobile"
-          />
+            <MobileHeaderMenu
+              user={user}
+              onOpenAuth={onOpenAuth}
+              onViewProfile={onOpenUserProfile}
+              onOpenFeedback={onOpenFeedback}
+              onOpenTokens={onOpenTokens}
+              onSignOut={onSignOut ?? (() => {})}
+            />
+          </div>
         </div>
       </header>
 
       {/* Body */}
-      <main className="flex-1 overflow-y-auto px-3.5 py-5 pb-12 md:px-6 md:py-8">
+      <main ref={mainRef} className="flex-1 overflow-y-auto px-3.5 py-5 pb-24 md:px-6 md:py-8 md:pb-12">
         <div className="mx-auto max-w-6xl">
           <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-baseline gap-2.5">
@@ -776,55 +856,81 @@ export function CommunityGallery({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-              {/* Collapsible Search button -> expands inline on click */}
-              {searchOpen || searchQuery ? (
-                <div className="relative flex items-center">
-                  <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" />
-                  <input
-                    ref={searchInputRef}
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Escape' && !searchQuery) {
+            <div className="relative flex flex-nowrap items-center gap-1.5 sm:gap-2">
+              {/* Mobile Search icon button (toggles dropdown overlay below) */}
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchOpen((prev) => {
+                    const next = !prev
+                    if (next) {
+                      window.requestAnimationFrame(() => searchInputRef.current?.focus())
+                    }
+                    return next
+                  })
+                }}
+                title="Search posts"
+                aria-label="Search posts"
+                aria-expanded={searchOpen}
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors sm:hidden ${
+                  searchOpen || searchQuery
+                    ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]'
+                    : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {searchOpen ? <X className="h-3.5 w-3.5" /> : <Search className="h-3.5 w-3.5" />}
+              </button>
+
+              {/* Desktop inline collapsible Search button */}
+              <div className="hidden sm:block">
+                {searchOpen || searchQuery ? (
+                  <div className="relative flex items-center">
+                    <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape' && !searchQuery) {
+                          setSearchOpen(false)
+                        }
+                      }}
+                      placeholder="Search posts…"
+                      autoFocus={searchOpen && !searchQuery}
+                      className="h-8 w-52 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-panel)] pr-7 pl-8 text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:border-[var(--accent)]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery('')
                         setSearchOpen(false)
-                      }
-                    }}
-                    placeholder="Search posts…"
-                    className="h-8 w-44 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-panel)] pr-7 pl-8 text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] sm:w-52"
-                  />
+                      }}
+                      aria-label="Close search"
+                      className="absolute right-1.5 flex h-5 w-5 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ) : (
                   <button
                     type="button"
-                    onClick={() => {
-                      setSearchQuery('')
-                      setSearchOpen(false)
-                    }}
-                    aria-label="Close search"
-                    className="absolute right-1.5 flex h-5 w-5 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                    onClick={() => setSearchOpen(true)}
+                    title="Search posts"
+                    aria-label="Search posts"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                   >
-                    <X className="h-3 w-3" />
+                    <Search className="h-3.5 w-3.5" />
                   </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchOpen(true)
-                    window.requestAnimationFrame(() => searchInputRef.current?.focus())
-                  }}
-                  title="Search posts"
-                  aria-label="Search posts"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-                >
-                  <Search className="h-3.5 w-3.5" />
-                </button>
-              )}
+                )}
+              </div>
 
               <GlideSelect<ModeFilter>
                 value={modeFilter}
                 ariaLabel="Filter by category"
-                className="w-40"
+                className="min-w-0 flex-1 sm:w-40 sm:flex-none"
+                triggerClassName="!gap-1 !px-2 !text-[10px] sm:!gap-2 sm:!px-2.5 sm:!text-xs"
+                menuAlign="left"
+                menuClassName="w-44"
                 options={[
                   { value: 'all', label: 'All categories' },
                   { value: 'pixel', label: 'Pixel Art' },
@@ -839,8 +945,10 @@ export function CommunityGallery({
               <GlideSelect
                 value={authorFilter}
                 ariaLabel="Filter by creator"
-                className="w-40"
-                menuClassName="w-60"
+                className="min-w-0 flex-1 sm:w-40 sm:flex-none"
+                triggerClassName="!gap-1 !px-2 !text-[10px] sm:!gap-2 sm:!px-2.5 sm:!text-xs"
+                menuAlign="left"
+                menuClassName="w-56 -left-16 sm:left-auto sm:right-0 sm:w-60"
                 searchable
                 searchPlaceholder="Search creators…"
                 mutualsOnlyByDefault
@@ -851,7 +959,10 @@ export function CommunityGallery({
               <GlideSelect<SortMode>
                 value={sortMode}
                 ariaLabel="Sort posts"
-                className="w-36"
+                className="min-w-0 flex-1 sm:w-36 sm:flex-none"
+                triggerClassName="!gap-1 !px-2 !text-[10px] sm:!gap-2 sm:!px-2.5 sm:!text-xs"
+                menuAlign="right"
+                menuClassName="w-36"
                 options={[
                   { value: 'newest', label: 'Newest' },
                   { value: 'oldest', label: 'Oldest' },
@@ -929,6 +1040,39 @@ export function CommunityGallery({
                   </div>
                 )}
               </div>
+
+              {/* Mobile floating search dropdown over content */}
+              {searchOpen && (
+                <div className="animate-modal-pop-in absolute top-full right-0 left-0 z-40 mt-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-2 shadow-2xl sm:hidden">
+                  <div className="relative flex items-center">
+                    <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" />
+                    <input
+                      ref={searchInputRef}
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          setSearchOpen(false)
+                        }
+                      }}
+                      placeholder="Search posts or creators…"
+                      className="h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] pr-8 pl-8 text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:border-[var(--accent)]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery('')
+                        setSearchOpen(false)
+                      }}
+                      aria-label="Close search"
+                      className="absolute right-1.5 flex h-6 w-6 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -1169,7 +1313,7 @@ export function CommunityGallery({
               })}
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
               {filteredPosts.map((post, index) => {
                 const isDrawing = post.studioMode === 'drawing' || post.studioMode === 'animation'
                 const isAnimated =
@@ -1194,6 +1338,10 @@ export function CommunityGallery({
                   <article
                     key={post.id}
                     onClick={() => setSelectedPost(post)}
+                    onMouseEnter={() => setHoveredGridPostId(post.id)}
+                    onMouseLeave={() =>
+                      setHoveredGridPostId((prev) => (prev === post.id ? null : prev))
+                    }
                     style={{ animationDelay: `${Math.min(index * 40, 320)}ms` }}
                     className="animate-card-stagger-in group flex cursor-pointer flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] transition-colors hover:border-[var(--accent)]/60"
                   >
@@ -1234,11 +1382,13 @@ export function CommunityGallery({
                       )}
                     </div>
 
-                    <div className="border-t border-[var(--border)] px-3.5 py-3">
+                    <div className="border-t border-[var(--border)] px-2.5 py-2 sm:px-3.5 sm:py-3">
                       <div className="flex items-center justify-between gap-2">
-                        <div className="min-w-0 truncate text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
-                          {post.title}
-                        </div>
+                        <GridHoverTitle
+                          text={post.title}
+                          active={hoveredGridPostId === post.id}
+                          className="text-[12px] font-semibold tracking-[-0.01em] text-[var(--text-primary)] sm:text-[13px]"
+                        />
                         <div
                           onClick={(e) => e.stopPropagation()}
                           className="shrink-0"
@@ -1251,13 +1401,14 @@ export function CommunityGallery({
                           }
                         >
                           <PulseHeart
+                            className="pulse-heart--bare"
                             liked={liked}
                             count={post.likeCount}
-                            size={15}
+                            size={19}
                             corner={10}
                             likedColor="#ff4d6d"
                             idleColor="var(--text-secondary)"
-                            pillColor="var(--bg-surface)"
+                            pillColor="transparent"
                             textColor="var(--text-primary)"
                             label={`Heart ${post.title}`}
                             onChange={() => {
@@ -1267,7 +1418,7 @@ export function CommunityGallery({
                         </div>
                       </div>
 
-                      <div className="mt-2.5 flex items-center gap-2.5">
+                      <div className="mt-1.5 flex items-center gap-2 sm:mt-2.5 sm:gap-2.5">
                         <button
                           type="button"
                           onClick={(e) => {
@@ -1393,6 +1544,21 @@ export function CommunityGallery({
                   )}
                 </div>
                 <div className="absolute top-3 right-3 flex items-center gap-1.5">
+                  {isSignedIn && user && (
+                    <button
+                      type="button"
+                      onClick={() => setShareChatOpen((v) => !v)}
+                      className={`flex h-8 w-8 items-center justify-center rounded-lg text-white transition-colors ${
+                        shareChatOpen
+                          ? 'bg-[var(--accent)] hover:bg-[var(--accent-hover)]'
+                          : 'bg-black/65 hover:bg-black/85'
+                      }`}
+                      title="Share post to Hexel Chat"
+                      aria-label="Share post to Hexel Chat"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -1421,6 +1587,102 @@ export function CommunityGallery({
                     <Maximize2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
+
+                {/* Inline Share to Hexel Chat creator picker */}
+                {shareChatOpen && isSignedIn && user && (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="animate-modal-pop-in absolute top-13 right-3 z-20 w-64 overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-2 shadow-2xl"
+                  >
+                    <div className="mb-1.5 flex items-center justify-between px-1">
+                      <span className="text-[11px] font-semibold text-[var(--text-primary)]">
+                        Share to Hexel Chat
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShareChatOpen(false)}
+                        className="flex h-5 w-5 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                        aria-label="Close share menu"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                    <div className="relative mb-1.5">
+                      <Search className="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-[var(--text-muted)]" />
+                      <input
+                        type="text"
+                        value={shareSearch}
+                        onChange={(e) => setShareSearch(e.target.value)}
+                        placeholder="Search creators…"
+                        className="h-7 w-full rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] pr-2 pl-6.5 text-[11px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:border-[var(--accent)]"
+                      />
+                    </div>
+                    <div className="max-h-44 space-y-0.5 overflow-y-auto">
+                      {shareLoading ? (
+                        <div className="flex items-center justify-center py-4 text-[11px] text-[var(--text-muted)]">
+                          <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                          Loading creators…
+                        </div>
+                      ) : (() => {
+                        const q = shareSearch.trim().toLowerCase()
+                        const list = q
+                          ? shareCreators.filter((c) => c.name.toLowerCase().includes(q))
+                          : shareCreators
+                        if (list.length === 0) {
+                          return (
+                            <p className="py-4 text-center text-[11px] text-[var(--text-muted)]">
+                              No creators found.
+                            </p>
+                          )
+                        }
+                        return list.map((creator) => {
+                          const sent = Boolean(sentShareUids[creator.uid])
+                          const sending = sendingShareUid === creator.uid
+                          return (
+                            <button
+                              key={creator.uid}
+                              type="button"
+                              disabled={sent || sending}
+                              onClick={() => void handleSharePostToCreator(selectedPost, creator)}
+                              className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-75"
+                            >
+                              <span className="flex min-w-0 items-center gap-2">
+                                {creator.photoURL ? (
+                                  <img
+                                    src={creator.photoURL}
+                                    alt={creator.name}
+                                    referrerPolicy="no-referrer"
+                                    className="h-6 w-6 shrink-0 rounded-full object-cover"
+                                  />
+                                ) : (
+                                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-white">
+                                    {creator.name.slice(0, 1).toUpperCase()}
+                                  </span>
+                                )}
+                                <span className="truncate text-[11px] font-medium text-[var(--text-primary)]">
+                                  {creator.name}
+                                </span>
+                              </span>
+                              {sent ? (
+                                <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold text-[#22c55e]">
+                                  <Check className="h-3 w-3" />
+                                  Sent
+                                </span>
+                              ) : sending ? (
+                                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--text-muted)]" />
+                              ) : (
+                                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[var(--accent)] px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                                  <Send className="h-2.5 w-2.5" />
+                                  Send
+                                </span>
+                              )}
+                            </button>
+                          )
+                        })
+                      })()}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="border-t border-[var(--border)] p-5">
@@ -1769,6 +2031,18 @@ export function CommunityGallery({
           </div>
         </div>
       )}
+
+      <ScrollToTopButton scrollRef={mainRef} />
+
+      {/* Mobile bottom tab bar */}
+      <AppNavTabs
+        active="community"
+        onGoProjects={onGoProjects}
+        onGoCommunity={() => {}}
+        onGoMinigames={onGoMinigames}
+        onGoProfile={() => (user && user.provider === 'google' ? onOpenUserProfile(user.uid) : onOpenAuth())}
+        variant="mobile"
+      />
     </div>
   )
 }

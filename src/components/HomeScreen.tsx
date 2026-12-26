@@ -2,10 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowRight,
   ChevronDown,
+  Cloud,
   CloudUpload,
   Copy,
   FolderOpen,
+  Grid3x3,
   HardDrive,
+  LayoutGrid,
   MessageSquare,
   Moon,
   Pencil,
@@ -23,8 +26,10 @@ import type { UserProfile } from '@/components/AuthModal'
 import { AppNavTabs } from '@/components/AppNavTabs'
 import { DailyLoginButton } from '@/components/DailyLoginModal'
 import { HexTokenBadge } from '@/components/HexTokenBadge'
+import { MobileHeaderMenu } from '@/components/MobileHeaderMenu'
 import { NotificationsBell } from '@/components/NotificationsBell'
 import { ProfileModal } from '@/components/ProfileModal'
+import { ScrollToTopButton } from '@/components/ScrollToTopButton'
 import {
   deleteProjectFromLibrary,
   duplicateProjectInLibrary,
@@ -123,13 +128,32 @@ export function HomeScreen({
   onOpenTokens,
 }: HomeScreenProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const mainRef = useRef<HTMLElement>(null)
+  const searchInputRef = useRef<HTMLInputElement>(null)
   const toastTimerRef = useRef<number | null>(null)
   const theme = useEditorStore((s) => s.theme)
   const toggleTheme = useEditorStore((s) => s.toggleTheme)
 
   const [editingId, setEditingId] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+  const [searchOpen, setSearchOpen] = useState(false)
   const [filterMode, setFilterMode] = useState<FilterMode>('all')
+  const [layoutMode, setLayoutMode] = useState<'cards' | 'grid'>(() => {
+    try {
+      return window.localStorage.getItem('hexel-projects-layout') === 'grid' ? 'grid' : 'cards'
+    } catch {
+      return 'cards'
+    }
+  })
+
+  const updateLayoutMode = (next: 'cards' | 'grid') => {
+    setLayoutMode(next)
+    try {
+      window.localStorage.setItem('hexel-projects-layout', next)
+    } catch {
+      // Ignore storage quota / privacy errors
+    }
+  }
   const [pendingDelete, setPendingDelete] = useState<ProjectSummary | null>(null)
   const [selectedProject, setSelectedProject] = useState<ProjectSummary | null>(null)
   const [modalEditingName, setModalEditingName] = useState(false)
@@ -378,7 +402,19 @@ export function HomeScreen({
       {/* Header */}
       <header className="shrink-0 border-b border-[var(--border)] bg-[var(--bg-panel)]">
         <div className="relative flex h-14 items-center justify-between gap-2 px-3.5 md:px-6">
-          <div className="flex min-w-0 items-center gap-2">
+          {/* Mobile Left: [+] New Project button */}
+          <button
+            type="button"
+            onClick={onCreateNew}
+            title="New Project"
+            aria-label="New Project"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--accent)] text-white transition-colors hover:bg-[var(--accent-hover)] active:scale-[0.98] md:hidden"
+          >
+            <Plus className="h-4 w-4" />
+          </button>
+
+          {/* Brand: centered on mobile, left on desktop */}
+          <div className="absolute left-1/2 flex -translate-x-1/2 items-center gap-1.5 md:static md:min-w-0 md:translate-x-0 md:gap-2">
             <button
               type="button"
               onClick={onBackToLanding}
@@ -405,12 +441,12 @@ export function HomeScreen({
               </svg>
               <span className="text-base font-semibold tracking-tight">Hexel</span>
             </button>
-            <div className="hidden items-center gap-1.5 leading-none md:flex">
-              <span className="alpha-badge rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1.5 py-0.5 text-[9px] font-normal tracking-widest text-[var(--text-primary)] uppercase leading-none">
+            <div className="flex items-center gap-1.5 leading-none">
+              <span className="alpha-badge hidden rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1.5 py-0.5 text-[9px] font-normal tracking-widest text-[var(--text-primary)] uppercase leading-none sm:inline-block">
                 Alpha
               </span>
               <span className="text-[10px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
-                1.4.3
+                <span className="md:hidden">v</span>1.4.3
               </span>
             </div>
           </div>
@@ -483,7 +519,7 @@ export function HomeScreen({
                   })
                   setProfileOpen((v) => !v)
                 }}
-                className="inline-flex h-9 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-1.5 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] md:py-1 md:pr-2.5 md:pl-1.5"
+                className="hidden h-9 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-1.5 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] md:inline-flex md:py-1 md:pr-2.5 md:pl-1.5"
                 aria-expanded={profileOpen}
                 aria-haspopup="menu"
                 title="Open account menu"
@@ -514,7 +550,7 @@ export function HomeScreen({
               <button
                 type="button"
                 onClick={onOpenAuth}
-                className="hidden h-9 items-center rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] sm:inline-flex"
+                className="hidden h-9 items-center rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] md:inline-flex"
               >
                 Sign in
               </button>
@@ -523,28 +559,26 @@ export function HomeScreen({
             <button
               type="button"
               onClick={onCreateNew}
-              className="flex h-9 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 text-xs font-semibold text-white transition-colors hover:bg-[var(--accent-hover)] active:scale-[0.98] md:px-4"
+              className="hidden h-9 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 text-xs font-semibold text-white transition-colors hover:bg-[var(--accent-hover)] active:scale-[0.98] md:flex md:px-4"
             >
               <Plus className="h-4 w-4" />
-              <span className="hidden sm:inline">New</span>
+              <span>New</span>
             </button>
-          </div>
-        </div>
 
-        {/* Mobile Projects | Community | Minigames segmented tab row */}
-        <div className="px-3.5 pb-2.5 md:hidden">
-          <AppNavTabs
-            active="projects"
-            onGoProjects={() => {}}
-            onGoCommunity={onGoCommunity}
-            onGoMinigames={onGoMinigames}
-            variant="mobile"
-          />
+            <MobileHeaderMenu
+              user={user}
+              onOpenAuth={onOpenAuth}
+              onViewProfile={onOpenUserProfile}
+              onOpenFeedback={onOpenFeedback}
+              onOpenTokens={onOpenTokens}
+              onSignOut={onSignOut}
+            />
+          </div>
         </div>
       </header>
 
       {/* Gallery body */}
-      <main className="flex-1 overflow-y-auto px-3.5 py-5 pb-12 md:px-6 md:py-8">
+      <main ref={mainRef} className="flex-1 overflow-y-auto px-3.5 py-5 pb-24 md:px-6 md:py-8 md:pb-12">
         <div className="mx-auto max-w-6xl">
           {isSignedIn && visibleSharedRooms.length > 0 && (
             <section className="mb-6">
@@ -701,30 +735,69 @@ export function HomeScreen({
             </section>
           )}
 
-          <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-lg font-semibold tracking-tight text-[var(--text-primary)]">
-                Recent projects
-              </h1>
-              <span className="rounded bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium tabular-nums text-[var(--text-secondary)]">
-                {projects.length} project{projects.length === 1 ? '' : 's'}
-              </span>
-              <span className="text-xs text-[var(--text-muted)]">
-                {user && user.provider === 'google'
-                  ? 'Synced to your Google account'
-                  : 'Saved automatically in your browser'}
-              </span>
+          <div className="mb-4 flex flex-col gap-2.5 sm:mb-5 sm:gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex items-center justify-between gap-2 sm:justify-start sm:gap-2.5">
+              <div className="flex items-center gap-2">
+                <h1 className="text-lg font-semibold tracking-tight text-[var(--text-primary)]">
+                  Recent projects
+                </h1>
+                <span className="rounded bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium tabular-nums text-[var(--text-secondary)]">
+                  {projects.length}
+                  <span className="hidden sm:inline"> project{projects.length === 1 ? '' : 's'}</span>
+                </span>
+              </div>
+
+              {isSignedIn ? (
+                <span
+                  className="inline-flex shrink-0 items-center gap-1 text-[10px] font-medium text-[var(--text-muted)] sm:text-xs"
+                  title="Synced to your Google account"
+                >
+                  <Cloud className="h-3.5 w-3.5 sm:hidden" />
+                  <span className="sm:hidden">Synced</span>
+                  <span className="hidden sm:inline">Synced to your Google account</span>
+                </span>
+              ) : (
+                <span className="hidden text-xs text-[var(--text-muted)] sm:inline">
+                  Saved automatically in your browser
+                </span>
+              )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex flex-nowrap items-center gap-1.5 sm:gap-2">
+              {/* Mobile Search icon button (drops down full-width input below) */}
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchOpen((prev) => {
+                    const next = !prev
+                    if (next) {
+                      window.requestAnimationFrame(() => searchInputRef.current?.focus())
+                    }
+                    return next
+                  })
+                }}
+                title="Search projects"
+                aria-label="Search projects"
+                aria-expanded={searchOpen}
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors md:hidden ${
+                  searchOpen || searchQuery
+                    ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]'
+                    : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {searchOpen ? <X className="h-3.5 w-3.5" /> : <Search className="h-3.5 w-3.5" />}
+              </button>
+
+              {/* Import button (icon-only on mobile, labeled on md+) */}
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+                className="flex h-8 w-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] md:w-auto md:px-2.5"
                 title={`Import ${PROJECT_EXTENSION}`}
+                aria-label={`Import ${PROJECT_EXTENSION}`}
               >
                 <FolderOpen className="h-3.5 w-3.5" />
-                <span>Import</span>
+                <span className="hidden md:inline">Import</span>
               </button>
               <input
                 ref={fileInputRef}
@@ -735,14 +808,14 @@ export function HomeScreen({
               />
 
               {/* Filter pills */}
-              <div className="flex items-center gap-0.5 rounded-lg bg-[var(--bg-panel)] p-0.5 border border-[var(--border)]">
+              <div className="flex min-w-0 flex-1 items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] p-0.5 md:flex-none">
                 {(
                   [
-                    { id: 'all' as FilterMode, label: 'All', count: counts.all },
-                    { id: 'pixel' as FilterMode, label: 'Pixel Art', count: counts.pixel },
-                    { id: 'drawing' as FilterMode, label: 'Drawing', count: counts.drawing },
+                    { id: 'all' as FilterMode, label: 'All', shortLabel: 'All', count: counts.all },
+                    { id: 'pixel' as FilterMode, label: 'Pixel Art', shortLabel: 'Pixel', count: counts.pixel },
+                    { id: 'drawing' as FilterMode, label: 'Drawing', shortLabel: 'Draw', count: counts.drawing },
                     ...(isSignedIn && counts.local > 0
-                      ? [{ id: 'local' as FilterMode, label: 'Local', count: counts.local }]
+                      ? [{ id: 'local' as FilterMode, label: 'Local', shortLabel: 'Local', count: counts.local }]
                       : []),
                   ]
                 ).map((item) => {
@@ -752,28 +825,29 @@ export function HomeScreen({
                       key={item.id}
                       type="button"
                       onClick={() => setFilterMode(item.id)}
-                      className={`flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors ${
+                      className={`flex h-7 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-md px-1.5 text-[10px] font-medium transition-colors md:flex-none md:gap-1.5 md:px-2.5 md:text-xs ${
                         active
                           ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
                           : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                       }`}
                     >
-                      <span>{item.label}</span>
-                      <span className="text-[10px] tabular-nums opacity-70">{item.count}</span>
+                      <span className="md:hidden">{item.shortLabel}</span>
+                      <span className="hidden md:inline">{item.label}</span>
+                      <span className="text-[9px] tabular-nums opacity-70 md:text-[10px]">{item.count}</span>
                     </button>
                   )
                 })}
               </div>
 
-              {/* Search input */}
-              <div className="relative flex w-full items-center md:w-auto">
+              {/* Desktop inline Search input */}
+              <div className="relative hidden items-center md:flex">
                 <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search projects…"
-                  className="h-8 w-full rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] pr-7 pl-8 text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] md:w-52"
+                  className="h-8 w-52 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] pr-7 pl-8 text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:border-[var(--accent)]"
                   aria-label="Search projects"
                 />
                 {searchQuery && (
@@ -787,6 +861,76 @@ export function HomeScreen({
                   </button>
                 )}
               </div>
+
+              {/* Display mode toggle: Cards vs seamless stitched Grid */}
+              <div
+                className="flex h-8 shrink-0 items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] p-0.5"
+                role="group"
+                aria-label="Projects layout"
+              >
+                <button
+                  type="button"
+                  onClick={() => updateLayoutMode('cards')}
+                  title="Card view"
+                  aria-label="Card view"
+                  aria-pressed={layoutMode === 'cards'}
+                  className={`flex h-6.5 w-6.5 items-center justify-center rounded-md transition-colors ${
+                    layoutMode === 'cards'
+                      ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <LayoutGrid className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateLayoutMode('grid')}
+                  title="Seamless grid view"
+                  aria-label="Seamless grid view"
+                  aria-pressed={layoutMode === 'grid'}
+                  className={`flex h-6.5 w-6.5 items-center justify-center rounded-md transition-colors ${
+                    layoutMode === 'grid'
+                      ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Grid3x3 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              {/* Mobile floating search dropdown over content */}
+              {searchOpen && (
+                <div className="animate-modal-pop-in absolute top-full right-0 left-0 z-40 mt-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-2 shadow-2xl md:hidden">
+                  <div className="relative flex items-center">
+                    <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" />
+                    <input
+                      ref={searchInputRef}
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          setSearchOpen(false)
+                        }
+                      }}
+                      placeholder="Search projects…"
+                      className="h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] pr-8 pl-8 text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:border-[var(--accent)]"
+                      aria-label="Search projects"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery('')
+                        setSearchOpen(false)
+                      }}
+                      aria-label="Close search"
+                      className="absolute right-1.5 flex h-6 w-6 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -827,13 +971,116 @@ export function HomeScreen({
           )}
 
           {loading ? (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="h-52 sm:h-56 animate-pulse rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]"
-                />
-              ))}
+            layoutMode === 'grid' ? (
+              <div className="grid grid-cols-3 gap-0.5 overflow-hidden bg-[var(--bg-app)] sm:grid-cols-5 lg:grid-cols-6">
+                {Array.from({ length: 12 }).map((_, i) => (
+                  <div
+                    key={i}
+                    className="aspect-square w-full animate-pulse bg-[var(--bg-surface)]"
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div
+                    key={i}
+                    className="h-52 sm:h-56 animate-pulse rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]"
+                  />
+                ))}
+              </div>
+            )
+          ) : layoutMode === 'grid' ? (
+            <div className="grid grid-cols-3 gap-0.5 overflow-hidden bg-[var(--bg-app)] sm:grid-cols-5 lg:grid-cols-6">
+              {/* Create new square tile */}
+              <button
+                type="button"
+                onClick={onCreateNew}
+                style={{ animationDelay: '20ms' }}
+                className="animate-card-stagger-in group flex aspect-square flex-col items-center justify-center gap-1 bg-[var(--bg-panel)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--accent)]/12 hover:text-[var(--text-primary)]"
+                title="Create new project"
+              >
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--bg-surface)] transition-colors group-hover:bg-[var(--accent)] group-hover:text-white">
+                  <Plus className="h-4 w-4" />
+                </span>
+                <span className="text-[10px] font-semibold">New</span>
+              </button>
+
+              {filteredProjects.map((project, index) => {
+                const isDrawing = project.studioMode === 'drawing'
+                const paperColor =
+                  PAPER_PRESETS.find((p) => p.id === project.paperStyle)?.color ?? '#faf6ee'
+
+                return (
+                  <article
+                    key={project.id}
+                    onClick={() => {
+                      setModalEditingName(false)
+                      setSelectedProject(project)
+                    }}
+                    style={{ animationDelay: `${Math.min((index + 1) * 18, 260)}ms` }}
+                    className={`animate-card-stagger-in group relative flex aspect-square cursor-pointer items-center justify-center overflow-hidden p-1.5 ${
+                      isDrawing ? '' : 'checkerboard'
+                    }`}
+                    title={project.name}
+                  >
+                    {isDrawing && (
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-0"
+                        style={{ backgroundColor: paperColor }}
+                      />
+                    )}
+                    {project.thumbnail ? (
+                      <img
+                        src={project.thumbnail}
+                        alt={project.name}
+                        className="relative max-h-full max-w-full object-contain"
+                        style={{ imageRendering: isDrawing ? 'auto' : 'pixelated' }}
+                      />
+                    ) : (
+                      <span className="relative text-[10px] text-[var(--text-muted)]">Empty</span>
+                    )}
+
+                    {/* Always-visible tag */}
+                    <div className="pointer-events-none absolute top-1 left-1 flex items-center gap-0.5 sm:top-1.5 sm:left-1.5">
+                      <span className="rounded bg-black/70 px-1 py-0.5 text-[8px] font-semibold leading-none text-white sm:px-1.5 sm:text-[9px]">
+                        {isDrawing ? 'Drawing' : 'Pixel'}
+                      </span>
+                      {isSignedIn && project.source === 'local' && (
+                        <span className="rounded border border-white/20 bg-black/70 px-1 py-0.5 text-[7px] font-medium leading-none text-white/90 sm:text-[8px]">
+                          Local
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Hover title overlay */}
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-1.5 pt-5 opacity-0 transition-opacity duration-150 group-hover:opacity-100">
+                      <div className="truncate text-[10px] font-semibold leading-tight text-white">
+                        {project.name}
+                      </div>
+                    </div>
+                  </article>
+                )
+              })}
+
+              {filteredProjects.length === 0 && projects.length > 0 && (
+                <div className="col-span-full flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border)] py-12 text-center">
+                  <p className="text-sm font-medium text-[var(--text-primary)]">
+                    No matching projects
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('')
+                      setFilterMode('all')
+                    }}
+                    className="mt-3 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                  >
+                    Reset filters
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
@@ -1048,6 +1295,18 @@ export function HomeScreen({
         onSignOut={onSignOut}
         onNameUpdated={onNameUpdated}
         onViewPublicProfile={onOpenUserProfile}
+      />
+
+      <ScrollToTopButton scrollRef={mainRef} />
+
+      {/* Mobile bottom tab bar */}
+      <AppNavTabs
+        active="projects"
+        onGoProjects={() => {}}
+        onGoCommunity={onGoCommunity}
+        onGoMinigames={onGoMinigames}
+        onGoProfile={() => (user && user.provider === 'google' ? onOpenUserProfile(user.uid) : onOpenAuth())}
+        variant="mobile"
       />
 
       {/* Smooth project preview & actions modal before opening /editor/ */}

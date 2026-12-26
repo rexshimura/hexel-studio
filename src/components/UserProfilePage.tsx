@@ -5,13 +5,16 @@ import {
   Flame,
   FolderKanban,
   Globe,
+  Grid3x3,
   Image as ImageIcon,
+  LayoutGrid,
   Link2,
   Maximize2,
   MessageSquare,
   Moon,
   Palette,
   Pencil,
+  Plus,
   Sun,
   UserCheck,
   UserMinus,
@@ -20,14 +23,17 @@ import {
 } from 'lucide-react'
 import { updateProfile } from 'firebase/auth'
 import { AnimatedPostPreview } from '@/components/AnimatedPostPreview'
+import { AppNavTabs } from '@/components/AppNavTabs'
 import type { UserProfile } from '@/components/AuthModal'
 import { CustomizeProfileModal } from '@/components/CustomizeProfileModal'
 import { DailyLoginButton } from '@/components/DailyLoginModal'
 import { HexTokenBadge } from '@/components/HexTokenBadge'
+import { MobileHeaderMenu } from '@/components/MobileHeaderMenu'
 import { NotificationsBell } from '@/components/NotificationsBell'
 import { PostComments } from '@/components/PostComments'
 import { ProfileBackground } from '@/components/ProfileBackground'
 import PulseHeart from '@/components/PulseHeart'
+import { ScrollToTopButton } from '@/components/ScrollToTopButton'
 import {
   COMMUNITY_MODE_LABELS,
   listUserCommunityPosts,
@@ -93,6 +99,9 @@ interface UserProfilePageProps {
   user: UserProfile | null
   onGoProjects: () => void
   onGoCommunity: () => void
+  onGoMinigames?: () => void
+  onCreateNew?: () => void
+  onSignOut?: () => void
   onBackToLanding: () => void
   onOpenAuth: () => void
   onNameUpdated: (nextName: string) => void
@@ -108,6 +117,9 @@ export function UserProfilePage({
   user,
   onGoProjects,
   onGoCommunity,
+  onGoMinigames,
+  onCreateNew,
+  onSignOut,
   onBackToLanding,
   onOpenAuth,
   onNameUpdated,
@@ -129,6 +141,23 @@ export function UserProfilePage({
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(true)
   const [modeFilter, setModeFilter] = useState<'all' | CommunityPostMode>('all')
+  const [layoutMode, setLayoutMode] = useState<'cards' | 'grid'>(() => {
+    try {
+      return window.localStorage.getItem('hexel-profile-layout') === 'cards' ? 'cards' : 'grid'
+    } catch {
+      return 'grid'
+    }
+  })
+
+  const updateLayoutMode = (next: 'cards' | 'grid') => {
+    setLayoutMode(next)
+    try {
+      window.localStorage.setItem('hexel-profile-layout', next)
+    } catch {
+      // Ignore storage quota / privacy errors
+    }
+  }
+  const mainRef = useRef<HTMLElement>(null)
   const [selectedPost, setSelectedPost] = useState<CommunityPost | null>(null)
   const [expandedPost, setExpandedPost] = useState<CommunityPost | null>(null)
   const [copiedPostLink, setCopiedPostLink] = useState(false)
@@ -521,8 +550,20 @@ export function UserProfilePage({
       )}
       {/* Header matching Projects & Community */}
       <header className="relative z-30 shrink-0 border-b border-[var(--border)] bg-[var(--bg-panel)]/95 backdrop-blur-sm">
-        <div className="flex h-14 items-center justify-between gap-2 px-3.5 md:px-6">
-          <div className="flex min-w-0 items-center gap-2">
+        <div className="relative flex h-14 items-center justify-between gap-2 px-3.5 md:px-6">
+          {/* Mobile Left: [+] New Project button */}
+          <button
+            type="button"
+            onClick={onCreateNew ?? onGoProjects}
+            title="New Project"
+            aria-label="New Project"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--accent)] text-white transition-colors hover:bg-[var(--accent-hover)] active:scale-[0.98] md:hidden"
+          >
+            <Plus className="h-4 w-4" />
+          </button>
+
+          {/* Brand: centered on mobile, left on desktop */}
+          <div className="absolute left-1/2 flex -translate-x-1/2 items-center gap-1.5 md:static md:min-w-0 md:translate-x-0 md:gap-2">
             <button
               type="button"
               onClick={onBackToLanding}
@@ -548,33 +589,25 @@ export function UserProfilePage({
               </svg>
               <span className="text-base font-semibold tracking-tight">Hexel</span>
             </button>
-            <div className="hidden items-center gap-1.5 leading-none md:flex">
-              <span className="alpha-badge rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1.5 py-0.5 text-[9px] font-normal tracking-widest text-[var(--text-primary)] uppercase leading-none">
+            <div className="flex items-center gap-1.5 leading-none">
+              <span className="alpha-badge hidden rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1.5 py-0.5 text-[9px] font-normal tracking-widest text-[var(--text-primary)] uppercase leading-none sm:inline-block">
                 Alpha
               </span>
               <span className="text-[10px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
-                1.4.3
+                <span className="md:hidden">v</span>1.4.3
               </span>
             </div>
+          </div>
 
-            <div className="ml-2 hidden items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-0.5 md:flex">
-              <button
-                type="button"
-                onClick={onGoProjects}
-                className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              >
-                <FolderKanban className="h-3.5 w-3.5" />
-                <span>Projects</span>
-              </button>
-              <button
-                type="button"
-                onClick={onGoCommunity}
-                className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              >
-                <Globe className="h-3.5 w-3.5" />
-                <span>Community</span>
-              </button>
-            </div>
+          {/* Centered Projects | Community | Minigames tab switcher (desktop) */}
+          <div className="hidden md:absolute md:left-1/2 md:block md:-translate-x-1/2">
+            <AppNavTabs
+              active="community"
+              onGoProjects={onGoProjects}
+              onGoCommunity={onGoCommunity}
+              onGoMinigames={onGoMinigames ?? onGoCommunity}
+              variant="desktop"
+            />
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5 md:gap-2">
@@ -668,38 +701,25 @@ export function UserProfilePage({
             <button
               type="button"
               onClick={onOpenAuth}
-              className="h-9 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+              className="hidden h-9 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] md:inline-flex"
             >
               Sign in
             </button>
           )}
-        </div>
-        </div>
 
-        {/* Mobile Projects | Community segmented tab row */}
-        <div className="px-3.5 pb-2.5 md:hidden">
-          <div className="grid grid-cols-2 gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-0.5">
-            <button
-              type="button"
-              onClick={onGoProjects}
-              className="flex h-8 items-center justify-center gap-1.5 rounded-md text-xs font-medium text-[var(--text-secondary)]"
-            >
-              <FolderKanban className="h-3.5 w-3.5" />
-              <span>Projects</span>
-            </button>
-            <button
-              type="button"
-              onClick={onGoCommunity}
-              className="flex h-8 items-center justify-center gap-1.5 rounded-md text-xs font-medium text-[var(--text-secondary)]"
-            >
-              <Globe className="h-3.5 w-3.5" />
-              <span>Community</span>
-            </button>
-          </div>
+          <MobileHeaderMenu
+            user={user}
+            onOpenAuth={onOpenAuth}
+            onViewProfile={onOpenProfile}
+            onOpenFeedback={onOpenFeedback ?? (() => {})}
+            onOpenTokens={onOpenTokens}
+            onSignOut={onSignOut ?? (() => {})}
+          />
+        </div>
         </div>
       </header>
 
-      <main className="relative z-10 flex-1 overflow-y-auto px-3.5 py-5 pb-12 md:px-6 md:py-8">
+      <main ref={mainRef} className="relative z-10 flex-1 overflow-y-auto px-3.5 py-5 pb-24 md:px-6 md:py-8 md:pb-12">
         <div className="mx-auto max-w-6xl">
           {/* Profile header card (frosted surface keeps text razor-sharp over animated backgrounds) */}
           <div
@@ -709,7 +729,7 @@ export function UserProfilePage({
                 : 'bg-[var(--bg-panel)]/75'
             }`}
           >
-            <div className="relative h-48 w-full overflow-hidden rounded-t-2xl bg-[var(--bg-surface)] sm:h-64 md:h-72">
+            <div className="relative h-36 w-full overflow-hidden rounded-t-2xl bg-[var(--bg-surface)] sm:h-64 md:h-72">
               {loading ? (
                 <div
                   aria-label="Loading profile banner"
@@ -728,7 +748,7 @@ export function UserProfilePage({
                     src={activeBannerDef.src}
                     alt={activeBannerDef.name}
                     onLoad={() => setBannerLoaded(true)}
-                    className={`h-full w-full object-cover transition-opacity duration-300 ${
+                    className={`h-full w-full object-cover object-center transition-opacity duration-300 ${
                       bannerLoaded ? 'opacity-100' : 'opacity-0'
                     }`}
                   />
@@ -755,16 +775,54 @@ export function UserProfilePage({
                     </>
                   )}
                   <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/35 to-transparent" />
+
+                  {/* Mobile banner overlay: Streak (upper-left) & Customize / Share icons (upper-right) */}
+                  {(publicProfile?.drawStreak ?? 0) > 0 && (
+                    <span
+                      className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-black/60 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-amber-300 backdrop-blur-sm sm:hidden"
+                      title="Consecutive days drawing or creating in Hexel"
+                    >
+                      <Flame className="h-3 w-3 shrink-0" />
+                      <span>{publicProfile?.drawStreak}d</span>
+                    </span>
+                  )}
+
+                  <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 sm:hidden">
+                    {isOwnProfile && (
+                      <button
+                        type="button"
+                        onClick={() => setCustomizeOpen(true)}
+                        aria-label="Customize profile"
+                        title="Customize profile"
+                        className="flex h-8 w-8 items-center justify-center rounded-lg bg-black/60 text-white backdrop-blur-sm transition-colors active:bg-black/80"
+                      >
+                        <Palette className="h-4 w-4" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleCopyProfileLink}
+                      aria-label="Share profile"
+                      title="Share profile"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg bg-black/60 text-white backdrop-blur-sm transition-colors active:bg-black/80"
+                    >
+                      {copiedLink ? (
+                        <Check className="h-4 w-4 text-[#4ade80]" />
+                      ) : (
+                        <Link2 className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
                 </>
               )}
             </div>
 
-            <div className="flex flex-col gap-4 px-4 pb-5 pt-3 sm:flex-row sm:items-start sm:justify-between sm:px-6">
-              <div className="flex min-w-0 flex-1 items-start gap-5">
+            <div className="flex flex-col gap-3 px-4 pb-4 pt-2.5 sm:flex-row sm:items-start sm:justify-between sm:gap-4 sm:px-6 sm:pb-5 sm:pt-3">
+              <div className="flex min-w-0 flex-1 items-start gap-3.5 sm:gap-5">
                 {/* Avatar with optional custom border frame (only avatar overlaps banner edge) */}
                 <div
-                  className={`relative h-24 w-24 shrink-0 sm:h-28 sm:w-28 ${
-                    activeBannerDef ? '-mt-8 sm:-mt-10' : ''
+                  className={`relative h-[72px] w-[72px] shrink-0 sm:h-28 sm:w-28 ${
+                    activeBannerDef ? '-mt-7 sm:-mt-10' : ''
                   }`}
                 >
                   {displayPhoto && !avatarFailed ? (
@@ -835,14 +893,14 @@ export function UserProfilePage({
                       </button>
                     </div>
                   ) : (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                      <h1 className="text-base font-bold tracking-tight text-[var(--text-primary)] sm:text-2xl">
                         {displayName}
                       </h1>
                       {loading ? (
-                        <div className="inline-flex items-center gap-1.5" aria-label="Loading badges">
-                          <span className="h-[18px] w-16 animate-pulse rounded bg-[var(--bg-surface)]" />
-                          <span className="h-[18px] w-12 animate-pulse rounded bg-[var(--bg-surface)]" />
+                        <div className="inline-flex items-center gap-1" aria-label="Loading badges">
+                          <span className="h-[16px] w-12 animate-pulse rounded bg-[var(--bg-surface)] sm:h-[18px] sm:w-16" />
+                          <span className="h-[16px] w-10 animate-pulse rounded bg-[var(--bg-surface)] sm:h-[18px] sm:w-12" />
                         </div>
                       ) : (
                         <>
@@ -850,9 +908,10 @@ export function UserProfilePage({
                         <div className="group/badge relative inline-flex">
                           <span
                             tabIndex={0}
-                            className="dev-badge cursor-default rounded border px-1.5 py-0.5 text-[9px] font-semibold tracking-widest uppercase leading-none outline-none"
+                            className="dev-badge cursor-default rounded border px-1 py-0.5 text-[7px] font-semibold tracking-wider uppercase leading-none outline-none sm:px-1.5 sm:text-[9px] sm:tracking-widest"
                           >
-                            Developer
+                            <span className="sm:hidden">Dev</span>
+                            <span className="hidden sm:inline">Developer</span>
                           </span>
                           <div
                             role="tooltip"
@@ -876,7 +935,7 @@ export function UserProfilePage({
                         <div className="group/badge relative inline-flex">
                           <span
                             tabIndex={0}
-                            className="alpha-badge cursor-default rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1.5 py-0.5 text-[9px] font-medium tracking-widest text-[var(--text-primary)] uppercase leading-none outline-none"
+                            className="alpha-badge cursor-default rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1 py-0.5 text-[7px] font-medium tracking-wider text-[var(--text-primary)] uppercase leading-none outline-none sm:px-1.5 sm:text-[9px] sm:tracking-widest"
                           >
                             Alpha
                           </span>
@@ -922,22 +981,22 @@ export function UserProfilePage({
                     </div>
                   )}
 
-                  {/* Inline Facebook-style stats */}
-                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-[var(--text-secondary)]">
-                    <span className="tabular-nums">
+                  {/* Inline stats (posts & likes move beside Published works on mobile) */}
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--text-secondary)] sm:text-[13px]">
+                    <span className="hidden tabular-nums sm:inline">
                       <strong className="font-semibold text-[var(--text-primary)]">
                         <AnimatedCount value={loading ? 0 : posts.length} />
                       </strong>{' '}
                       {posts.length === 1 ? 'post' : 'posts'}
                     </span>
-                    <span className="text-[var(--text-muted)]">·</span>
-                    <span className="tabular-nums">
+                    <span className="hidden text-[var(--text-muted)] sm:inline">·</span>
+                    <span className="hidden tabular-nums sm:inline">
                       <strong className="font-semibold text-[var(--text-primary)]">
                         <AnimatedCount value={loading ? 0 : totalHearts} />
                       </strong>{' '}
                       {totalHearts === 1 ? 'like' : 'likes'}
                     </span>
-                    <span className="text-[var(--text-muted)]">·</span>
+                    <span className="hidden text-[var(--text-muted)] sm:inline">·</span>
                     <button
                       type="button"
                       onClick={() => setListModal('followers')}
@@ -999,8 +1058,8 @@ export function UserProfilePage({
                         </div>
                       </div>
                     ) : displayBio ? (
-                      <div className="group flex items-start gap-1.5">
-                        <p className="whitespace-pre-wrap text-xs leading-relaxed text-[var(--text-secondary)]">
+                      <div className="group flex items-center gap-1.5">
+                        <p className="truncate text-[11px] leading-snug text-[var(--text-secondary)] sm:whitespace-pre-wrap sm:text-xs sm:leading-relaxed">
                           {displayBio}
                         </p>
                         {isOwnProfile && (
@@ -1035,8 +1094,8 @@ export function UserProfilePage({
                 </div>
               </div>
 
-              {/* Action buttons + Streak pill */}
-              <div className="flex shrink-0 flex-col items-start gap-2 sm:items-end">
+              {/* Action buttons + Streak pill (desktop; mobile renders on banner overlay except Follow) */}
+              <div className={`${isOwnProfile ? 'hidden sm:flex' : 'flex'} shrink-0 flex-col items-start gap-2 sm:items-end`}>
                 <div className="flex items-center gap-2">
                 {isOwnProfile && (
                   <button
@@ -1093,7 +1152,7 @@ export function UserProfilePage({
                 <button
                   type="button"
                   onClick={handleCopyProfileLink}
-                  className="flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+                  className="hidden h-9 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] sm:flex"
                 >
                   {copiedLink ? (
                     <Check className="h-3.5 w-3.5 text-[#22c55e]" />
@@ -1106,7 +1165,7 @@ export function UserProfilePage({
 
                 {!loading && (publicProfile?.drawStreak ?? 0) > 0 && (
                   <span
-                    className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold tabular-nums text-amber-600 dark:text-amber-400"
+                    className="hidden items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold tabular-nums text-amber-600 dark:text-amber-400 sm:inline-flex"
                     title="Consecutive days drawing or creating in Hexel"
                   >
                     <Flame className="h-3 w-3 shrink-0" />
@@ -1118,46 +1177,100 @@ export function UserProfilePage({
           </div>
 
           {/* Filter pills */}
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            <h2
-              className={`text-sm font-semibold text-[var(--text-primary)] ${
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 sm:mb-5 sm:gap-3">
+            <div
+              className={`flex items-center gap-2 ${
                 !loading && publicProfile?.background
                   ? 'rounded-lg border border-[var(--border)] bg-[var(--bg-panel)]/90 px-3 py-1.5 backdrop-blur-md'
                   : ''
               }`}
             >
-              Published works
-            </h2>
-            <div className="flex items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] p-0.5">
-              {(['all', 'pixel', 'sprite', 'drawing', 'animation'] as const).map((m) => (
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                Published works
+              </h2>
+              <span className="text-[11px] tabular-nums text-[var(--text-muted)] sm:hidden">
+                {loading ? '—' : `${posts.length} ${posts.length === 1 ? 'post' : 'posts'} · ${totalHearts} ${totalHearts === 1 ? 'like' : 'likes'}`}
+              </span>
+            </div>
+            <div className="flex max-w-full items-center gap-2">
+              <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] p-0.5 sm:flex-none">
+                {(['all', 'pixel', 'sprite', 'drawing', 'animation'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setModeFilter(m)}
+                    className={`h-7 shrink-0 whitespace-nowrap rounded-md px-2 text-[11px] font-medium transition-colors sm:px-2.5 sm:text-xs ${
+                      modeFilter === m
+                        ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {m === 'all' ? 'All' : COMMUNITY_MODE_LABELS[m]}
+                  </button>
+                ))}
+              </div>
+
+              {/* Cards / Seamless grid toggle */}
+              <div
+                className="flex h-8 shrink-0 items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] p-0.5"
+                role="group"
+                aria-label="Published works layout"
+              >
                 <button
-                  key={m}
                   type="button"
-                  onClick={() => setModeFilter(m)}
-                  className={`h-7 rounded-md px-2.5 text-xs font-medium transition-colors ${
-                    modeFilter === m
+                  onClick={() => updateLayoutMode('cards')}
+                  title="Card view"
+                  aria-label="Card view"
+                  aria-pressed={layoutMode === 'cards'}
+                  className={`flex h-6.5 w-6.5 items-center justify-center rounded-md transition-colors ${
+                    layoutMode === 'cards'
                       ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  {m === 'all' ? 'All' : COMMUNITY_MODE_LABELS[m]}
+                  <LayoutGrid className="h-3.5 w-3.5" />
                 </button>
-              ))}
+                <button
+                  type="button"
+                  onClick={() => updateLayoutMode('grid')}
+                  title="Seamless grid view"
+                  aria-label="Seamless grid view"
+                  aria-pressed={layoutMode === 'grid'}
+                  className={`flex h-6.5 w-6.5 items-center justify-center rounded-md transition-colors ${
+                    layoutMode === 'grid'
+                      ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Grid3x3 className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
           </div>
 
           {loading ? (
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="animate-pulse overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]"
-                >
-                  <div className="aspect-square w-full bg-[var(--bg-surface)]" />
-                  <div className="h-16" />
-                </div>
-              ))}
-            </div>
+            layoutMode === 'grid' ? (
+              <div className="grid grid-cols-3 gap-0.5 overflow-hidden bg-[var(--bg-app)] sm:grid-cols-5 lg:grid-cols-6">
+                {Array.from({ length: 9 }).map((_, i) => (
+                  <div
+                    key={i}
+                    className="aspect-square w-full animate-pulse bg-[var(--bg-surface)]"
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div
+                    key={i}
+                    className="animate-pulse overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]"
+                  >
+                    <div className="aspect-square w-full bg-[var(--bg-surface)]" />
+                    <div className="h-16" />
+                  </div>
+                ))}
+              </div>
+            )
           ) : filteredPosts.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/90 px-6 py-16 text-center backdrop-blur-md">
               <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-muted)]">
@@ -1207,8 +1320,55 @@ export function UserProfilePage({
                 )}
               </div>
             </div>
+          ) : layoutMode === 'grid' ? (
+            <div className="grid grid-cols-3 gap-0.5 overflow-hidden bg-[var(--bg-app)] sm:grid-cols-5 lg:grid-cols-6">
+              {filteredPosts.map((post, index) => {
+                const isDrawing = post.studioMode === 'drawing' || post.studioMode === 'animation'
+                const isAnimated =
+                  post.studioMode === 'sprite' ||
+                  post.studioMode === 'animation' ||
+                  (post.frameThumbnails?.length ?? 0) > 1
+                const isSquiggly =
+                  post.studioMode === 'drawing' && (post.frameThumbnails?.length ?? 0) > 1
+
+                return (
+                  <article
+                    key={post.id}
+                    onClick={() => setSelectedPost(post)}
+                    style={{ animationDelay: `${Math.min(index * 18, 260)}ms` }}
+                    className="animate-card-stagger-in group relative aspect-square cursor-pointer overflow-hidden bg-[var(--bg-surface)]"
+                  >
+                    <AnimatedPostPreview
+                      thumbnail={post.thumbnail}
+                      frameThumbnails={post.frameThumbnails}
+                      fps={post.fps}
+                      animate={isAnimated}
+                      isDrawing={isDrawing}
+                      paperStyle={post.paperStyle}
+                      alt={post.title}
+                      className="h-full w-full"
+                    />
+                    <div className="pointer-events-none absolute top-1 left-1 flex flex-wrap items-center gap-0.5 sm:top-1.5 sm:left-1.5 sm:gap-1">
+                      <span className="rounded bg-black/70 px-1 py-0.5 text-[8px] font-semibold leading-none text-white sm:px-1.5 sm:text-[9px]">
+                        {COMMUNITY_MODE_LABELS[post.studioMode]}
+                      </span>
+                      {isSquiggly && (
+                        <span className="animate-squiggle-tag rounded bg-[var(--accent)] px-1 py-0.5 text-[8px] font-semibold leading-none text-white shadow-sm sm:px-1.5 sm:text-[9px]">
+                          Squiggly
+                        </span>
+                      )}
+                    </div>
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-1.5 pt-5 opacity-0 transition-opacity duration-150 group-hover:opacity-100">
+                      <div className="truncate text-[10px] font-semibold leading-tight text-white">
+                        {post.title}
+                      </div>
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
           ) : (
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
               {filteredPosts.map((post, index) => {
                 const isDrawing = post.studioMode === 'drawing' || post.studioMode === 'animation'
                 const isAnimated =
@@ -1240,9 +1400,9 @@ export function UserProfilePage({
                       </span>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] p-3">
+                    <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] px-2.5 py-2 sm:p-3">
                       <div className="min-w-0">
-                        <div className="truncate text-sm font-medium text-[var(--text-primary)]">
+                        <div className="truncate text-xs font-medium text-[var(--text-primary)] sm:text-sm">
                           {post.title}
                         </div>
                         <div className="mt-0.5 text-[10px] tabular-nums text-[var(--text-muted)]">
@@ -1251,13 +1411,14 @@ export function UserProfilePage({
                       </div>
                       <div onClick={(e) => e.stopPropagation()} className="shrink-0">
                         <PulseHeart
+                          className="pulse-heart--bare"
                           liked={liked}
                           count={post.likeCount}
-                          size={16}
+                          size={19}
                           corner={10}
                           likedColor="#ff4d6d"
                           idleColor="var(--text-secondary)"
-                          pillColor="var(--bg-surface)"
+                          pillColor="transparent"
                           textColor="var(--text-primary)"
                           label={`Heart ${post.title}`}
                           onChange={() => {
@@ -1583,6 +1744,17 @@ export function UserProfilePage({
         currentBackground={publicProfile?.background || ''}
         onClose={() => setCustomizeOpen(false)}
         onSave={handleSaveCosmetics}
+      />
+      <ScrollToTopButton scrollRef={mainRef} />
+
+      {/* Mobile bottom tab bar */}
+      <AppNavTabs
+        active={isOwnProfile ? 'profile' : 'community'}
+        onGoProjects={onGoProjects}
+        onGoCommunity={onGoCommunity}
+        onGoMinigames={onGoMinigames ?? onGoCommunity}
+        onGoProfile={() => (user && user.provider === 'google' ? onOpenProfile(user.uid) : onOpenAuth())}
+        variant="mobile"
       />
     </div>
   )

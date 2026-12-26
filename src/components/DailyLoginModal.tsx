@@ -85,6 +85,12 @@ export function DailyLoginButton({ uid }: DailyLoginButtonProps) {
   }, [uid])
 
   useEffect(() => {
+    const onExternalOpen = () => setOpen(true)
+    window.addEventListener('hexel:open-daily-login', onExternalOpen)
+    return () => window.removeEventListener('hexel:open-daily-login', onExternalOpen)
+  }, [])
+
+  useEffect(() => {
     if (!open || !uid) return
     const unsub = subscribeToPublicProfile(uid, setProfile)
     return () => unsub?.()
@@ -278,7 +284,7 @@ export function DailyLoginButton({ uid }: DailyLoginButtonProps) {
           }
           setOpen(true)
         }}
-        className="relative flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+        className="relative hidden h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:flex"
         title={canClaim ? `Claim daily reward (+${todayReward} Hex)` : 'Daily Login Rewards'}
         aria-label="Daily Login Rewards"
       >

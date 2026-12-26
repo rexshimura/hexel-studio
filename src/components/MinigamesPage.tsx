@@ -11,6 +11,7 @@ import type { UserProfile } from '@/components/AuthModal'
 import { AppNavTabs } from '@/components/AppNavTabs'
 import { DailyLoginButton } from '@/components/DailyLoginModal'
 import { HexTokenBadge } from '@/components/HexTokenBadge'
+import { MobileHeaderMenu } from '@/components/MobileHeaderMenu'
 import { NotificationsBell } from '@/components/NotificationsBell'
 import { ProfileModal } from '@/components/ProfileModal'
 import { useEditorStore } from '@/store/useEditorStore'
@@ -69,8 +70,19 @@ export function MinigamesPage({
       {/* Header */}
       <header className="shrink-0 border-b border-[var(--border)] bg-[var(--bg-panel)]">
         <div className="relative flex h-14 items-center justify-between gap-2 px-3.5 md:px-6">
-          {/* Left: Logo + Alpha */}
-          <div className="flex min-w-0 items-center gap-2">
+          {/* Mobile Left: [+] New Project button */}
+          <button
+            type="button"
+            onClick={onCreateNew}
+            title="New Project"
+            aria-label="New Project"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--accent)] text-white transition-colors hover:bg-[var(--accent-hover)] active:scale-[0.98] md:hidden"
+          >
+            <Plus className="h-4 w-4" />
+          </button>
+
+          {/* Brand: centered on mobile, left on desktop */}
+          <div className="absolute left-1/2 flex -translate-x-1/2 items-center gap-1.5 md:static md:min-w-0 md:translate-x-0 md:gap-2">
             <button
               type="button"
               onClick={onGoLanding}
@@ -97,12 +109,12 @@ export function MinigamesPage({
               </svg>
               <span className="text-base font-semibold tracking-tight">Hexel</span>
             </button>
-            <div className="hidden items-center gap-1.5 leading-none md:flex">
-              <span className="alpha-badge rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1.5 py-0.5 text-[9px] font-normal tracking-widest text-[var(--text-primary)] uppercase leading-none">
+            <div className="flex items-center gap-1.5 leading-none">
+              <span className="alpha-badge hidden rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1.5 py-0.5 text-[9px] font-normal tracking-widest text-[var(--text-primary)] uppercase leading-none sm:inline-block">
                 Alpha
               </span>
               <span className="text-[10px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
-                1.4.3
+                <span className="md:hidden">v</span>1.4.3
               </span>
             </div>
           </div>
@@ -176,7 +188,7 @@ export function MinigamesPage({
                   })
                   setProfileOpen((v) => !v)
                 }}
-                className="inline-flex h-9 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-1.5 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] md:py-1 md:pr-2.5 md:pl-1.5"
+                className="hidden h-9 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-1.5 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] md:inline-flex md:py-1 md:pr-2.5 md:pl-1.5"
                 aria-expanded={profileOpen}
                 aria-haspopup="menu"
                 title="Open account menu"
@@ -207,7 +219,7 @@ export function MinigamesPage({
               <button
                 type="button"
                 onClick={onOpenAuth}
-                className="hidden h-9 items-center rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] sm:inline-flex"
+                className="hidden h-9 items-center rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] md:inline-flex"
               >
                 Sign in
               </button>
@@ -216,29 +228,27 @@ export function MinigamesPage({
             <button
               type="button"
               onClick={onCreateNew}
-              className="flex h-9 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 text-xs font-semibold text-white transition-colors hover:bg-[var(--accent-hover)] active:scale-[0.98] md:px-4"
+              className="hidden h-9 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 text-xs font-semibold text-white transition-colors hover:bg-[var(--accent-hover)] active:scale-[0.98] md:flex md:px-4"
             >
               <Plus className="h-4 w-4" />
-              <span className="hidden sm:inline">New</span>
+              <span>New</span>
             </button>
-          </div>
-        </div>
 
-        {/* Mobile Projects | Community | Minigames segmented tab row */}
-        <div className="px-3.5 pb-2.5 md:hidden">
-          <AppNavTabs
-            active="minigames"
-            onGoProjects={onGoProjects}
-            onGoCommunity={onGoCommunity}
-            onGoMinigames={() => {}}
-            variant="mobile"
-          />
+            <MobileHeaderMenu
+              user={user}
+              onOpenAuth={onOpenAuth}
+              onViewProfile={onOpenUserProfile}
+              onOpenFeedback={onOpenFeedback}
+              onOpenTokens={onOpenTokens}
+              onSignOut={onSignOut}
+            />
+          </div>
         </div>
       </header>
 
       {/* Body */}
-      <main className="flex flex-1 items-center justify-center overflow-y-auto px-4 py-10 md:px-6">
-        <div className="w-full max-w-xl rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] px-6 py-12 text-center sm:px-10 sm:py-14">
+      <main className="flex flex-1 items-center justify-center overflow-y-auto px-4 py-10 pb-24 md:px-6 md:pb-10">
+        <div className="w-full max-w-xl px-4 py-8 text-center sm:px-8">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-primary)]">
             <Gamepad2 className="h-6 w-6" />
           </div>
@@ -283,6 +293,16 @@ export function MinigamesPage({
         onSignOut={onSignOut}
         onNameUpdated={onNameUpdated}
         onViewPublicProfile={onOpenUserProfile}
+      />
+
+      {/* Mobile bottom tab bar */}
+      <AppNavTabs
+        active="minigames"
+        onGoProjects={onGoProjects}
+        onGoCommunity={onGoCommunity}
+        onGoMinigames={() => {}}
+        onGoProfile={() => (user && user.provider === 'google' ? onOpenUserProfile(user.uid) : onOpenAuth())}
+        variant="mobile"
       />
     </div>
   )

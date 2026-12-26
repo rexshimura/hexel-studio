@@ -18,6 +18,7 @@ interface GlideSelectProps<T extends string = string> {
   className?: string
   triggerClassName?: string
   menuClassName?: string
+  menuAlign?: 'left' | 'right'
   ariaLabel?: string
   searchable?: boolean
   searchPlaceholder?: string
@@ -33,6 +34,7 @@ export function GlideSelect<T extends string = string>({
   className = '',
   triggerClassName = '',
   menuClassName = '',
+  menuAlign = 'right',
   ariaLabel,
   searchable = false,
   searchPlaceholder = 'Search…',
@@ -170,7 +172,11 @@ export function GlideSelect<T extends string = string>({
       {open && (
         <div
           role="listbox"
-          className={`absolute top-full right-0 z-50 mt-1.5 overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-2xl ${menuClassName || 'left-0 min-w-full'}`}
+          className={`absolute top-full z-50 mt-1.5 overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-2xl ${
+            menuClassName
+              ? `${menuAlign === 'left' ? 'left-0' : 'right-0'} ${menuClassName}`
+              : 'left-0 right-0 min-w-full'
+          }`}
         >
           {searchable && (
             <div className="border-b border-[var(--border)] p-1.5">

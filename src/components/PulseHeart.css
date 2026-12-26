@@ -69,6 +69,17 @@
   padding-inline-end: calc(var(--ph-size) * 0.3);
 }
 
+.pulse-heart--bare .pulse-heart__pill {
+  gap: 5px;
+  padding: 2px 0;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.pulse-heart--bare[data-liked='true'] .pulse-heart__pill {
+  background: transparent !important;
+}
+
 .pulse-heart__heart {
   display: block;
   width: var(--ph-size);

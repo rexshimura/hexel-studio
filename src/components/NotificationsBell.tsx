@@ -113,6 +113,12 @@ export function NotificationsBell({
   }, [])
 
   useEffect(() => {
+    const onExternalOpen = () => setOpen(true)
+    window.addEventListener('hexel:open-notifications', onExternalOpen)
+    return () => window.removeEventListener('hexel:open-notifications', onExternalOpen)
+  }, [])
+
+  useEffect(() => {
     const timers = toastTimersRef.current
     const unsub = subscribeToMyNotifications(uid, (list, newlyAdded) => {
       setItems(list)
@@ -322,7 +328,7 @@ export function NotificationsBell({
           setOpen(next)
           if (next) void load()
         }}
-        className={`relative flex h-9 w-9 items-center justify-center rounded-lg border transition-colors ${
+        className={`relative hidden h-9 w-9 items-center justify-center rounded-lg border transition-colors md:flex ${
           open
             ? 'border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--text-primary)]'
             : 'border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'

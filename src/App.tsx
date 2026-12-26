@@ -898,6 +898,12 @@ export default function App() {
             user={user}
             onGoProjects={() => goProjects()}
             onGoCommunity={() => goCommunity()}
+            onGoMinigames={() => goMinigames()}
+            onCreateNew={() => {
+              goProjects()
+              useEditorStore.getState().setNewCanvasOpen(true)
+            }}
+            onSignOut={() => void handleSignOut()}
             onBackToLanding={() => goLanding()}
             onOpenAuth={() => setAuthModal({ open: true, mode: 'signin', reason: null })}
             onNameUpdated={handleNameUpdated}
@@ -1027,6 +1033,7 @@ export default function App() {
             onOpenUserProfile={(uid) => goUserProfile(uid)}
             onOpenFeedback={() => setFeedbackOpen(true)}
             onOpenTokens={() => goTokens()}
+            onSignOut={() => void handleSignOut()}
             onCreateNew={() => {
               goProjects()
               useEditorStore.getState().setNewCanvasOpen(true)
