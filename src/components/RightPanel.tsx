@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { PanelLeft, PanelRight, Plus, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, PanelLeft, PanelRight, Plus, X } from 'lucide-react'
 import { spriteEngine } from '@/engine/spriteEngine'
 import { useEditorStore } from '@/store/useEditorStore'
 import { PAPER_PRESETS } from '@/types'
@@ -105,6 +105,8 @@ export function RightPanel() {
   const paperStyle = useEditorStore((s) => s.paperStyle)
   const panelSide = useEditorStore((s) => s.panelSide)
   const togglePanelSide = useEditorStore((s) => s.togglePanelSide)
+  const toolPanelCollapsed = useEditorStore((s) => s.toolPanelCollapsed)
+  const toggleToolPanelCollapsed = useEditorStore((s) => s.toggleToolPanelCollapsed)
   const color = useEditorStore((s) => s.color)
   const palette = useEditorStore((s) => s.palette)
   const savedPalette = useEditorStore((s) => s.savedPalette)
@@ -234,12 +236,51 @@ export function RightPanel() {
 
   return (
     <aside
-      className={`flex w-64 shrink-0 flex-col bg-[var(--bg-panel)] select-none overflow-y-auto ${
+      className={`relative flex shrink-0 flex-col overflow-hidden bg-[var(--bg-panel)] select-none transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        toolPanelCollapsed ? 'w-9' : 'w-64'
+      } ${
         panelSide === 'left'
           ? 'border-r border-[var(--border)]'
           : 'border-l border-[var(--border)]'
       }`}
     >
+      {/* Collapsed slim vertical rail */}
+      <button
+        type="button"
+        onClick={toggleToolPanelCollapsed}
+        tabIndex={toolPanelCollapsed ? 0 : -1}
+        aria-hidden={!toolPanelCollapsed}
+        className={`absolute inset-y-0 left-0 z-10 flex w-9 flex-col items-center gap-3 py-3 text-[var(--text-secondary)] transition-all duration-200 ease-out hover:text-[var(--text-primary)] ${
+          toolPanelCollapsed
+            ? 'opacity-100 delay-75'
+            : 'pointer-events-none opacity-0'
+        }`}
+        title="Expand tool & adjust panel"
+        aria-label="Expand tool & adjust panel"
+      >
+        <span className="flex h-6 w-6 items-center justify-center rounded-md hover:bg-[var(--bg-hover)]">
+          {panelSide === 'right' ? (
+            <ChevronLeft className="h-3.5 w-3.5" />
+          ) : (
+            <ChevronRight className="h-3.5 w-3.5" />
+          )}
+        </span>
+        <span className="flex flex-1 items-center text-[10px] font-semibold tracking-[0.18em] text-[var(--text-muted)] uppercase [writing-mode:vertical-rl]">
+          Tool
+        </span>
+      </button>
+
+      {/* Expanded panel content */}
+      <div
+        aria-hidden={toolPanelCollapsed}
+        className={`flex h-full w-64 shrink-0 flex-col overflow-y-auto transition-all duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          toolPanelCollapsed
+            ? panelSide === 'right'
+              ? 'pointer-events-none translate-x-2 opacity-0'
+              : 'pointer-events-none -translate-x-2 opacity-0'
+            : 'translate-x-0 opacity-100'
+        }`}
+      >
       {/* Tool / Adjustments tabbed section */}
       <section className="border-b border-[var(--border)] p-3">
         <div className="mb-2.5 flex items-center justify-between gap-2">
@@ -270,19 +311,34 @@ export function RightPanel() {
               )}
             </button>
           </div>
-          <button
-            type="button"
-            onClick={togglePanelSide}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-            title={panelSide === 'right' ? 'Move panel to left' : 'Move panel to right'}
-            aria-label={panelSide === 'right' ? 'Move panel to left' : 'Move panel to right'}
-          >
-            {panelSide === 'right' ? (
-              <PanelLeft className="h-3.5 w-3.5" />
-            ) : (
-              <PanelRight className="h-3.5 w-3.5" />
-            )}
-          </button>
+          <div className="flex shrink-0 items-center gap-0.5">
+            <button
+              type="button"
+              onClick={togglePanelSide}
+              className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              title={panelSide === 'right' ? 'Move panel to left' : 'Move panel to right'}
+              aria-label={panelSide === 'right' ? 'Move panel to left' : 'Move panel to right'}
+            >
+              {panelSide === 'right' ? (
+                <PanelLeft className="h-3.5 w-3.5" />
+              ) : (
+                <PanelRight className="h-3.5 w-3.5" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={toggleToolPanelCollapsed}
+              className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              title="Collapse tool & adjust panel"
+              aria-label="Collapse tool & adjust panel"
+            >
+              {panelSide === 'right' ? (
+                <ChevronRight className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronLeft className="h-3.5 w-3.5" />
+              )}
+            </button>
+          </div>
         </div>
 
         {inspectorTab === 'tool' ? (
@@ -804,6 +860,7 @@ export function RightPanel() {
           )}
         </div>
       </section>
+      </div>
     </aside>
   )
 }

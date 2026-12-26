@@ -218,6 +218,9 @@ export interface EditorState {
   newCanvasOpen: boolean
   theme: ThemeMode
   panelSide: 'left' | 'right'
+  toolPanelCollapsed: boolean
+  layersPanelCollapsed: boolean
+  timelineCollapsed: boolean
   saveStatus: SaveStatus
   saveError: string | null
   selectionActive: boolean
@@ -238,6 +241,9 @@ export interface EditorState {
   resetSelectionTone: () => void
   toggleTheme: (origin?: { x: number; y: number }) => void
   togglePanelSide: () => void
+  toggleToolPanelCollapsed: () => void
+  toggleLayersPanelCollapsed: () => void
+  toggleTimelineCollapsed: () => void
 
   setTool: (tool: ToolId) => void
   setStudioMode: (mode: StudioMode) => void
@@ -344,6 +350,17 @@ function getInitialPanelSide(): 'left' | 'right' {
   return 'right'
 }
 
+function getInitialBool(key: string, fallback = false): boolean {
+  try {
+    const saved = localStorage.getItem(key)
+    if (saved === '1' || saved === 'true') return true
+    if (saved === '0' || saved === 'false') return false
+  } catch {
+    // Ignore storage errors
+  }
+  return fallback
+}
+
 export const useEditorStore = create<EditorState>((set, get) => ({
   width: 64,
   height: 64,
@@ -388,6 +405,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   newCanvasOpen: false,
   theme: getInitialTheme(),
   panelSide: getInitialPanelSide(),
+  toolPanelCollapsed: getInitialBool('hexel-tool-panel-collapsed', false),
+  layersPanelCollapsed: getInitialBool('hexel-layers-panel-collapsed', false),
+  timelineCollapsed: getInitialBool('hexel-timeline-collapsed', false),
   saveStatus: 'idle',
   saveError: null,
   selectionActive: false,
@@ -430,6 +450,36 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         // Ignore storage errors
       }
       return { panelSide: next }
+    }),
+  toggleToolPanelCollapsed: () =>
+    set((s) => {
+      const next = !s.toolPanelCollapsed
+      try {
+        localStorage.setItem('hexel-tool-panel-collapsed', next ? '1' : '0')
+      } catch {
+        // Ignore storage errors
+      }
+      return { toolPanelCollapsed: next }
+    }),
+  toggleLayersPanelCollapsed: () =>
+    set((s) => {
+      const next = !s.layersPanelCollapsed
+      try {
+        localStorage.setItem('hexel-layers-panel-collapsed', next ? '1' : '0')
+      } catch {
+        // Ignore storage errors
+      }
+      return { layersPanelCollapsed: next }
+    }),
+  toggleTimelineCollapsed: () =>
+    set((s) => {
+      const next = !s.timelineCollapsed
+      try {
+        localStorage.setItem('hexel-timeline-collapsed', next ? '1' : '0')
+      } catch {
+        // Ignore storage errors
+      }
+      return { timelineCollapsed: next }
     }),
 
   setTool: (tool) => set({ tool }),

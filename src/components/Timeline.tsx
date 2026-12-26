@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -55,6 +56,8 @@ export function Timeline() {
   const isPlaying = useEditorStore((s) => s.isPlaying)
   const fps = useEditorStore((s) => s.fps)
   const onionSkin = useEditorStore((s) => s.onionSkin)
+  const timelineCollapsed = useEditorStore((s) => s.timelineCollapsed)
+  const toggleTimelineCollapsed = useEditorStore((s) => s.toggleTimelineCollapsed)
   const renderTick = useEditorStore((s) => s.renderTick)
 
   const selectFrame = useEditorStore((s) => s.selectFrame)
@@ -100,9 +103,17 @@ export function Timeline() {
   }, [isPlaying, fps, frames.length])
 
   return (
-    <footer className="flex h-30 shrink-0 flex-col border-t border-[var(--border)] bg-[var(--bg-panel)] select-none">
+    <footer
+      className={`flex shrink-0 flex-col overflow-hidden border-t border-[var(--border)] bg-[var(--bg-panel)] select-none transition-[height] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        timelineCollapsed ? 'h-9' : 'h-30'
+      }`}
+    >
       {/* Timeline toolbar */}
-      <div className="flex h-9 shrink-0 items-center justify-between border-b border-[var(--border)] px-3">
+      <div
+        className={`flex h-9 shrink-0 items-center justify-between px-3 transition-colors duration-200 ${
+          timelineCollapsed ? 'border-b border-transparent' : 'border-b border-[var(--border)]'
+        }`}
+      >
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -189,12 +200,31 @@ export function Timeline() {
           >
             <Trash2 className="h-3.5 w-3.5" />
           </button>
+          <div className="mx-1 h-4 w-px bg-[var(--border)]" />
+          <button
+            type="button"
+            onClick={toggleTimelineCollapsed}
+            className="flex h-6 w-6 items-center justify-center rounded hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            title={timelineCollapsed ? 'Expand animation timeline' : 'Collapse animation timeline'}
+            aria-label={timelineCollapsed ? 'Expand animation timeline' : 'Collapse animation timeline'}
+          >
+            <ChevronDown
+              className={`h-3.5 w-3.5 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                timelineCollapsed ? 'rotate-180' : 'rotate-0'
+              }`}
+            />
+          </button>
         </div>
       </div>
 
       {/* Frames strip */}
       <div
-        className="flex flex-1 items-center gap-2 overflow-x-auto px-3 py-2"
+        aria-hidden={timelineCollapsed}
+        className={`flex flex-1 items-center gap-2 overflow-x-auto px-3 py-2 transition-all duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          timelineCollapsed
+            ? 'pointer-events-none translate-y-2 opacity-0'
+            : 'translate-y-0 opacity-100'
+        }`}
         onDragOver={(e) => {
           if (dragIndex !== null) {
             e.preventDefault()

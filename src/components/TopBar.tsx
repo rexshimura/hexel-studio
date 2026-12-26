@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AlertCircle,
   ArrowLeft,
-  ChevronDown,
+  ChevronRight,
   Cloud,
   CloudOff,
   Download,
@@ -12,6 +12,7 @@ import {
   ImagePlus,
   Keyboard,
   Loader2,
+  Menu,
   MessageSquare,
   Moon,
   PanelLeft,
@@ -56,7 +57,10 @@ export function TopBar({
 }: TopBarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const projectInputRef = useRef<HTMLInputElement>(null)
-  const importMenuRef = useRef<HTMLDivElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const menuListRef = useRef<HTMLDivElement>(null)
+  const glidePillRef = useRef<HTMLSpanElement>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [editingName, setEditingName] = useState(false)
   const [avatarFailed, setAvatarFailed] = useState(false)
@@ -83,16 +87,61 @@ export function TopBar({
   const collabOthers = useCollabStore((s) => s.others)
   const setCollabModalOpen = useCollabStore((s) => s.setModalOpen)
 
+  const moveGlidePill = useCallback((target: HTMLElement | null) => {
+    const pill = glidePillRef.current
+    const list = menuListRef.current
+    if (!pill || !list) return
+    if (!target) {
+      pill.style.opacity = '0'
+      return
+    }
+    const listRect = list.getBoundingClientRect()
+    const itemRect = target.getBoundingClientRect()
+    const top = itemRect.top - listRect.top + list.scrollTop
+    const left = itemRect.left - listRect.left
+    const isHidden = pill.style.opacity === '0' || !pill.style.opacity
+    if (isHidden) {
+      pill.style.transition = 'none'
+    } else {
+      pill.style.transition =
+        'transform 180ms cubic-bezier(0.22, 1, 0.36, 1), height 180ms cubic-bezier(0.22, 1, 0.36, 1), width 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 120ms ease'
+    }
+    pill.style.transform = `translate3d(${left}px, ${top}px, 0)`
+    pill.style.height = `${itemRect.height}px`
+    pill.style.width = `${itemRect.width}px`
+    pill.style.opacity = '1'
+    if (isHidden) {
+      void pill.offsetHeight
+      pill.style.transition =
+        'transform 180ms cubic-bezier(0.22, 1, 0.36, 1), height 180ms cubic-bezier(0.22, 1, 0.36, 1), width 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 120ms ease'
+    }
+  }, [])
+
+  const closeMenu = useCallback(() => {
+    setMenuOpen(false)
+    setImportOpen(false)
+  }, [])
+
   useEffect(() => {
-    if (!importOpen) return
+    if (!menuOpen) {
+      setImportOpen(false)
+      return
+    }
     const onPointerDown = (e: MouseEvent) => {
-      if (importMenuRef.current && !importMenuRef.current.contains(e.target as Node)) {
-        setImportOpen(false)
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        closeMenu()
       }
     }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeMenu()
+    }
     window.addEventListener('mousedown', onPointerDown)
-    return () => window.removeEventListener('mousedown', onPointerDown)
-  }, [importOpen])
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [menuOpen, closeMenu])
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -200,109 +249,20 @@ export function TopBar({
           )}
         </div>
 
-        <div className="h-5 w-px bg-[var(--border)]" />
-
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setNewCanvasOpen(true)}
-            className="flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-            title="New project"
-          >
-            <FilePlus2 className="h-3.5 w-3.5" />
-            <span>New</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void saveProject()}
-            className="flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-            title="Save project (Ctrl+S)"
-          >
-            <Save className="h-3.5 w-3.5" />
-            <span>Save</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void saveProjectAs()}
-            className="flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-            title={`Save project as ${PROJECT_EXTENSION} (Ctrl+Shift+S)`}
-          >
-            <span>Save As</span>
-          </button>
-
-          <div ref={importMenuRef} className="relative">
-            <button
-              type="button"
-              onClick={() => setImportOpen((v) => !v)}
-              className={`flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors ${
-                importOpen
-                  ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
-                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-              }`}
-              aria-expanded={importOpen}
-              aria-haspopup="menu"
-            >
-              <FolderOpen className="h-3.5 w-3.5" />
-              <span>Import</span>
-              <ChevronDown className="h-3 w-3 opacity-70" />
-            </button>
-
-            {importOpen && (
-              <div
-                role="menu"
-                className="absolute top-full left-0 z-30 mt-1 w-56 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-panel)] p-1 shadow-xl"
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setImportOpen(false)
-                    fileInputRef.current?.click()
-                  }}
-                  className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-                >
-                  <ImagePlus className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-                  <div>
-                    <div className="font-medium">Image as Layer</div>
-                    <div className="text-[10px] text-[var(--text-muted)]">PNG, JPG, WebP, GIF</div>
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setImportOpen(false)
-                    projectInputRef.current?.click()
-                  }}
-                  className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-                >
-                  <FolderOpen className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-                  <div>
-                    <div className="font-medium">Project File</div>
-                    <div className="text-[10px] text-[var(--text-muted)]">{PROJECT_EXTENSION}</div>
-                  </div>
-                </button>
-              </div>
-            )}
-          </div>
-
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={handleFileChange}
-          />
-          <input
-            ref={projectInputRef}
-            type="file"
-            accept={`${PROJECT_EXTENSION},application/json`}
-            className="hidden"
-            onChange={handleOpenProject}
-          />
-        </div>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={handleFileChange}
+        />
+        <input
+          ref={projectInputRef}
+          type="file"
+          accept={`${PROJECT_EXTENSION},application/json`}
+          className="hidden"
+          onChange={handleOpenProject}
+        />
       </div>
 
       <div className="flex items-center gap-1.5">
@@ -345,85 +305,306 @@ export function TopBar({
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={togglePanelSide}
-          className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-          title={panelSide === 'right' ? 'Dock panel to left' : 'Dock panel to right'}
-          aria-label="Toggle inspector panel side"
-        >
-          {panelSide === 'right' ? (
-            <PanelLeft className="h-4 w-4" />
-          ) : (
-            <PanelRight className="h-4 w-4" />
+        <div ref={menuRef} className="relative">
+          <button
+            type="button"
+            onClick={() => setMenuOpen((v) => !v)}
+            className={`relative flex h-8 w-8 items-center justify-center rounded-md transition-colors ${
+              menuOpen
+                ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+            }`}
+            title="Menu"
+            aria-label="Open menu"
+            aria-expanded={menuOpen}
+            aria-haspopup="menu"
+          >
+            <Menu className="h-4 w-4" />
+            {collabRoom?.active && (
+              <span
+                aria-hidden="true"
+                className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-[#22c55e] ring-2 ring-[var(--bg-panel)]"
+              />
+            )}
+          </button>
+
+          {menuOpen && (
+            <div
+              role="menu"
+              className="animate-modal-pop-in absolute top-full right-0 z-40 mt-1.5 w-64 origin-top-right overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-1.5 shadow-2xl"
+            >
+              <div
+                ref={menuListRef}
+                onMouseLeave={() => moveGlidePill(null)}
+                className="relative flex flex-col"
+              >
+                {/* Smooth gray GlideSelect hover indicator */}
+                <span
+                  ref={glidePillRef}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-0 left-0 rounded-lg bg-[var(--bg-hover)] opacity-0"
+                />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onMouseEnter={(e) => moveGlidePill(e.currentTarget)}
+                  onFocus={(e) => moveGlidePill(e.currentTarget)}
+                  onClick={() => {
+                    closeMenu()
+                    setNewCanvasOpen(true)
+                  }}
+                  className="relative z-10 flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--text-primary)] transition-colors"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <FilePlus2 className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                    <span>New Project</span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onMouseEnter={(e) => moveGlidePill(e.currentTarget)}
+                  onFocus={(e) => moveGlidePill(e.currentTarget)}
+                  onClick={() => {
+                    closeMenu()
+                    void saveProject()
+                  }}
+                  className="relative z-10 flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--text-primary)] transition-colors"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Save className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                    <span>Save Project</span>
+                  </span>
+                  <span className="text-[10px] font-normal text-[var(--text-muted)]">Ctrl+S</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onMouseEnter={(e) => moveGlidePill(e.currentTarget)}
+                  onFocus={(e) => moveGlidePill(e.currentTarget)}
+                  onClick={() => {
+                    closeMenu()
+                    void saveProjectAs()
+                  }}
+                  className="relative z-10 flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--text-primary)] transition-colors"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Save className="h-3.5 w-3.5 text-[var(--text-secondary)] opacity-70" />
+                    <span>Save Project As</span>
+                  </span>
+                  <span className="text-[10px] font-normal text-[var(--text-muted)]">
+                    Ctrl+Shift+S
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  aria-expanded={importOpen}
+                  onMouseEnter={(e) => moveGlidePill(e.currentTarget)}
+                  onFocus={(e) => moveGlidePill(e.currentTarget)}
+                  onClick={() => setImportOpen((v) => !v)}
+                  className="relative z-10 flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--text-primary)] transition-colors"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <FolderOpen className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                    <span>Import</span>
+                  </span>
+                  <ChevronRight
+                    className={`h-3.5 w-3.5 text-[var(--text-muted)] transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      importOpen ? 'rotate-90' : 'rotate-0'
+                    }`}
+                  />
+                </button>
+
+                <div
+                  className={`grid transition-[grid-template-rows,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    importOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+                  }`}
+                >
+                  <div className="overflow-hidden">
+                    <div className="ml-4 flex flex-col border-l border-[var(--border)] pl-1.5 py-0.5">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        tabIndex={importOpen ? 0 : -1}
+                        onMouseEnter={(e) => moveGlidePill(e.currentTarget)}
+                        onFocus={(e) => moveGlidePill(e.currentTarget)}
+                        onClick={() => {
+                          closeMenu()
+                          projectInputRef.current?.click()
+                        }}
+                        className="relative z-10 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-[var(--text-primary)] transition-colors"
+                      >
+                        <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" />
+                        <div className="min-w-0">
+                          <div className="font-medium">Project File</div>
+                          <div className="text-[10px] text-[var(--text-muted)]">
+                            {PROJECT_EXTENSION}
+                          </div>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        tabIndex={importOpen ? 0 : -1}
+                        onMouseEnter={(e) => moveGlidePill(e.currentTarget)}
+                        onFocus={(e) => moveGlidePill(e.currentTarget)}
+                        onClick={() => {
+                          closeMenu()
+                          fileInputRef.current?.click()
+                        }}
+                        className="relative z-10 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-[var(--text-primary)] transition-colors"
+                      >
+                        <ImagePlus className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" />
+                        <div className="min-w-0">
+                          <div className="font-medium">Image as Layer</div>
+                          <div className="text-[10px] text-[var(--text-muted)]">
+                            PNG, JPG, WebP, GIF
+                          </div>
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onMouseEnter={(e) => moveGlidePill(e.currentTarget)}
+                  onFocus={(e) => moveGlidePill(e.currentTarget)}
+                  onClick={() => {
+                    closeMenu()
+                    onRequestExport()
+                  }}
+                  className="relative z-10 flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--text-primary)] transition-colors"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Download className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                    <span>Export As</span>
+                  </span>
+                  <span className="text-[10px] font-normal text-[var(--text-muted)]">
+                    Ctrl+Shift+E
+                  </span>
+                </button>
+
+                <div className="my-1.5 h-px bg-[var(--border)]" />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onMouseEnter={(e) => moveGlidePill(e.currentTarget)}
+                  onFocus={(e) => moveGlidePill(e.currentTarget)}
+                  onClick={() => {
+                    closeMenu()
+                    setCollabModalOpen(true)
+                  }}
+                  className="relative z-10 flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--text-primary)] transition-colors"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Radio
+                      className={`h-3.5 w-3.5 ${
+                        collabRoom?.active ? 'text-[#22c55e]' : 'text-[var(--text-secondary)]'
+                      }`}
+                    />
+                    <span>Live Collaboration</span>
+                  </span>
+                  {collabRoom?.active && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#22c55e]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#22c55e]">
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#22c55e]" />
+                      {collabOthers.length + 1}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onMouseEnter={(e) => moveGlidePill(e.currentTarget)}
+                  onFocus={(e) => moveGlidePill(e.currentTarget)}
+                  onClick={() => {
+                    closeMenu()
+                    togglePanelSide()
+                  }}
+                  className="relative z-10 flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--text-primary)] transition-colors"
+                >
+                  <span className="flex items-center gap-2.5">
+                    {panelSide === 'right' ? (
+                      <PanelLeft className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                    ) : (
+                      <PanelRight className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                    )}
+                    <span>Dock Panel to {panelSide === 'right' ? 'Left' : 'Right'}</span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onMouseEnter={(e) => moveGlidePill(e.currentTarget)}
+                  onFocus={(e) => moveGlidePill(e.currentTarget)}
+                  onClick={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect()
+                    closeMenu()
+                    toggleTheme({
+                      x: rect.left + rect.width / 2,
+                      y: rect.top + rect.height / 2,
+                    })
+                  }}
+                  className="relative z-10 flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--text-primary)] transition-colors"
+                >
+                  <span className="flex items-center gap-2.5">
+                    {theme === 'dark' ? (
+                      <Sun className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                    ) : (
+                      <Moon className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                    )}
+                    <span>Switch Display ({theme === 'dark' ? 'Light' : 'Dark'})</span>
+                  </span>
+                  <span className="text-[10px] font-normal text-[var(--text-muted)]">Alt+P</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onMouseEnter={(e) => moveGlidePill(e.currentTarget)}
+                  onFocus={(e) => moveGlidePill(e.currentTarget)}
+                  onClick={() => {
+                    closeMenu()
+                    onOpenShortcuts()
+                  }}
+                  className="relative z-10 flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--text-primary)] transition-colors"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Keyboard className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                    <span>Keyboard Shortcuts</span>
+                  </span>
+                  <span className="text-[10px] font-normal text-[var(--text-muted)]">?</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onMouseEnter={(e) => moveGlidePill(e.currentTarget)}
+                  onFocus={(e) => moveGlidePill(e.currentTarget)}
+                  onClick={() => {
+                    closeMenu()
+                    onOpenFeedback()
+                  }}
+                  className="relative z-10 flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--text-primary)] transition-colors"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <MessageSquare className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                    <span>Send Feedback</span>
+                  </span>
+                </button>
+              </div>
+            </div>
           )}
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenShortcuts}
-          className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-          title="Keyboard shortcuts (?)"
-          aria-label="Keyboard shortcuts"
-        >
-          <Keyboard className="h-4 w-4" />
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenFeedback}
-          className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-          title="Send feedback"
-          aria-label="Send feedback"
-        >
-          <MessageSquare className="h-4 w-4" />
-        </button>
-
-        <button
-          type="button"
-          onClick={(e) => {
-            const rect = e.currentTarget.getBoundingClientRect()
-            toggleTheme({
-              x: rect.left + rect.width / 2,
-              y: rect.top + rect.height / 2,
-            })
-          }}
-          className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-          title={theme === 'dark' ? 'Switch to light mode (Alt+P)' : 'Switch to dark mode (Alt+P)'}
-          aria-label="Toggle theme"
-        >
-          {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setCollabModalOpen(true)}
-          className={`flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors ${
-            collabRoom?.active
-              ? 'border-[#22c55e]/45 bg-[#22c55e]/12 text-[#22c55e] hover:bg-[#22c55e]/20'
-              : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-          }`}
-          title={
-            collabRoom?.active
-              ? `Live session active (${collabOthers.length + 1} in room)`
-              : 'Start a live collaborative session'
-          }
-        >
-          <Radio className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">
-            {collabRoom?.active ? `Live · ${collabOthers.length + 1}` : 'Live'}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onRequestExport}
-          className="ml-1 flex h-8 items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 text-xs font-semibold text-white transition-colors hover:bg-[var(--accent-hover)] active:scale-[0.98]"
-          title="Export as GIF, Sprite Sheet, or PNG (Ctrl+Shift+E)"
-        >
-          <Download className="h-3.5 w-3.5" />
-          <span>Export As</span>
-        </button>
+        </div>
 
         {user && user.provider === 'google' ? (
           <button

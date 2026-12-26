@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import {
   ArrowDown,
   ArrowUp,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Eye,
   EyeOff,
@@ -61,6 +63,8 @@ export function LayersPanel() {
   const activeLayerId = useEditorStore((s) => s.activeLayerId)
   const selectedLayerIds = useEditorStore((s) => s.selectedLayerIds)
   const panelSide = useEditorStore((s) => s.panelSide)
+  const layersPanelCollapsed = useEditorStore((s) => s.layersPanelCollapsed)
+  const toggleLayersPanelCollapsed = useEditorStore((s) => s.toggleLayersPanelCollapsed)
   const renderTick = useEditorStore((s) => s.renderTick)
 
   const selectLayer = useEditorStore((s) => s.selectLayer)
@@ -81,15 +85,60 @@ export function LayersPanel() {
   const activeFrame = frames.find((f) => f.id === activeFrameId) ?? frames[0]
   const activeLayer = activeFrame?.layers.find((l) => l.id === activeLayerId)
   const frameNumber = frames.findIndex((f) => f.id === activeFrameId) + 1
+  const layerCount = activeFrame?.layers.length ?? 0
 
   return (
     <aside
-      className={`flex w-64 shrink-0 flex-col bg-[var(--bg-panel)] p-3 select-none overflow-hidden ${
+      className={`relative flex shrink-0 flex-col overflow-hidden bg-[var(--bg-panel)] select-none transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        layersPanelCollapsed ? 'w-9' : 'w-64'
+      } ${
         panelSide === 'left'
           ? 'border-r border-[var(--border)]'
           : 'border-l border-[var(--border)]'
       }`}
     >
+      {/* Collapsed slim vertical rail */}
+      <button
+        type="button"
+        onClick={toggleLayersPanelCollapsed}
+        tabIndex={layersPanelCollapsed ? 0 : -1}
+        aria-hidden={!layersPanelCollapsed}
+        className={`absolute inset-y-0 left-0 z-10 flex w-9 flex-col items-center gap-3 py-3 text-[var(--text-secondary)] transition-all duration-200 ease-out hover:text-[var(--text-primary)] ${
+          layersPanelCollapsed
+            ? 'opacity-100 delay-75'
+            : 'pointer-events-none opacity-0'
+        }`}
+        title="Expand layers panel"
+        aria-label="Expand layers panel"
+      >
+        <span className="flex h-6 w-6 items-center justify-center rounded-md hover:bg-[var(--bg-hover)]">
+          {panelSide === 'right' ? (
+            <ChevronLeft className="h-3.5 w-3.5" />
+          ) : (
+            <ChevronRight className="h-3.5 w-3.5" />
+          )}
+        </span>
+        <span className="flex flex-1 items-center text-[10px] font-semibold tracking-[0.18em] text-[var(--text-muted)] uppercase [writing-mode:vertical-rl]">
+          Layers
+        </span>
+        {layerCount > 0 && (
+          <span className="flex h-5 min-w-5 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--bg-surface)] px-1 text-[9px] font-semibold tabular-nums text-[var(--text-secondary)]">
+            {layerCount}
+          </span>
+        )}
+      </button>
+
+      {/* Expanded panel content */}
+      <div
+        aria-hidden={layersPanelCollapsed}
+        className={`flex h-full w-64 shrink-0 flex-col overflow-hidden p-3 transition-all duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          layersPanelCollapsed
+            ? panelSide === 'right'
+              ? 'pointer-events-none translate-x-2 opacity-0'
+              : 'pointer-events-none -translate-x-2 opacity-0'
+            : 'translate-x-0 opacity-100'
+        }`}
+      >
       <div className="mb-2.5 flex items-center justify-between">
         <h2 className="text-[11px] font-semibold tracking-wider text-[var(--text-secondary)] uppercase">
           Layers · Frame {frameNumber}
@@ -114,6 +163,19 @@ export function LayersPanel() {
             aria-label="Add layer"
           >
             <Plus className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={toggleLayersPanelCollapsed}
+            className="flex h-6 w-6 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            title="Collapse layers panel"
+            aria-label="Collapse layers panel"
+          >
+            {panelSide === 'right' ? (
+              <ChevronRight className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronLeft className="h-3.5 w-3.5" />
+            )}
           </button>
         </div>
       </div>
@@ -313,6 +375,7 @@ export function LayersPanel() {
       <p className="mt-2 border-t border-[var(--border)] pt-2 text-[10px] text-[var(--text-muted)]">
         Ctrl/Shift+Click to select multiple &amp; group.
       </p>
+      </div>
     </aside>
   )
 }
