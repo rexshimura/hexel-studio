@@ -401,8 +401,19 @@ export function LoopingSpriteDemo() {
 
 const CHANGELOG_ITEMS = [
   {
-    version: '1.3.9',
+    version: '1.4.3',
     tag: 'Latest',
+    items: [
+      'Installable PWA support for desktop, Android, and iPhone/iPad with an Install App button on the landing page',
+      'Centered Projects | Community | Minigames header navigation with a new Minigames coming soon page',
+      'Smooth project preview modal before entering the editor with Edit, Publish, Copy, Sync, Delete, and Open actions',
+      'Real-time Live Collaboration with shared live session cards, rich chat invite previews, and automatic solo cleanup',
+      'Mobile-friendly studio dock with pocket pen trays, collapsible desktop panels, and Current-Frame Wiggle GIF export',
+    ],
+  },
+  {
+    version: '1.3.9',
+    tag: 'Alpha',
     items: [
       'Docked bottom-right 1-on-1 Chat with Mutuals list, creator search, online dots & live last-active status',
       'Edit, delete, and react to chat messages with 5 custom reaction icons (Heart, Like, Haha, Wow, Angry)',

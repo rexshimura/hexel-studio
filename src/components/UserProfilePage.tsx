@@ -553,7 +553,7 @@ export function UserProfilePage({
                 Alpha
               </span>
               <span className="text-[10px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
-                1.3.9
+                1.4.3
               </span>
             </div>
 
