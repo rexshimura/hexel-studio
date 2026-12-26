@@ -13,15 +13,20 @@ import {
   Pencil,
   PenTool,
   Pipette,
+  Spline,
   Square,
+  Waypoints,
   X,
 } from 'lucide-react'
+import { spriteEngine } from '@/engine/spriteEngine'
+import { auth } from '@/lib/firebase'
 import { clearActiveFileHandle, saveCurrentProjectToLibrary } from '@/io/projectPersistence'
 import { useEditorStore } from '@/store/useEditorStore'
 import {
+  ARTBOARD_PRESETS,
   CANVAS_PRESETS,
   DRAWING_PRESETS,
-  PAPER_PRESETS,
+  VECTOR_PRESETS,
   type PaperStyle,
   type StudioMode,
 } from '@/types'
@@ -30,28 +35,39 @@ interface NewCanvasModalProps {
   onCreated?: () => void
 }
 
-const PREVIEW_PIXEL_TOOLS = [
-  Pencil,
-  Eraser,
-  PaintBucket,
-  Pipette,
-  Minus,
-  Square,
-  Circle,
-  Move,
-  MousePointer2,
+const PREVIEW_PIXEL_TOOLS: Array<{ icon: typeof Pencil; key: string }> = [
+  { icon: Pencil, key: 'B' },
+  { icon: Eraser, key: 'E' },
+  { icon: PaintBucket, key: 'G' },
+  { icon: Pipette, key: 'I' },
+  { icon: Minus, key: 'L' },
+  { icon: Square, key: 'R' },
+  { icon: Circle, key: 'O' },
+  { icon: Move, key: 'M' },
+  { icon: MousePointer2, key: 'S' },
 ]
 
-const PREVIEW_DRAWING_TOOLS = [
-  Pen,
-  PenTool,
-  Brush,
-  Highlighter,
-  Pencil,
-  Eraser,
-  Pipette,
-  Move,
-  MousePointer2,
+const PREVIEW_DRAWING_TOOLS: Array<{ icon: typeof Pencil; key: string }> = [
+  { icon: Pen, key: '1' },
+  { icon: PenTool, key: '2' },
+  { icon: Highlighter, key: '3' },
+  { icon: Pencil, key: '4' },
+  { icon: Brush, key: '5' },
+  { icon: Eraser, key: 'E' },
+  { icon: Pipette, key: 'I' },
+  { icon: Move, key: 'M' },
+  { icon: MousePointer2, key: 'S' },
+]
+
+const PREVIEW_VECTOR_TOOLS: Array<{ icon: typeof Pencil; key: string }> = [
+  { icon: MousePointer2, key: 'V' },
+  { icon: Waypoints, key: 'A' },
+  { icon: Spline, key: 'P' },
+  { icon: Minus, key: 'L' },
+  { icon: Square, key: 'R' },
+  { icon: Circle, key: 'O' },
+  { icon: PaintBucket, key: 'G' },
+  { icon: Eraser, key: 'E' },
 ]
 
 export function NewCanvasModal({ onCreated }: NewCanvasModalProps) {
@@ -63,7 +79,8 @@ export function NewCanvasModal({ onCreated }: NewCanvasModalProps) {
   const [name, setName] = useState('Untitled Sprite')
   const [w, setW] = useState(64)
   const [h, setH] = useState(64)
-  const [paperStyle, setPaperStyle] = useState<PaperStyle>('warm')
+  const [paperStyle, setPaperStyle] = useState<PaperStyle>('transparent')
+  const isDevUser = auth?.currentUser?.email?.toLowerCase() === 'mortpauljpm03@gmail.com'
 
   useEffect(() => {
     if (!open) return
@@ -71,29 +88,47 @@ export function NewCanvasModal({ onCreated }: NewCanvasModalProps) {
     setName('Untitled Sprite')
     setW(64)
     setH(64)
-    setPaperStyle('warm')
+    setPaperStyle('transparent')
   }, [open])
 
   if (!open) return null
 
   const selectMode = (next: StudioMode) => {
     setMode(next)
+    const isDefaultName =
+      name === 'Untitled Sprite' || name === 'Untitled Drawing' || name === 'Untitled Vector'
     if (next === 'drawing') {
-      if (name === 'Untitled Sprite') setName('Untitled Drawing')
+      if (isDefaultName) setName('Untitled Drawing')
       setW(768)
       setH(512)
+      setPaperStyle('warm')
+    } else if (next === 'vector') {
+      if (isDefaultName) setName('Untitled Vector')
+      setW(800)
+      setH(600)
+      setPaperStyle('white')
     } else {
-      if (name === 'Untitled Drawing') setName('Untitled Sprite')
+      if (isDefaultName) setName('Untitled Sprite')
       setW(64)
       setH(64)
+      setPaperStyle('transparent')
     }
   }
 
-  const presets = mode === 'drawing' ? DRAWING_PRESETS : CANVAS_PRESETS
+  const presets =
+    mode === 'drawing'
+      ? DRAWING_PRESETS
+      : mode === 'vector'
+        ? VECTOR_PRESETS
+        : CANVAS_PRESETS
+  const isArtboard = mode === 'drawing' || mode === 'vector'
+  const modeLabel = mode === 'drawing' ? 'Drawing' : mode === 'vector' ? 'Vector' : 'Pixel Art'
+  const createLabel = mode === 'drawing' ? 'Drawing' : mode === 'vector' ? 'Vector' : 'Sprite'
   const safeW = Math.max(8, Math.min(1280, Number.isFinite(w) ? w : 64))
   const safeH = Math.max(8, Math.min(1280, Number.isFinite(h) ? h : 64))
-  const paperColor =
-    PAPER_PRESETS.find((p) => p.id === paperStyle)?.color ?? '#faf6ee'
+  const selectedBg = ARTBOARD_PRESETS.find((p) => p.id === paperStyle) ?? ARTBOARD_PRESETS[0]
+  const paperColor = selectedBg.color
+  const isTransparentBg = paperColor === null
 
   // Compute proportional preview canvas inside 220x190 stage
   const maxPrevW = 220
@@ -104,9 +139,19 @@ export function NewCanvasModal({ onCreated }: NewCanvasModalProps) {
   const orientation =
     safeW === safeH ? 'Square' : safeW > safeH ? 'Landscape' : 'Portrait'
 
-  const previewTools = mode === 'drawing' ? PREVIEW_DRAWING_TOOLS : PREVIEW_PIXEL_TOOLS
+  const previewTools =
+    mode === 'drawing'
+      ? PREVIEW_DRAWING_TOOLS
+      : mode === 'vector'
+        ? PREVIEW_VECTOR_TOOLS
+        : PREVIEW_PIXEL_TOOLS
   const displayTitle =
-    name.trim() || (mode === 'drawing' ? 'Untitled Drawing' : 'Untitled Sprite')
+    name.trim() ||
+    (mode === 'drawing'
+      ? 'Untitled Drawing'
+      : mode === 'vector'
+        ? 'Untitled Vector'
+        : 'Untitled Sprite')
 
   const handleCreate = async () => {
     newDocument(safeW, safeH, {
@@ -114,6 +159,13 @@ export function NewCanvasModal({ onCreated }: NewCanvasModalProps) {
       studioMode: mode,
       paperStyle,
     })
+    if (mode === 'pixel' && paperColor) {
+      const layerId = useEditorStore.getState().activeLayerId
+      const ctx = spriteEngine.getContext(layerId)
+      ctx.fillStyle = paperColor
+      ctx.fillRect(0, 0, safeW, safeH)
+      useEditorStore.getState().bumpRender()
+    }
     clearActiveFileHandle()
     await saveCurrentProjectToLibrary().catch(() => {})
     setOpen(false)
@@ -135,7 +187,7 @@ export function NewCanvasModal({ onCreated }: NewCanvasModalProps) {
                   Create New Project
                 </h2>
                 <p className="text-xs text-[var(--text-secondary)]">
-                  Choose Pixel Art or Drawing — each opens its own toolset.
+                  Choose Pixel Art, Drawing, or Vector — each opens its own toolset.
                 </p>
               </div>
               <button
@@ -149,11 +201,11 @@ export function NewCanvasModal({ onCreated }: NewCanvasModalProps) {
             </div>
 
             {/* Mode selector */}
-            <div className="mb-4 grid grid-cols-2 gap-2">
+            <div className="mb-4 grid grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => selectMode('pixel')}
-                className={`flex flex-col items-start gap-1 rounded-xl border p-3 text-left transition-colors ${
+                className={`flex flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition-colors ${
                   mode === 'pixel'
                     ? 'border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--text-primary)]'
                     : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
@@ -161,15 +213,15 @@ export function NewCanvasModal({ onCreated }: NewCanvasModalProps) {
               >
                 <Grid3X3 className="h-4 w-4 text-[var(--accent)]" />
                 <span className="text-xs font-semibold">Pixel Art</span>
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  Grid canvas &amp; pixel tools
+                <span className="text-[10px] leading-tight text-[var(--text-muted)]">
+                  Grid &amp; pixels
                 </span>
               </button>
 
               <button
                 type="button"
                 onClick={() => selectMode('drawing')}
-                className={`flex flex-col items-start gap-1 rounded-xl border p-3 text-left transition-colors ${
+                className={`flex flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition-colors ${
                   mode === 'drawing'
                     ? 'border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--text-primary)]'
                     : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
@@ -177,8 +229,34 @@ export function NewCanvasModal({ onCreated }: NewCanvasModalProps) {
               >
                 <PenTool className="h-4 w-4 text-[var(--accent)]" />
                 <span className="text-xs font-semibold">Drawing</span>
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  Paper canvas &amp; 5 pens
+                <span className="text-[10px] leading-tight text-[var(--text-muted)]">
+                  Paper &amp; pens
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!isDevUser}
+                onClick={() => {
+                  if (!isDevUser) return
+                  selectMode('vector')
+                }}
+                title={isDevUser ? 'Vector (dev preview — Soon for others)' : 'Vector is coming soon'}
+                className={`flex flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition-colors ${
+                  mode === 'vector'
+                    ? 'border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--text-primary)]'
+                    : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                } ${!isDevUser ? 'cursor-not-allowed opacity-60 hover:border-[var(--border)]' : ''}`}
+              >
+                <div className="flex w-full items-center justify-between gap-1">
+                  <Spline className="h-4 w-4 text-[var(--accent)]" />
+                  <span className="rounded-full border border-amber-400/35 bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-semibold leading-none text-amber-300">
+                    Soon
+                  </span>
+                </div>
+                <span className="text-xs font-semibold">Vector</span>
+                <span className="text-[10px] leading-tight text-[var(--text-muted)]">
+                  Crisp SVG paths
                 </span>
               </button>
             </div>
@@ -199,37 +277,41 @@ export function NewCanvasModal({ onCreated }: NewCanvasModalProps) {
               />
             </div>
 
-            {mode === 'drawing' && (
-              <div className="mb-4 flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2">
-                <span className="text-xs font-medium text-[var(--text-secondary)]">
-                  Paper color
-                </span>
-                <div className="flex items-center gap-2">
-                  {PAPER_PRESETS.map((paper) => {
-                    const active = paperStyle === paper.id
-                    return (
-                      <button
-                        key={paper.id}
-                        type="button"
-                        onClick={() => setPaperStyle(paper.id)}
-                        title={paper.label}
-                        aria-label={`${paper.label} paper`}
-                        style={{ backgroundColor: paper.color }}
-                        className={`h-6 w-6 rounded-full border transition-transform ${
-                          active
-                            ? 'scale-110 border-[var(--accent)] ring-2 ring-[var(--accent)]/40'
-                            : 'border-[var(--border-strong)] hover:scale-105'
-                        }`}
-                      />
-                    )
-                  })}
-                </div>
+            <div className="mb-4 flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2">
+              <span className="text-xs font-medium text-[var(--text-secondary)]">
+                {mode === 'vector'
+                  ? 'Artboard color'
+                  : mode === 'drawing'
+                    ? 'Paper color'
+                    : 'Starting BG'}
+              </span>
+              <div className="flex items-center gap-2">
+                {ARTBOARD_PRESETS.map((paper) => {
+                  const active = paperStyle === paper.id
+                  return (
+                    <button
+                      key={paper.id}
+                      type="button"
+                      onClick={() => setPaperStyle(paper.id)}
+                      title={paper.label}
+                      aria-label={`${paper.label} background`}
+                      style={paper.color ? { backgroundColor: paper.color } : undefined}
+                      className={`h-6 w-6 rounded-full border transition-transform ${
+                        paper.color === null ? 'checkerboard' : ''
+                      } ${
+                        active
+                          ? 'scale-110 border-[var(--accent)] ring-2 ring-[var(--accent)]/40'
+                          : 'border-[var(--border-strong)] hover:scale-105'
+                      }`}
+                    />
+                  )
+                })}
               </div>
-            )}
+            </div>
 
             <div className="mb-3">
               <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
-                {mode === 'drawing' ? 'Paper ratio' : 'Canvas ratio'}
+                {mode === 'drawing' ? 'Paper ratio' : mode === 'vector' ? 'Artboard ratio' : 'Canvas ratio'}
               </label>
               <div className="grid grid-cols-3 gap-1.5">
                 {presets.map((preset) => {
@@ -303,7 +385,7 @@ export function NewCanvasModal({ onCreated }: NewCanvasModalProps) {
               onClick={() => void handleCreate()}
               className="h-9 rounded-lg bg-[var(--accent)] px-4 text-xs font-semibold text-white hover:bg-[var(--accent-hover)]"
             >
-              Create {mode === 'drawing' ? 'Drawing' : 'Sprite'}
+              Create {createLabel}
             </button>
           </div>
         </div>
@@ -333,7 +415,7 @@ export function NewCanvasModal({ onCreated }: NewCanvasModalProps) {
                   {displayTitle}
                 </span>
                 <span className="shrink-0 rounded bg-[var(--bg-surface)] px-1 py-0.5 text-[9px] font-medium text-[var(--text-secondary)]">
-                  {mode === 'drawing' ? 'Drawing' : 'Pixel Art'}
+                  {modeLabel}
                 </span>
               </div>
               <span className="shrink-0 text-[10px] tabular-nums text-[var(--text-muted)]">
@@ -343,13 +425,13 @@ export function NewCanvasModal({ onCreated }: NewCanvasModalProps) {
 
             {/* Mini middle workspace */}
             <div className="flex min-h-[250px] flex-1 overflow-hidden">
-              {/* Mini left toolbar (pens vs pixel tools) */}
+              {/* Mini left toolbar (pens / pixel tools / vector tools) */}
               <div className="flex w-9 shrink-0 flex-col items-center gap-1 border-r border-[var(--border)] bg-[var(--bg-panel)] py-1.5">
-                {previewTools.map((Icon, idx) => {
-                  const active = idx === 0
+                {previewTools.map(({ icon: Icon, key }, idx) => {
+                  const active = mode === 'vector' ? key === 'P' : idx === 0
                   return (
                     <div
-                      key={idx}
+                      key={`${mode}-${key}`}
                       className={`relative flex h-6 w-6 items-center justify-center rounded ${
                         active
                           ? 'bg-[var(--accent)] text-white'
@@ -358,11 +440,11 @@ export function NewCanvasModal({ onCreated }: NewCanvasModalProps) {
                     >
                       <Icon className="h-3 w-3" strokeWidth={1.8} />
                       <span
-                        className={`absolute right-0.5 bottom-0 text-[6px] font-semibold tabular-nums leading-none ${
+                        className={`absolute right-0.5 bottom-0 text-[6px] font-semibold leading-none ${
                           active ? 'text-white/90' : 'text-[var(--text-muted)]'
                         }`}
                       >
-                        {idx + 1}
+                        {key}
                       </span>
                     </div>
                   )
@@ -373,14 +455,14 @@ export function NewCanvasModal({ onCreated }: NewCanvasModalProps) {
               <div className="flex flex-1 items-center justify-center bg-[var(--bg-app)] p-4">
                 <div
                   className={`flex items-center justify-center transition-all duration-200 ${
-                    mode === 'drawing' ? 'rounded-sm' : 'checkerboard'
+                    isTransparentBg ? 'checkerboard' : isArtboard ? 'rounded-sm' : ''
                   }`}
                   style={{
                     width: previewW,
                     height: previewH,
-                    backgroundColor: mode === 'drawing' ? paperColor : undefined,
+                    backgroundColor: !isTransparentBg && paperColor ? paperColor : undefined,
                     boxShadow:
-                      mode === 'drawing'
+                      isArtboard
                         ? '0 8px 22px rgba(0,0,0,0.28), 0 0 0 1px rgba(128,128,128,0.28)'
                         : '0 0 0 1px var(--canvas-ring)',
                   }}
@@ -389,13 +471,13 @@ export function NewCanvasModal({ onCreated }: NewCanvasModalProps) {
                     className="rounded px-1.5 py-0.5 text-[10px] font-semibold tabular-nums"
                     style={{
                       backgroundColor:
-                        mode === 'drawing' ? 'transparent' : 'rgba(0,0,0,0.55)',
+                        isTransparentBg ? 'rgba(0,0,0,0.55)' : 'transparent',
                       color:
-                        mode === 'drawing'
-                          ? paperStyle === 'slate'
+                        isTransparentBg
+                          ? '#ffffff'
+                          : paperStyle === 'slate'
                             ? '#e4e4e7'
-                            : '#3f3f46'
-                          : '#ffffff',
+                            : '#3f3f46',
                     }}
                   >
                     {safeW}×{safeH}
@@ -403,34 +485,28 @@ export function NewCanvasModal({ onCreated }: NewCanvasModalProps) {
                 </div>
               </div>
 
-              {/* Mini right panel */}
-              <div className="hidden w-24 shrink-0 flex-col gap-2 border-l border-[var(--border)] bg-[var(--bg-panel)] p-2 sm:flex">
+              {/* Mini right style panel */}
+              <div className="hidden w-20 shrink-0 flex-col gap-2 border-l border-[var(--border)] bg-[var(--bg-panel)] p-2 sm:flex">
                 <div className="space-y-1">
-                  <div className="h-1.5 w-12 rounded bg-[var(--bg-active)]" />
-                  <div className="h-1 w-full rounded bg-[var(--bg-surface)]" />
-                  {mode === 'drawing' ? (
-                    <div className="flex items-center gap-1 pt-1">
-                      {PAPER_PRESETS.map((paper) => (
-                        <span
-                          key={paper.id}
-                          style={{ backgroundColor: paper.color }}
-                          className={`h-2.5 w-2.5 rounded-full border ${
-                            paperStyle === paper.id
-                              ? 'border-[var(--accent)]'
-                              : 'border-[var(--border-strong)]'
-                          }`}
-                        />
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-2 gap-0.5 pt-1">
-                      <div className="h-3 rounded bg-[var(--bg-active)]" />
-                      <div className="h-3 rounded bg-[var(--bg-surface)]" />
-                    </div>
-                  )}
+                  <div className="h-1.5 w-10 rounded bg-[var(--bg-active)]" />
+                  <div className="flex items-center gap-0.5 pt-0.5">
+                    {ARTBOARD_PRESETS.map((paper) => (
+                      <span
+                        key={paper.id}
+                        style={paper.color ? { backgroundColor: paper.color } : undefined}
+                        className={`h-2.5 w-2.5 rounded-full border ${
+                          paper.color === null ? 'checkerboard' : ''
+                        } ${
+                          paperStyle === paper.id
+                            ? 'border-[var(--accent)]'
+                            : 'border-[var(--border-strong)]'
+                        }`}
+                      />
+                    ))}
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-4 gap-0.5 pt-1">
+                <div className="grid grid-cols-4 gap-0.5 pt-0.5">
                   {['#ef4444', '#f97316', '#eab308', '#22c55e', '#3b82f6', '#6366f1', '#18181b', '#ffffff'].map(
                     (c) => (
                       <span
@@ -442,28 +518,55 @@ export function NewCanvasModal({ onCreated }: NewCanvasModalProps) {
                   )}
                 </div>
 
-                <div className="mt-auto space-y-1">
-                  <div className="h-1.5 w-10 rounded bg-[var(--bg-active)]" />
-                  <div className="flex h-5 items-center rounded border border-[var(--accent)]/40 bg-[var(--accent)]/12 px-1">
-                    <span className="h-2 w-8 rounded bg-[var(--text-muted)]/50" />
+                <div className="space-y-1 pt-1">
+                  <div className="h-1 w-full rounded bg-[var(--bg-surface)]">
+                    <div className="h-1 w-2/3 rounded bg-[var(--accent)]" />
                   </div>
+                  <div className="h-1 w-full rounded bg-[var(--bg-surface)]">
+                    <div className="h-1 w-4/5 rounded bg-[var(--accent)]/60" />
+                  </div>
+                </div>
+              </div>
+
+              {/* Mini Layers column (matches Drawing & Vector workspace) */}
+              <div className="hidden w-16 shrink-0 flex-col gap-1 border-l border-[var(--border)] bg-[var(--bg-panel)] p-1.5 lg:flex">
+                <div className="text-[7px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+                  Layers
+                </div>
+                <div className="flex h-5 items-center gap-1 rounded border border-[var(--accent)]/50 bg-[var(--accent)]/12 px-1">
+                  <span className="h-2 w-2 rounded-[2px] bg-[var(--accent)]/60" />
+                  <span className="h-1.5 w-7 rounded bg-[var(--text-secondary)]/50" />
+                </div>
+                <div className="flex h-5 items-center gap-1 rounded border border-[var(--border)] bg-[var(--bg-surface)] px-1">
+                  <span className="h-2 w-2 rounded-[2px] bg-[var(--text-muted)]/35" />
+                  <span className="h-1.5 w-6 rounded bg-[var(--text-muted)]/35" />
                 </div>
               </div>
             </div>
 
-            {/* Mini timeline bar */}
+            {/* Mini bottom bar (timeline for Pixel/Drawing, static status for Vector) */}
             <div className="flex h-10 shrink-0 items-center gap-1.5 border-t border-[var(--border)] bg-[var(--bg-panel)] px-2.5">
-              <div className="flex h-6 w-6 items-center justify-center rounded border border-[var(--accent)] bg-[var(--accent)]/15 text-[8px] font-semibold tabular-nums text-[var(--text-primary)]">
-                1
-              </div>
-              <div className="flex h-6 w-6 items-center justify-center rounded border border-dashed border-[var(--border-strong)] text-[10px] text-[var(--text-muted)]">
-                +
-              </div>
+              {mode === 'vector' ? (
+                <span className="text-[10px] font-medium text-[var(--text-muted)]">
+                  Single artboard · Infinite SVG zoom
+                </span>
+              ) : (
+                <>
+                  <div className="flex h-6 w-6 items-center justify-center rounded border border-[var(--accent)] bg-[var(--accent)]/15 text-[8px] font-semibold tabular-nums text-[var(--text-primary)]">
+                    1
+                  </div>
+                  <div className="flex h-6 w-6 items-center justify-center rounded border border-dashed border-[var(--border-strong)] text-[10px] text-[var(--text-muted)]">
+                    +
+                  </div>
+                </>
+              )}
               <span className="ml-auto text-[10px] tabular-nums text-[var(--text-muted)]">
                 {orientation}
                 {mode === 'drawing'
-                  ? ` · ${PAPER_PRESETS.find((p) => p.id === paperStyle)?.label} paper`
-                  : ' · Grid enabled'}
+                  ? ` · ${selectedBg.label} paper`
+                  : mode === 'vector'
+                    ? ` · ${selectedBg.label}`
+                    : ` · ${selectedBg.label} · Grid enabled`}
               </span>
             </div>
           </div>

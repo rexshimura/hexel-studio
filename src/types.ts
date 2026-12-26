@@ -1,4 +1,71 @@
-export type StudioMode = 'pixel' | 'drawing'
+export type StudioMode = 'pixel' | 'drawing' | 'vector'
+
+export type VectorTool = 'select' | 'node' | 'pen' | 'line' | 'rect' | 'ellipse' | 'bucket' | 'eraser'
+
+export interface VectorPoint {
+  x: number
+  y: number
+}
+
+interface VectorShapeBase {
+  id: string
+  frameId: string
+  layerId: string
+  stroke: string // hex color or 'none'
+  strokeWidth: number
+  fill: string // hex color or 'none'
+  opacity: number // 0..1
+  /** When true, renders as a thin construction guide mark on canvas and is hidden in exported SVG/PNG. */
+  guide?: boolean
+}
+
+export interface VectorPathShape extends VectorShapeBase {
+  kind: 'path'
+  d: string
+  points: VectorPoint[]
+  closed?: boolean
+  /** Present when multiple shapes/paths were merged into a single group/compound layer. */
+  subPaths?: Array<{
+    d: string
+    points: VectorPoint[]
+    closed?: boolean
+    stroke?: string
+    strokeWidth?: number
+    fill?: string
+    opacity?: number
+  }>
+}
+
+export interface VectorLineShape extends VectorShapeBase {
+  kind: 'line'
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+}
+
+export interface VectorRectShape extends VectorShapeBase {
+  kind: 'rect'
+  x: number
+  y: number
+  w: number
+  h: number
+  rx?: number
+}
+
+export interface VectorEllipseShape extends VectorShapeBase {
+  kind: 'ellipse'
+  cx: number
+  cy: number
+  rx: number
+  ry: number
+}
+
+export type VectorShape =
+  | VectorPathShape
+  | VectorLineShape
+  | VectorRectShape
+  | VectorEllipseShape
 
 export type PenType =
   | 'ballpoint'
@@ -29,7 +96,7 @@ export interface WiggleStroke {
   over?: boolean
 }
 
-export type PaperStyle = 'warm' | 'white' | 'sketch' | 'slate'
+export type PaperStyle = 'transparent' | 'warm' | 'white' | 'sketch' | 'slate'
 
 export interface PenPreset {
   id: PenType
@@ -52,6 +119,14 @@ export const PEN_PRESETS: PenPreset[] = [
 ]
 
 export const PAPER_PRESETS: Array<{ id: PaperStyle; label: string; color: string }> = [
+  { id: 'warm', label: 'Warm', color: '#faf6ee' },
+  { id: 'white', label: 'White', color: '#ffffff' },
+  { id: 'sketch', label: 'Sketch', color: '#e9eaed' },
+  { id: 'slate', label: 'Dark', color: '#1c1d22' },
+]
+
+export const ARTBOARD_PRESETS: Array<{ id: PaperStyle; label: string; color: string | null }> = [
+  { id: 'transparent', label: 'Transparent', color: null },
   { id: 'warm', label: 'Warm', color: '#faf6ee' },
   { id: 'white', label: 'White', color: '#ffffff' },
   { id: 'sketch', label: 'Sketch', color: '#e9eaed' },
@@ -146,6 +221,15 @@ export const DRAWING_PRESETS = [
   { label: '4:3', width: 800, height: 600 },
   { label: '3:2', width: 768, height: 512 },
   { label: '16:9', width: 960, height: 540 },
+  { label: '4:5', width: 640, height: 800 },
+  { label: '2:3', width: 512, height: 768 },
+]
+
+export const VECTOR_PRESETS = [
+  { label: '1:1', width: 512, height: 512 },
+  { label: '1:1', width: 1024, height: 1024 },
+  { label: '4:3', width: 800, height: 600 },
+  { label: '16:9', width: 1024, height: 576 },
   { label: '4:5', width: 640, height: 800 },
   { label: '2:3', width: 512, height: 768 },
 ]

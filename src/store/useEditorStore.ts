@@ -95,6 +95,8 @@ import {
   type PenType,
   type StudioMode,
   type ToolId,
+  type VectorShape,
+  type VectorTool,
   type WiggleStroke,
 } from '@/types'
 
@@ -104,6 +106,7 @@ type UnifiedHistoryItem =
   | { kind: 'pixel' }
   | { kind: 'wiggle-add'; stroke: WiggleStroke }
   | { kind: 'wiggle-replace'; before: WiggleStroke[]; after: WiggleStroke[] }
+  | { kind: 'vector-replace'; before: VectorShape[]; after: VectorShape[] }
   | {
       kind: 'frame-delete'
       frame: FrameMeta
@@ -226,6 +229,34 @@ export interface EditorState {
   selectionActive: boolean
   selectionTone: ToneSettings
   wiggleStrokes: WiggleStroke[]
+
+  // Vector studio state
+  vectorShapes: VectorShape[]
+  vectorTool: VectorTool
+  selectedVectorId: string | null
+  vectorStroke: string
+  vectorFill: string
+  vectorStrokeWidth: number
+  vectorOpacity: number
+  vectorEraserMode: 'segment' | 'subpath' | 'layer'
+  vectorWireframe: boolean
+
+  setVectorTool: (tool: VectorTool) => void
+  setVectorEraserMode: (mode: 'segment' | 'subpath' | 'layer') => void
+  setVectorWireframe: (on: boolean) => void
+  setSelectedVectorId: (id: string | null) => void
+  setVectorStroke: (color: string) => void
+  setVectorFill: (color: string) => void
+  setVectorStrokeWidth: (width: number) => void
+  setVectorOpacity: (opacity: number) => void
+  setVectorShapesLive: (shapes: VectorShape[]) => void
+  commitVectorHistory: (before: VectorShape[], after: VectorShape[]) => void
+  addVectorShape: (shape: Omit<VectorShape, 'id'>) => string
+  updateVectorShape: (id: string, updater: (shape: VectorShape) => VectorShape, recordHistory?: boolean) => void
+  deleteVectorShape: (id: string) => void
+  duplicateVectorShape: (id: string) => void
+  reorderVectorShape: (id: string, direction: 'up' | 'down') => void
+  clearVectorShapes: () => void
 
   addWiggleStroke: (stroke: Omit<WiggleStroke, 'id'>) => void
   setWiggleStrokesLive: (strokes: WiggleStroke[]) => void
@@ -376,6 +407,15 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   penType: 'ballpoint',
   paperStyle: 'warm',
   wiggleStrokes: [],
+  vectorShapes: [],
+  vectorTool: 'pen',
+  selectedVectorId: null,
+  vectorStroke: '#09090b',
+  vectorFill: 'none',
+  vectorStrokeWidth: 4,
+  vectorOpacity: 1,
+  vectorEraserMode: 'segment',
+  vectorWireframe: false,
   color: '#3b82f6',
   palette: DEFAULT_PALETTE,
   savedPalette: getInitialSavedPalette(),
@@ -608,6 +648,143 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setExportOpen: (exportOpen) => set({ exportOpen, isPlaying: exportOpen ? false : get().isPlaying }),
   setNewCanvasOpen: (newCanvasOpen) => set({ newCanvasOpen }),
 
+  setVectorTool: (vectorTool) => set({ vectorTool }),
+  setVectorEraserMode: (vectorEraserMode) => set({ vectorEraserMode }),
+  setVectorWireframe: (vectorWireframe) => set({ vectorWireframe }),
+  setSelectedVectorId: (selectedVectorId) => set({ selectedVectorId }),
+  setVectorStroke: (vectorStroke) => set({ vectorStroke }),
+  setVectorFill: (vectorFill) => set({ vectorFill }),
+  setVectorStrokeWidth: (vectorStrokeWidth) =>
+    set({ vectorStrokeWidth: Math.max(0, Math.min(64, vectorStrokeWidth)) }),
+  setVectorOpacity: (vectorOpacity) =>
+    set({ vectorOpacity: Math.max(0.05, Math.min(1, vectorOpacity)) }),
+  setVectorShapesLive: (vectorShapes) => set({ vectorShapes }),
+  commitVectorHistory: (before, after) => {
+    historyUndo.push({ kind: 'vector-replace', before, after })
+    if (historyUndo.length > 100) historyUndo.shift()
+    historyRedo = []
+    set((s) => ({
+      vectorShapes: after,
+      canUndo: hasAnyUndo(),
+      canRedo: hasAnyRedo(),
+      renderTick: s.renderTick + 1,
+    }))
+  },
+  addVectorShape: (shapeInput) => {
+    const id = uid('vec')
+    const shape = { ...shapeInput, id } as VectorShape
+    const before = get().vectorShapes
+    const after = [...before, shape]
+    historyUndo.push({ kind: 'vector-replace', before, after })
+    if (historyUndo.length > 100) historyUndo.shift()
+    historyRedo = []
+    set((s) => ({
+      vectorShapes: after,
+      selectedVectorId: id,
+      canUndo: hasAnyUndo(),
+      canRedo: hasAnyRedo(),
+      renderTick: s.renderTick + 1,
+    }))
+    return id
+  },
+  updateVectorShape: (id, updater, recordHistory = true) => {
+    const before = get().vectorShapes
+    let changed = false
+    const after = before.map((shape) => {
+      if (shape.id !== id) return shape
+      changed = true
+      return updater(shape)
+    })
+    if (!changed) return
+    if (recordHistory) {
+      historyUndo.push({ kind: 'vector-replace', before, after })
+      if (historyUndo.length > 100) historyUndo.shift()
+      historyRedo = []
+    }
+    set((s) => ({
+      vectorShapes: after,
+      canUndo: hasAnyUndo(),
+      canRedo: hasAnyRedo(),
+      renderTick: s.renderTick + 1,
+    }))
+  },
+  deleteVectorShape: (id) => {
+    const before = get().vectorShapes
+    const after = before.filter((shape) => shape.id !== id)
+    if (after.length === before.length) return
+    historyUndo.push({ kind: 'vector-replace', before, after })
+    if (historyUndo.length > 100) historyUndo.shift()
+    historyRedo = []
+    set((s) => ({
+      vectorShapes: after,
+      selectedVectorId: s.selectedVectorId === id ? null : s.selectedVectorId,
+      canUndo: hasAnyUndo(),
+      canRedo: hasAnyRedo(),
+      renderTick: s.renderTick + 1,
+    }))
+  },
+  duplicateVectorShape: (id) => {
+    const before = get().vectorShapes
+    const target = before.find((shape) => shape.id === id)
+    if (!target) return
+    const copyId = uid('vec')
+    let copy: VectorShape
+    if (target.kind === 'line') {
+      copy = { ...target, id: copyId, x1: target.x1 + 16, y1: target.y1 + 16, x2: target.x2 + 16, y2: target.y2 + 16 }
+    } else if (target.kind === 'rect') {
+      copy = { ...target, id: copyId, x: target.x + 16, y: target.y + 16 }
+    } else if (target.kind === 'ellipse') {
+      copy = { ...target, id: copyId, cx: target.cx + 16, cy: target.cy + 16 }
+    } else {
+      const pts = target.points.map((p) => ({ x: p.x + 16, y: p.y + 16 }))
+      copy = { ...target, id: copyId, points: pts, d: pts.length > 0 ? `M ${pts[0].x} ${pts[0].y} ` + pts.slice(1).map((p) => `L ${p.x} ${p.y}`).join(' ') : target.d }
+    }
+    const after = [...before, copy]
+    historyUndo.push({ kind: 'vector-replace', before, after })
+    if (historyUndo.length > 100) historyUndo.shift()
+    historyRedo = []
+    set((s) => ({
+      vectorShapes: after,
+      selectedVectorId: copyId,
+      canUndo: hasAnyUndo(),
+      canRedo: hasAnyRedo(),
+      renderTick: s.renderTick + 1,
+    }))
+  },
+  reorderVectorShape: (id, direction) => {
+    const before = get().vectorShapes
+    const idx = before.findIndex((s) => s.id === id)
+    if (idx === -1) return
+    const nextIdx = direction === 'up' ? idx + 1 : idx - 1
+    if (nextIdx < 0 || nextIdx >= before.length) return
+    const after = [...before]
+    const [item] = after.splice(idx, 1)
+    after.splice(nextIdx, 0, item)
+    historyUndo.push({ kind: 'vector-replace', before, after })
+    if (historyUndo.length > 100) historyUndo.shift()
+    historyRedo = []
+    set((s) => ({
+      vectorShapes: after,
+      canUndo: hasAnyUndo(),
+      canRedo: hasAnyRedo(),
+      renderTick: s.renderTick + 1,
+    }))
+  },
+  clearVectorShapes: () => {
+    const before = get().vectorShapes
+    if (before.length === 0) return
+    historyUndo.push({ kind: 'vector-replace', before, after: [] })
+    if (historyUndo.length > 100) historyUndo.shift()
+    historyRedo = []
+    set((s) => ({
+      vectorShapes: [],
+      selectedVectorId: null,
+      canUndo: hasAnyUndo(),
+      canRedo: hasAnyRedo(),
+      renderTick: s.renderTick + 1,
+    }))
+  },
+
   setProjectName: (projectName) => set({ projectName }),
 
   newDocument: (width, height, options) => {
@@ -618,11 +795,17 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     spriteEngine.reset(w, h)
     const frame = makeFrame('Layer 1')
     resetUnifiedHistory()
+    const defaultName =
+      studioMode === 'drawing'
+        ? 'Untitled Drawing'
+        : studioMode === 'vector'
+          ? 'Untitled Vector'
+          : 'Untitled Sprite'
     set({
       width: w,
       height: h,
       projectId: options?.id ?? uid('proj'),
-      projectName: options?.name?.trim() || (studioMode === 'drawing' ? 'Untitled Drawing' : 'Untitled Sprite'),
+      projectName: options?.name?.trim() || defaultName,
       studioMode,
       paperStyle,
       tool: 'pencil',
@@ -631,6 +814,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       ...(studioMode === 'drawing' ? { color: '#000000' } : {}),
       penType: 'ballpoint',
       wiggleStrokes: [],
+      vectorShapes: [],
+      vectorTool: 'pen',
+      selectedVectorId: null,
+      vectorStroke: paperStyle === 'slate' ? '#f4f4f5' : '#09090b',
+      vectorFill: 'none',
+      vectorStrokeWidth: 4,
+      vectorOpacity: 1,
       showGrid: studioMode === 'pixel',
       frames: [frame],
       activeFrameId: frame.id,
@@ -1170,6 +1360,17 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       })
       return
     }
+    if (top?.kind === 'vector-replace') {
+      historyRedo.push(top)
+      set((s) => ({
+        vectorShapes: top.before,
+        selectedVectorId: top.before.some((sh) => sh.id === s.selectedVectorId) ? s.selectedVectorId : null,
+        canUndo: hasAnyUndo(),
+        canRedo: hasAnyRedo(),
+        renderTick: s.renderTick + 1,
+      }))
+      return
+    }
     if (top?.kind === 'wiggle-replace') {
       historyRedo.push(top)
       set((s) => ({
@@ -1285,6 +1486,17 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           renderTick: s.renderTick + 1,
         }
       })
+      return
+    }
+    if (top?.kind === 'vector-replace') {
+      historyUndo.push(top)
+      set((s) => ({
+        vectorShapes: top.after,
+        selectedVectorId: top.after.some((sh) => sh.id === s.selectedVectorId) ? s.selectedVectorId : null,
+        canUndo: hasAnyUndo(),
+        canRedo: hasAnyRedo(),
+        renderTick: s.renderTick + 1,
+      }))
       return
     }
     if (top?.kind === 'wiggle-replace') {

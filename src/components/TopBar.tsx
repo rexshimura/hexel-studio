@@ -211,7 +211,7 @@ export function TopBar({
             </button>
           )}
           <span className="hidden shrink-0 rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] md:inline-block">
-            {studioMode === 'drawing' ? 'Drawing' : 'Pixel Art'}
+            {studioMode === 'drawing' ? 'Drawing' : studioMode === 'vector' ? 'Vector' : 'Pixel Art'}
           </span>
           <button
             type="button"

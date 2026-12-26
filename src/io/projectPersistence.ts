@@ -18,8 +18,10 @@ import {
   type PaperStyle,
   type ProjectSummary,
   type StudioMode,
+  type VectorShape,
   type WiggleStroke,
 } from '@/types'
+import { buildVectorThumbnailDataUrl } from '@/utils/vectorSvg'
 
 export const PROJECT_EXTENSION = '.spritestudio'
 
@@ -69,6 +71,7 @@ export interface ProjectFileData {
   frames: FrameMeta[]
   layerPngs: Record<string, string>
   wiggleStrokes?: WiggleStroke[]
+  vectorShapes?: VectorShape[]
   thumbnail?: string
   updatedAt: number
   /** Local-only IndexedDB owner tag so signed-in account projects stay hidden after logout. */
@@ -112,7 +115,7 @@ function buildThumbnail(
   out.height = h
   const ctx = out.getContext('2d')!
 
-  if (studioMode === 'drawing') {
+  if (studioMode === 'drawing' && paperStyle !== 'transparent') {
     const paper = PAPER_PRESETS.find((p) => p.id === paperStyle)?.color ?? '#faf6ee'
     ctx.fillStyle = paper
     ctx.fillRect(0, 0, w, h)
@@ -147,9 +150,12 @@ export function serializeProject(): ProjectFileData {
   }
 
   const firstFrame = s.frames[0]
-  const thumbnail = firstFrame
-    ? buildThumbnail(firstFrame, s.studioMode, s.paperStyle)
-    : undefined
+  const thumbnail =
+    s.studioMode === 'vector'
+      ? buildVectorThumbnailDataUrl(s.vectorShapes, s.width, s.height, s.paperStyle, firstFrame?.id)
+      : firstFrame
+        ? buildThumbnail(firstFrame, s.studioMode, s.paperStyle)
+        : undefined
 
   return {
     format: 'sprite-studio',
@@ -167,6 +173,7 @@ export function serializeProject(): ProjectFileData {
     frames: s.frames,
     layerPngs,
     ...(s.wiggleStrokes.length > 0 ? { wiggleStrokes: s.wiggleStrokes } : {}),
+    ...(s.vectorShapes.length > 0 ? { vectorShapes: s.vectorShapes } : {}),
     thumbnail,
     updatedAt: Date.now(),
   }
@@ -190,8 +197,14 @@ export function isValidProjectData(value: unknown): value is ProjectFileData {
 export async function deserializeProject(data: ProjectFileData): Promise<void> {
   const width = Math.max(8, Math.min(1280, Math.round(data.width)))
   const height = Math.max(8, Math.min(1280, Math.round(data.height)))
-  const studioMode: StudioMode = data.studioMode === 'drawing' ? 'drawing' : 'pixel'
+  const studioMode: StudioMode =
+    data.studioMode === 'drawing'
+      ? 'drawing'
+      : data.studioMode === 'vector'
+        ? 'vector'
+        : 'pixel'
   const paperStyle: PaperStyle =
+    data.paperStyle === 'transparent' ||
     data.paperStyle === 'white' ||
     data.paperStyle === 'sketch' ||
     data.paperStyle === 'slate' ||
@@ -199,7 +212,13 @@ export async function deserializeProject(data: ProjectFileData): Promise<void> {
       ? data.paperStyle
       : 'warm'
   const id = data.id || `proj_${Date.now().toString(36)}`
-  const name = data.name?.trim() || (studioMode === 'drawing' ? 'Untitled Drawing' : 'Untitled Sprite')
+  const name =
+    data.name?.trim() ||
+    (studioMode === 'drawing'
+      ? 'Untitled Drawing'
+      : studioMode === 'vector'
+        ? 'Untitled Vector'
+        : 'Untitled Sprite')
 
   spriteEngine.reset(width, height)
 
@@ -238,6 +257,9 @@ export async function deserializeProject(data: ProjectFileData): Promise<void> {
     studioMode,
     paperStyle,
     wiggleStrokes: Array.isArray(data.wiggleStrokes) ? data.wiggleStrokes : [],
+    vectorShapes: Array.isArray(data.vectorShapes) ? data.vectorShapes : [],
+    selectedVectorId: null,
+    vectorTool: 'pen',
     tool: 'pencil',
     brushMode: studioMode === 'drawing' ? 'smooth' : 'pixel',
     brushSize: studioMode === 'drawing' ? 3 : 2,

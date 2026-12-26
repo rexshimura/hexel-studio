@@ -1007,7 +1007,9 @@ export function HomeScreen({
               </button>
 
               {filteredProjects.map((project, index) => {
-                const isDrawing = project.studioMode === 'drawing'
+                const isArtboard =
+                  project.studioMode === 'drawing' || project.studioMode === 'vector'
+                const showSolidBg = isArtboard && project.paperStyle !== 'transparent'
                 const paperColor =
                   PAPER_PRESETS.find((p) => p.id === project.paperStyle)?.color ?? '#faf6ee'
 
@@ -1020,11 +1022,11 @@ export function HomeScreen({
                     }}
                     style={{ animationDelay: `${Math.min((index + 1) * 18, 260)}ms` }}
                     className={`animate-card-stagger-in group relative flex aspect-square cursor-pointer items-center justify-center overflow-hidden p-1.5 ${
-                      isDrawing ? '' : 'checkerboard'
+                      showSolidBg ? '' : 'checkerboard'
                     }`}
                     title={project.name}
                   >
-                    {isDrawing && (
+                    {showSolidBg && (
                       <div
                         aria-hidden="true"
                         className="absolute inset-0"
@@ -1036,7 +1038,7 @@ export function HomeScreen({
                         src={project.thumbnail}
                         alt={project.name}
                         className="relative max-h-full max-w-full object-contain"
-                        style={{ imageRendering: isDrawing ? 'auto' : 'pixelated' }}
+                        style={{ imageRendering: isArtboard ? 'auto' : 'pixelated' }}
                       />
                     ) : (
                       <span className="relative text-[10px] text-[var(--text-muted)]">Empty</span>
@@ -1045,7 +1047,11 @@ export function HomeScreen({
                     {/* Always-visible tag */}
                     <div className="pointer-events-none absolute top-1 left-1 flex items-center gap-0.5 sm:top-1.5 sm:left-1.5">
                       <span className="rounded bg-black/70 px-1 py-0.5 text-[8px] font-semibold leading-none text-white sm:px-1.5 sm:text-[9px]">
-                        {isDrawing ? 'Drawing' : 'Pixel'}
+                        {project.studioMode === 'drawing'
+                          ? 'Drawing'
+                          : project.studioMode === 'vector'
+                            ? 'Vector'
+                            : 'Pixel'}
                       </span>
                       {isSignedIn && project.source === 'local' && (
                         <span className="rounded border border-white/20 bg-black/70 px-1 py-0.5 text-[7px] font-medium leading-none text-white/90 sm:text-[8px]">
@@ -1101,7 +1107,15 @@ export function HomeScreen({
               </button>
 
               {filteredProjects.map((project, index) => {
-                const isDrawing = project.studioMode === 'drawing'
+                const isArtboard =
+                  project.studioMode === 'drawing' || project.studioMode === 'vector'
+                const showSolidBg = isArtboard && project.paperStyle !== 'transparent'
+                const modeLabel =
+                  project.studioMode === 'drawing'
+                    ? 'Drawing'
+                    : project.studioMode === 'vector'
+                      ? 'Vector'
+                      : 'Pixel Art'
                 const paperColor =
                   PAPER_PRESETS.find((p) => p.id === project.paperStyle)?.color ?? '#faf6ee'
 
@@ -1121,16 +1135,16 @@ export function HomeScreen({
                   >
                     <div
                       className={`relative flex flex-1 items-center justify-center overflow-hidden p-2.5 sm:p-3 ${
-                        isDrawing ? '' : 'checkerboard'
+                        showSolidBg ? '' : 'checkerboard'
                       }`}
-                      style={isDrawing ? { backgroundColor: paperColor } : undefined}
+                      style={showSolidBg ? { backgroundColor: paperColor } : undefined}
                     >
                       {project.thumbnail ? (
                         <img
                           src={project.thumbnail}
                           alt={project.name}
                           className="max-h-full max-w-full object-contain"
-                          style={{ imageRendering: isDrawing ? 'auto' : 'pixelated' }}
+                          style={{ imageRendering: isArtboard ? 'auto' : 'pixelated' }}
                         />
                       ) : (
                         <span className="text-xs text-[var(--text-muted)]">Empty</span>
@@ -1138,7 +1152,7 @@ export function HomeScreen({
 
                       <div className="absolute top-2 left-2 flex items-center gap-1">
                         <span className="rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                          {isDrawing ? 'Drawing' : 'Pixel Art'}
+                          {modeLabel}
                         </span>
                         {isSignedIn && project.source === 'local' && (
                           <span
@@ -1311,7 +1325,15 @@ export function HomeScreen({
 
       {/* Smooth project preview & actions modal before opening /editor/ */}
       {selectedProject && (() => {
-        const isDrawing = selectedProject.studioMode === 'drawing'
+        const isArtboard =
+          selectedProject.studioMode === 'drawing' || selectedProject.studioMode === 'vector'
+        const showSolidBg = isArtboard && selectedProject.paperStyle !== 'transparent'
+        const modeLabel =
+          selectedProject.studioMode === 'drawing'
+            ? 'Drawing'
+            : selectedProject.studioMode === 'vector'
+              ? 'Vector'
+              : 'Pixel Art'
         const paperColor =
           PAPER_PRESETS.find((p) => p.id === selectedProject.paperStyle)?.color ?? '#faf6ee'
 
@@ -1333,16 +1355,16 @@ export function HomeScreen({
               {/* Preview */}
               <div
                 className={`relative flex aspect-[16/10] w-full items-center justify-center overflow-hidden p-5 ${
-                  isDrawing ? '' : 'checkerboard'
+                  showSolidBg ? '' : 'checkerboard'
                 }`}
-                style={isDrawing ? { backgroundColor: paperColor } : undefined}
+                style={showSolidBg ? { backgroundColor: paperColor } : undefined}
               >
                 {selectedProject.thumbnail ? (
                   <img
                     src={selectedProject.thumbnail}
                     alt={selectedProject.name}
                     className="max-h-full max-w-full object-contain drop-shadow-sm"
-                    style={{ imageRendering: isDrawing ? 'auto' : 'pixelated' }}
+                    style={{ imageRendering: isArtboard ? 'auto' : 'pixelated' }}
                   />
                 ) : (
                   <span className="text-sm text-[var(--text-muted)]">Empty canvas</span>
@@ -1350,7 +1372,7 @@ export function HomeScreen({
 
                 <div className="absolute top-3 left-3 flex items-center gap-1.5">
                   <span className="rounded-md bg-black/70 px-2 py-0.5 text-[11px] font-semibold text-white">
-                    {isDrawing ? 'Drawing' : 'Pixel Art'}
+                    {modeLabel}
                   </span>
                   {isSignedIn && selectedProject.source === 'local' && (
                     <span className="inline-flex items-center gap-1 rounded-md border border-white/20 bg-black/70 px-2 py-0.5 text-[11px] font-medium text-white/90">

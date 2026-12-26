@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, PanelLeft, PanelRight, Plus, X } from 'lucide-react'
 import { spriteEngine } from '@/engine/spriteEngine'
 import { useEditorStore } from '@/store/useEditorStore'
-import { PAPER_PRESETS } from '@/types'
+import { ARTBOARD_PRESETS } from '@/types'
 import {
   applyToneToImageData,
   DEFAULT_TONE,
@@ -379,7 +379,7 @@ export function RightPanel() {
           <div className="flex items-center justify-between gap-2 pt-0.5">
             <span className="text-[11px] text-[var(--text-secondary)]">Paper</span>
             <div className="flex items-center gap-1.5">
-              {PAPER_PRESETS.map((paper) => {
+              {ARTBOARD_PRESETS.map((paper) => {
                 const active = paperStyle === paper.id
                 return (
                   <button
@@ -388,8 +388,10 @@ export function RightPanel() {
                     onClick={() => setPaperStyle(paper.id)}
                     title={`${paper.label} paper`}
                     aria-label={`${paper.label} paper`}
-                    style={{ backgroundColor: paper.color }}
+                    style={paper.color ? { backgroundColor: paper.color } : undefined}
                     className={`h-5 w-5 rounded-full border transition-transform ${
+                      paper.color === null ? 'checkerboard' : ''
+                    } ${
                       active
                         ? 'scale-110 border-[var(--accent)] ring-2 ring-[var(--accent)]/40'
                         : 'border-[var(--border-strong)] hover:scale-105'

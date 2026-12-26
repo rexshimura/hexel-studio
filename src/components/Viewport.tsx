@@ -1988,7 +1988,9 @@ export function Viewport({ user = null }: ViewportProps) {
   const isDrawing = studioMode === 'drawing'
   const showPixelGrid = !isDrawing && showGrid && zoom >= 6
   const paperColor =
-    PAPER_PRESETS.find((p) => p.id === paperStyle)?.color ?? '#faf6ee'
+    paperStyle === 'transparent'
+      ? null
+      : PAPER_PRESETS.find((p) => p.id === paperStyle)?.color ?? '#faf6ee'
 
   const showBrushPreview =
     !isPanning &&
@@ -2056,11 +2058,11 @@ export function Viewport({ user = null }: ViewportProps) {
           key={`${projectId}-${studioMode}`}
           className={`relative h-full w-full ${
             isDrawing
-              ? 'animate-paper-slide-in rounded-sm'
+              ? `animate-paper-slide-in rounded-sm ${paperColor === null ? 'checkerboard' : ''}`
               : 'animate-pixel-canvas-in checkerboard'
           }`}
           style={{
-            backgroundColor: isDrawing ? paperColor : undefined,
+            backgroundColor: isDrawing && paperColor ? paperColor : undefined,
             boxShadow: isDrawing
               ? '0 10px 30px rgba(0,0,0,0.22), 0 0 0 1px var(--canvas-ring)'
               : '0 0 0 1px var(--canvas-ring)',

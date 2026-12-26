@@ -114,7 +114,9 @@ function KeySection({ title, rows }: { title: string; rows: ShortcutRow[] }) {
 
 export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
   const studioMode = useEditorStore((s) => s.studioMode)
-  const [tab, setTab] = useState<'pixel' | 'drawing'>(studioMode)
+  const [tab, setTab] = useState<'pixel' | 'drawing'>(
+    studioMode === 'drawing' ? 'drawing' : 'pixel'
+  )
 
   if (!open) return null
 

@@ -79,6 +79,21 @@ const MobileEditorDock = lazy(() =>
 const ExportModal = lazy(() =>
   import('@/components/ExportModal').then((m) => ({ default: m.ExportModal }))
 )
+const VectorLeftToolbar = lazy(() =>
+  import('@/components/vector/VectorLeftToolbar').then((m) => ({ default: m.VectorLeftToolbar }))
+)
+const VectorRightPanel = lazy(() =>
+  import('@/components/vector/VectorRightPanel').then((m) => ({ default: m.VectorRightPanel }))
+)
+const VectorLayersPanel = lazy(() =>
+  import('@/components/vector/VectorLayersPanel').then((m) => ({ default: m.VectorLayersPanel }))
+)
+const VectorViewport = lazy(() =>
+  import('@/components/vector/VectorViewport').then((m) => ({ default: m.VectorViewport }))
+)
+const VectorExportModal = lazy(() =>
+  import('@/components/vector/VectorExportModal').then((m) => ({ default: m.VectorExportModal }))
+)
 const NewCanvasModal = lazy(() =>
   import('@/components/NewCanvasModal').then((m) => ({ default: m.NewCanvasModal }))
 )
@@ -111,6 +126,7 @@ function RouteFallback() {
 
 export default function App() {
   const panelSide = useEditorStore((s) => s.panelSide)
+  const studioMode = useEditorStore((s) => s.studioMode)
   const initialRoute = parseRoute()
   const [view, setView] = useState<
     'landing' | 'home' | 'community' | 'minigames' | 'tokens' | 'profile' | 'editor' | 'admin' | 'notfound'
@@ -1230,31 +1246,52 @@ export default function App() {
           onOpenAuth={() => setAuthModal({ open: true, mode: 'signin', reason: null })}
         />
 
-        <div className="flex min-h-0 flex-1 overflow-hidden">
-          <div className="hidden md:flex">
-            <LeftToolbar />
+        {studioMode === 'vector' ? (
+          <div className="flex min-h-0 flex-1 overflow-hidden">
+            <VectorLeftToolbar />
+            {panelSide === 'left' && (
+              <div className="hidden md:flex">
+                <VectorRightPanel />
+                <VectorLayersPanel />
+              </div>
+            )}
+            <VectorViewport />
+            {panelSide === 'right' && (
+              <div className="hidden md:flex">
+                <VectorRightPanel />
+                <VectorLayersPanel />
+              </div>
+            )}
           </div>
-          {panelSide === 'left' && (
-            <div className="hidden md:flex">
-              <RightPanel />
-              <LayersPanel />
+        ) : (
+          <>
+            <div className="flex min-h-0 flex-1 overflow-hidden">
+              <div className="hidden md:flex">
+                <LeftToolbar />
+              </div>
+              {panelSide === 'left' && (
+                <div className="hidden md:flex">
+                  <RightPanel />
+                  <LayersPanel />
+                </div>
+              )}
+              <Viewport user={user} />
+              {panelSide === 'right' && (
+                <div className="hidden md:flex">
+                  <RightPanel />
+                  <LayersPanel />
+                </div>
+              )}
             </div>
-          )}
-          <Viewport user={user} />
-          {panelSide === 'right' && (
-            <div className="hidden md:flex">
-              <RightPanel />
-              <LayersPanel />
+
+            <div className="hidden md:block">
+              <Timeline />
             </div>
-          )}
-        </div>
+            <MobileEditorDock />
+          </>
+        )}
 
-        <div className="hidden md:block">
-          <Timeline />
-        </div>
-        <MobileEditorDock />
-
-        <ExportModal />
+        {studioMode === 'vector' ? <VectorExportModal /> : <ExportModal />}
         {publishTarget && (
           <PublishModal
             project={publishTarget}
