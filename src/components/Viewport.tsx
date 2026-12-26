@@ -264,6 +264,35 @@ export function Viewport({ user = null }: ViewportProps) {
   const syncHistoryFlags = useEditorStore((s) => s.syncHistoryFlags)
 
   const [isPanning, setIsPanning] = useState(false)
+  const touchPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map())
+  const pinchGestureRef = useRef<{
+    startDist: number
+    startZoom: number
+    startMidX: number
+    startMidY: number
+    startPanX: number
+    startPanY: number
+    startedAt: number
+    maxPointers: number
+    moved: boolean
+  } | null>(null)
+
+  // Auto-fit canvas neatly on phone-sized viewports
+  useEffect(() => {
+    if (typeof window === 'undefined' || window.innerWidth >= 768) return
+    const raf = window.requestAnimationFrame(() => {
+      const el = containerRef.current
+      if (!el) return
+      const rect = el.getBoundingClientRect()
+      if (rect.width < 10 || rect.height < 10) return
+      const pad = 20
+      const fitZoom = Math.min((rect.width - pad) / width, (rect.height - pad) / height)
+      const clamped = Math.max(0.2, Math.min(48, Math.round(fitZoom * 100) / 100))
+      useEditorStore.getState().setZoom(clamped)
+      useEditorStore.getState().setPan(0, 0)
+    })
+    return () => window.cancelAnimationFrame(raf)
+  }, [projectId, width, height])
 
   // Broadcast cursor position across the entire window (including tools, layers, and frames)
   useEffect(() => {
@@ -920,6 +949,50 @@ export function Viewport({ user = null }: ViewportProps) {
   const handlePointerDown = (e: React.PointerEvent) => {
     if (!activeFrame || !activeLayer) return
 
+    // Mobile multi-touch pinch-to-zoom, 2-finger pan, and 2/3-finger tap Undo/Redo
+    if (e.pointerType === 'touch') {
+      touchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      const count = touchPointersRef.current.size
+      if (count >= 2) {
+        // Cancel any active single-finger drawing stroke so zooming never leaves a stray dot
+        const st = interactionRef.current
+        if (st.active && st.mode === 'draw') {
+          if (st.snapshot && st.layerId) {
+            const useOver = spriteEngine.isLayerStrokeTargetOver(st.layerId)
+            if (useOver) {
+              spriteEngine.restoreOverSnapshot(st.layerId, st.snapshot)
+            } else {
+              spriteEngine.restoreSnapshot(st.layerId, st.snapshot)
+            }
+            spriteEngine.setLayerStrokeTarget(st.layerId, false)
+          }
+          activeWiggleRef.current = null
+          activeHighlighterRef.current = null
+          clearPreview()
+          interactionRef.current = { ...st, active: false, mode: null, snapshot: null }
+          redrawMainCanvas()
+        }
+        const pts = Array.from(touchPointersRef.current.values())
+        const dx = pts[1].x - pts[0].x
+        const dy = pts[1].y - pts[0].y
+        const dist = Math.hypot(dx, dy)
+        const midX = (pts[0].x + pts[1].x) / 2
+        const midY = (pts[0].y + pts[1].y) / 2
+        pinchGestureRef.current = {
+          startDist: Math.max(1, dist),
+          startZoom: zoom,
+          startMidX: midX,
+          startMidY: midY,
+          startPanX: panX,
+          startPanY: panY,
+          startedAt: pinchGestureRef.current?.startedAt ?? performance.now(),
+          maxPointers: Math.max(pinchGestureRef.current?.maxPointers ?? 0, count),
+          moved: pinchGestureRef.current?.moved ?? false,
+        }
+        return
+      }
+    }
+
     if (e.button === 1 || spaceDownRef.current) {
       e.preventDefault()
       ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
@@ -1296,6 +1369,31 @@ export function Viewport({ user = null }: ViewportProps) {
   }
 
   const handlePointerMove = (e: React.PointerEvent) => {
+    if (e.pointerType === 'touch' && touchPointersRef.current.has(e.pointerId)) {
+      touchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      const pinch = pinchGestureRef.current
+      if (pinch && touchPointersRef.current.size >= 2) {
+        const pts = Array.from(touchPointersRef.current.values())
+        const dx = pts[1].x - pts[0].x
+        const dy = pts[1].y - pts[0].y
+        const dist = Math.hypot(dx, dy)
+        const midX = (pts[0].x + pts[1].x) / 2
+        const midY = (pts[0].y + pts[1].y) / 2
+        const moveDist = Math.hypot(midX - pinch.startMidX, midY - pinch.startMidY)
+        if (moveDist > 8 || Math.abs(dist - pinch.startDist) > 10) {
+          pinch.moved = true
+        }
+        const scale = dist / Math.max(1, pinch.startDist)
+        const nextZoom = Math.max(0.2, Math.min(48, Math.round(pinch.startZoom * scale * 100) / 100))
+        setZoom(nextZoom)
+        setPan(
+          pinch.startPanX + (midX - pinch.startMidX),
+          pinch.startPanY + (midY - pinch.startMidY)
+        )
+        return
+      }
+    }
+
     const pt = getCanvasPoint(e)
     const ix = Math.floor(pt.x)
     const iy = Math.floor(pt.y)
@@ -1621,6 +1719,25 @@ export function Viewport({ user = null }: ViewportProps) {
   }
 
   const handlePointerUp = (e: React.PointerEvent) => {
+    if (e.pointerType === 'touch') {
+      touchPointersRef.current.delete(e.pointerId)
+      const pinch = pinchGestureRef.current
+      if (pinch) {
+        if (touchPointersRef.current.size === 0) {
+          const elapsed = performance.now() - pinch.startedAt
+          if (!pinch.moved && elapsed < 280) {
+            if (pinch.maxPointers === 2) {
+              useEditorStore.getState().undo()
+            } else if (pinch.maxPointers >= 3) {
+              useEditorStore.getState().redo()
+            }
+          }
+          pinchGestureRef.current = null
+        }
+        return
+      }
+    }
+
     const st = interactionRef.current
     if (!st.active) return
 
@@ -1907,6 +2024,14 @@ export function Viewport({ user = null }: ViewportProps) {
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
+      onPointerCancel={(e) => {
+        if (e.pointerType === 'touch') {
+          touchPointersRef.current.delete(e.pointerId)
+          if (touchPointersRef.current.size === 0) {
+            pinchGestureRef.current = null
+          }
+        }
+      }}
       onPointerLeave={() => {
         setCursorPos(null)
         setBrushClientPos(null)
@@ -2212,8 +2337,8 @@ export function Viewport({ user = null }: ViewportProps) {
         )}
       </div>
 
-      {/* Bottom status overlay */}
-      <div className="pointer-events-none absolute bottom-3 left-3 flex items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 py-1 text-[11px] font-medium tabular-nums text-[var(--text-secondary)]">
+      {/* Bottom status overlay (desktop only) */}
+      <div className="pointer-events-none hidden md:flex absolute bottom-3 left-3 items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 py-1 text-[11px] font-medium tabular-nums text-[var(--text-secondary)]">
         <span>{cursorPos ? `${cursorPos.x}, ${cursorPos.y}` : '— , —'}</span>
         <span className="h-3 w-px bg-[var(--border)]" />
         <span>{Math.round(zoom * 100)}%</span>
@@ -2221,19 +2346,39 @@ export function Viewport({ user = null }: ViewportProps) {
         <span className="text-[var(--text-muted)]">Middle-drag or Space + Drag to pan</span>
       </div>
 
-      <div className="absolute right-3 bottom-3 flex items-center gap-0.5 rounded-md border border-[var(--border)] bg-[var(--bg-panel)]/95 p-0.5">
+      <div
+        className="absolute right-3 bottom-3 z-20 flex items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)]/92 p-0.5 backdrop-blur-sm"
+        onPointerDown={(e) => e.stopPropagation()}
+        onPointerMove={(e) => e.stopPropagation()}
+        onPointerUp={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
+        onWheel={(e) => e.stopPropagation()}
+      >
         <button
           type="button"
-          onClick={() => setZoom(Math.max(0.5, Math.round(zoom * 0.75 * 10) / 10))}
+          onClick={() => setZoom(Math.max(0.2, Math.round(zoom * 0.75 * 100) / 100))}
           className="flex h-7 w-7 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           title="Zoom out"
           aria-label="Zoom out"
         >
           <ZoomOut className="h-3.5 w-3.5" />
         </button>
+        <span className="px-1 text-[10px] font-semibold tabular-nums text-[var(--text-secondary)] md:hidden">
+          {Math.round(zoom * 100)}%
+        </span>
         <button
           type="button"
-          onClick={resetView}
+          onClick={() => {
+            if (typeof window !== 'undefined' && window.innerWidth < 768 && containerRef.current) {
+              const rect = containerRef.current.getBoundingClientRect()
+              const pad = 20
+              const fitZoom = Math.min((rect.width - pad) / width, (rect.height - pad) / height)
+              setZoom(Math.max(0.2, Math.min(48, Math.round(fitZoom * 100) / 100)))
+              setPan(0, 0)
+              return
+            }
+            resetView()
+          }}
           className="flex h-7 w-7 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           title="Reset view"
           aria-label="Reset view"
@@ -2242,7 +2387,7 @@ export function Viewport({ user = null }: ViewportProps) {
         </button>
         <button
           type="button"
-          onClick={() => setZoom(Math.min(48, Math.round(zoom * 1.35 * 10) / 10))}
+          onClick={() => setZoom(Math.min(48, Math.round(zoom * 1.35 * 100) / 100))}
           className="flex h-7 w-7 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           title="Zoom in"
           aria-label="Zoom in"

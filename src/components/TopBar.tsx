@@ -162,21 +162,22 @@ export function TopBar({
   }
 
   return (
-    <header className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--bg-panel)] px-3 select-none">
-      <div className="flex items-center gap-2">
+    <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg-panel)] px-2.5 md:px-3 select-none">
+      <div className="flex min-w-0 items-center gap-1.5 md:gap-2">
         <button
           type="button"
           onClick={onBackHome}
-          className="flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          className="flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           title="Back to projects"
+          aria-label="Back to projects"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          <span>Projects</span>
+          <span className="hidden md:inline">Projects</span>
         </button>
 
-        <div className="h-5 w-px bg-[var(--border)]" />
+        <div className="h-5 w-px shrink-0 bg-[var(--border)]" />
 
-        <div className="flex items-center gap-2 pr-1">
+        <div className="flex min-w-0 items-center gap-2 pr-1">
           {editingName ? (
             <input
               autoFocus
@@ -190,25 +191,25 @@ export function TopBar({
                 if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
                 else if (e.key === 'Escape') setEditingName(false)
               }}
-              className="h-7 w-40 rounded border border-[var(--accent)] bg-[var(--bg-surface)] px-2 text-xs font-semibold text-[var(--text-primary)] outline-none"
+              className="h-7 w-32 md:w-40 rounded border border-[var(--accent)] bg-[var(--bg-surface)] px-2 text-xs font-semibold text-[var(--text-primary)] outline-none"
             />
           ) : (
             <button
               type="button"
               onClick={() => setEditingName(true)}
-              className="max-w-44 truncate rounded px-1.5 py-0.5 text-sm font-semibold tracking-tight text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+              className="min-w-0 max-w-36 md:max-w-44 truncate rounded px-1.5 py-0.5 text-sm font-semibold tracking-tight text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
               title="Click to rename project"
             >
               {projectName}
             </button>
           )}
-          <span className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
+          <span className="hidden shrink-0 rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] md:inline-block">
             {studioMode === 'drawing' ? 'Drawing' : 'Pixel Art'}
           </span>
           <button
             type="button"
             onClick={onOpenCanvasSettings}
-            className="rounded border border-[var(--border)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
+            className="hidden shrink-0 rounded border border-[var(--border)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text-primary)] md:inline-block"
             title="Canvas settings (resize canvas)"
           >
             {width}×{height}

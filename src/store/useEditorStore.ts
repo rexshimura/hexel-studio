@@ -594,7 +594,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setShapeFilled: (shapeFilled) => set({ shapeFilled }),
   setRightClickErase: (rightClickErase) => set({ rightClickErase }),
   setSnapToGrid: (snapToGrid) => set({ snapToGrid }),
-  setZoom: (zoom) => set({ zoom: Math.max(0.5, Math.min(48, zoom)) }),
+  setZoom: (zoom) => set({ zoom: Math.max(0.2, Math.min(48, zoom)) }),
   setPan: (panX, panY) => set({ panX, panY }),
   resetView: () => {
     const { width, height } = get()

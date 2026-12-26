@@ -6,6 +6,7 @@ import {
   exportFramesToGifBlob,
   exportFrameToPng,
   exportSpriteSheetPng,
+  exportWiggleFrameToGifBlob,
 } from '@/io/exportGif'
 import { useEditorStore } from '@/store/useEditorStore'
 
@@ -28,6 +29,7 @@ export function ExportModal() {
   const height = useEditorStore((s) => s.height)
   const studioMode = useEditorStore((s) => s.studioMode)
   const storeFps = useEditorStore((s) => s.fps)
+  const wiggleStrokes = useEditorStore((s) => s.wiggleStrokes)
 
   const [format, setFormat] = useState<ExportFormat>('gif')
   const [scale, setScale] = useState(width <= 64 ? 4 : width <= 128 ? 2 : 1)
@@ -37,9 +39,16 @@ export function ExportModal() {
   const [bgColor, setBgColor] = useState('#111113')
   const [smoothBlend, setSmoothBlend] = useState(false)
   const [smoothSteps, setSmoothSteps] = useState(2)
+  const [exportFrameWiggle, setExportFrameWiggle] = useState(true)
   const [filename, setFilename] = useState('sprite-animation')
   const [busy, setBusy] = useState(false)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+
+  const activeFrame = frames.find((f) => f.id === activeFrameId) ?? frames[0]
+  const activeFrameHasWiggle = Boolean(
+    activeFrame && wiggleStrokes.some((s) => s.frameId === activeFrame.id)
+  )
+  const currentFrameAsWiggleGif = format === 'png' && activeFrameHasWiggle && exportFrameWiggle
 
   useEffect(() => {
     if (open) {
@@ -97,9 +106,23 @@ export function ExportModal() {
           return
         }
 
-        // Current frame PNG preview
-        const activeFrame = frames.find((f) => f.id === activeFrameId) ?? frames[0]
+        // Current frame preview (Animated Wiggle GIF or Static PNG)
         if (!activeFrame) return
+        if (currentFrameAsWiggleGif) {
+          const blob = exportWiggleFrameToGifBlob({
+            frame: activeFrame,
+            scale: Math.min(scale, 2),
+            backgroundColor: transparent ? null : bgColor,
+            fps: 7,
+            loop: true,
+          })
+          const nextUrl = URL.createObjectURL(blob)
+          setPreviewUrl((prev) => {
+            if (prev?.startsWith('blob:')) URL.revokeObjectURL(prev)
+            return nextUrl
+          })
+          return
+        }
         const rendered = spriteEngine.renderFrameToCanvas(activeFrame, Math.min(scale, 2))
         const dataUrl = rendered.toDataURL('image/png')
         setPreviewUrl((prev) => {
@@ -111,7 +134,7 @@ export function ExportModal() {
       }
     }, 90)
     return () => window.clearTimeout(timer)
-  }, [open, format, frames, activeFrameId, studioMode, fps, scale, loop, transparent, bgColor, smoothBlend, smoothSteps])
+  }, [open, format, frames, activeFrame, activeFrameId, currentFrameAsWiggleGif, studioMode, fps, scale, loop, transparent, bgColor, smoothBlend, smoothSteps])
 
   if (!open) return null
 
@@ -122,12 +145,31 @@ export function ExportModal() {
       ? frames.length + (loop ? frames.length : frames.length - 1) * smoothSteps
       : frames.length
   const safeName = (filename.trim() || 'sprite-animation').replace(/\.(gif|png)$/i, '')
-  const activeExt = FORMAT_OPTIONS.find((f) => f.id === format)?.ext ?? '.gif'
+  const activeExt = currentFrameAsWiggleGif
+    ? '.gif'
+    : (FORMAT_OPTIONS.find((f) => f.id === format)?.ext ?? '.gif')
 
   const handleExport = () => {
     if (format === 'png') {
-      const activeFrame = frames.find((f) => f.id === activeFrameId) ?? frames[0]
       if (!activeFrame) return
+      if (currentFrameAsWiggleGif) {
+        setBusy(true)
+        window.setTimeout(() => {
+          try {
+            const blob = exportWiggleFrameToGifBlob({
+              frame: activeFrame,
+              scale,
+              backgroundColor: transparent ? null : bgColor,
+              fps: 7,
+              loop: true,
+            })
+            downloadBlob(blob, `${safeName}.gif`)
+          } finally {
+            setBusy(false)
+          }
+        }, 20)
+        return
+      }
       exportFrameToPng(activeFrame, scale, `${safeName}.png`)
       return
     }
@@ -364,7 +406,44 @@ export function ExportModal() {
           )}
         </div>
 
-        <div className="mt-4 flex shrink-0 items-center justify-end gap-2 pt-2 border-t border-[var(--border)]">
+          {format === 'png' && activeFrameHasWiggle && (
+            <div className="mt-2 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-2.5">
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="text-xs font-medium text-[var(--text-primary)]">
+                  Squiggly Animation
+                </span>
+                <span className="text-[10px] font-medium text-[var(--text-muted)]">
+                  3 boil frames · 7 FPS
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-1 rounded-lg bg-[var(--bg-panel)] p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setExportFrameWiggle(true)}
+                  className={`h-7 rounded-md text-xs font-medium transition-colors ${
+                    exportFrameWiggle
+                      ? 'bg-[var(--accent)] text-white'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  Wiggle GIF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExportFrameWiggle(false)}
+                  className={`h-7 rounded-md text-xs font-medium transition-colors ${
+                    !exportFrameWiggle
+                      ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  Static PNG
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="mt-4 flex shrink-0 items-center justify-end gap-2 pt-2 border-t border-[var(--border)]">
           <button
             type="button"
             onClick={() => setOpen(false)}
@@ -385,7 +464,9 @@ export function ExportModal() {
                 ? 'Export GIF'
                 : format === 'spritesheet'
                   ? 'Export Sprite Sheet'
-                  : 'Export PNG'}
+                  : currentFrameAsWiggleGif
+                    ? 'Export Wiggle GIF'
+                    : 'Export PNG'}
           </button>
         </div>
       </div>

@@ -67,6 +67,9 @@ const Viewport = lazy(() =>
 const Timeline = lazy(() =>
   import('@/components/Timeline').then((m) => ({ default: m.Timeline }))
 )
+const MobileEditorDock = lazy(() =>
+  import('@/components/MobileEditorDock').then((m) => ({ default: m.MobileEditorDock }))
+)
 const ExportModal = lazy(() =>
   import('@/components/ExportModal').then((m) => ({ default: m.ExportModal }))
 )
@@ -1064,7 +1067,7 @@ export default function App() {
   return (
     <div
       key="editor"
-      className="relative flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]"
+      className="relative flex h-[100dvh] w-screen flex-col overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]"
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
@@ -1082,23 +1085,28 @@ export default function App() {
         />
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          <LeftToolbar />
+          <div className="hidden md:flex">
+            <LeftToolbar />
+          </div>
           {panelSide === 'left' && (
-            <>
+            <div className="hidden md:flex">
               <RightPanel />
               <LayersPanel />
-            </>
+            </div>
           )}
           <Viewport user={user} />
           {panelSide === 'right' && (
-            <>
+            <div className="hidden md:flex">
               <RightPanel />
               <LayersPanel />
-            </>
+            </div>
           )}
         </div>
 
-        <Timeline />
+        <div className="hidden md:block">
+          <Timeline />
+        </div>
+        <MobileEditorDock />
 
         <ExportModal />
         <CollabManager user={user} />

@@ -301,8 +301,8 @@ export function DailyLoginButton({ uid }: DailyLoginButtonProps) {
               role="dialog"
               aria-modal="true"
               aria-label="Daily Login Rewards"
-              className={`animate-modal-pop-in relative w-full overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-2xl ${
-                justClaimed ? 'max-w-sm p-6 text-center' : 'max-w-xl p-5'
+              className={`animate-modal-pop-in relative max-h-[90dvh] w-full overflow-y-auto rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-2xl ${
+                justClaimed ? 'max-w-sm p-5 sm:p-6 text-center' : 'max-w-xl p-4 sm:p-5'
               }`}
               onClick={(e) => e.stopPropagation()}
             >

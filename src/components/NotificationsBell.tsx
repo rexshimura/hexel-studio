@@ -339,7 +339,7 @@ export function NotificationsBell({
       </button>
 
       {open && (
-        <div className="animate-modal-pop-in absolute top-full right-0 z-50 mt-2 w-80 overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-2xl">
+        <div className="animate-modal-pop-in fixed top-16 right-3 left-3 z-50 w-auto overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-2xl sm:absolute sm:top-full sm:right-0 sm:left-auto sm:mt-2 sm:w-80">
           <div className="flex items-center justify-between border-b border-[var(--border)] px-3.5 py-2.5">
             <span className="text-xs font-semibold text-[var(--text-primary)]">
               Notifications

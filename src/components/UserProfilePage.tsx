@@ -511,7 +511,7 @@ export function UserProfilePage({
   const activeList = listModal === 'followers' ? followers : listModal === 'following' ? following : []
 
   return (
-    <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
+    <div className="relative flex h-[100dvh] w-screen flex-col overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
       {!loading && publicProfile?.background && (
         <ProfileBackground
           backgroundId={publicProfile.background}
@@ -520,96 +520,101 @@ export function UserProfilePage({
         />
       )}
       {/* Header matching Projects & Community */}
-      <header className="relative z-30 flex h-14 shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--bg-panel)]/95 px-6 backdrop-blur-sm">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onBackToLanding}
-            className="flex items-center gap-2 rounded-lg py-1 pr-1.5 text-left transition-opacity hover:opacity-80"
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 128 128"
-              fill="none"
-              className="h-6 w-6 shrink-0 text-[var(--text-primary)]"
-              aria-hidden="true"
+      <header className="relative z-30 shrink-0 border-b border-[var(--border)] bg-[var(--bg-panel)]/95 backdrop-blur-sm">
+        <div className="flex h-14 items-center justify-between gap-2 px-3.5 md:px-6">
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={onBackToLanding}
+              className="flex items-center gap-2 rounded-lg py-1 pr-1.5 text-left transition-opacity hover:opacity-80"
             >
-              <path
-                d="M64 10L111 37V91L64 118L17 91V37L64 10Z"
-                stroke="currentColor"
-                strokeWidth="10"
-                strokeLinejoin="round"
-              />
-              <rect x="41" y="38" width="13" height="52" rx="1.5" fill="currentColor" />
-              <rect x="74" y="38" width="13" height="52" rx="1.5" fill="currentColor" />
-              <rect x="54" y="57.5" width="20" height="13" fill="currentColor" />
-              <rect x="61" y="42" width="6" height="6" fill="currentColor" />
-            </svg>
-            <span className="text-base font-semibold tracking-tight">Hexel</span>
-          </button>
-          <span className="alpha-badge rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1.5 py-0.5 text-[9px] font-normal tracking-widest text-[var(--text-primary)] uppercase leading-none">
-            Alpha
-          </span>
-          <span className="text-[10px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
-            1.3.9
-          </span>
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 128 128"
+                fill="none"
+                className="h-6 w-6 shrink-0 text-[var(--text-primary)]"
+                aria-hidden="true"
+              >
+                <path
+                  d="M64 10L111 37V91L64 118L17 91V37L64 10Z"
+                  stroke="currentColor"
+                  strokeWidth="10"
+                  strokeLinejoin="round"
+                />
+                <rect x="41" y="38" width="13" height="52" rx="1.5" fill="currentColor" />
+                <rect x="74" y="38" width="13" height="52" rx="1.5" fill="currentColor" />
+                <rect x="54" y="57.5" width="20" height="13" fill="currentColor" />
+                <rect x="61" y="42" width="6" height="6" fill="currentColor" />
+              </svg>
+              <span className="text-base font-semibold tracking-tight">Hexel</span>
+            </button>
+            <div className="hidden items-center gap-1.5 leading-none md:flex">
+              <span className="alpha-badge rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1.5 py-0.5 text-[9px] font-normal tracking-widest text-[var(--text-primary)] uppercase leading-none">
+                Alpha
+              </span>
+              <span className="text-[10px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
+                1.3.9
+              </span>
+            </div>
 
-          <div className="ml-2 flex items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-0.5">
-            <button
-              type="button"
-              onClick={onGoProjects}
-              className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            >
-              <FolderKanban className="h-3.5 w-3.5" />
-              <span>Projects</span>
-            </button>
-            <button
-              type="button"
-              onClick={onGoCommunity}
-              className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            >
-              <Globe className="h-3.5 w-3.5" />
-              <span>Community</span>
-            </button>
+            <div className="ml-2 hidden items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-0.5 md:flex">
+              <button
+                type="button"
+                onClick={onGoProjects}
+                className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              >
+                <FolderKanban className="h-3.5 w-3.5" />
+                <span>Projects</span>
+              </button>
+              <button
+                type="button"
+                onClick={onGoCommunity}
+                className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              >
+                <Globe className="h-3.5 w-3.5" />
+                <span>Community</span>
+              </button>
+            </div>
           </div>
-        </div>
 
-        <div className="flex items-center gap-2">
-          {isSignedIn && user && (
-            <>
-              <DailyLoginButton uid={user.uid} />
-              <HexTokenBadge uid={user.uid} onClick={onOpenTokens} />
-            </>
-          )}
-          {onOpenFeedback && (
+          <div className="flex shrink-0 items-center gap-1.5 md:gap-2">
+            {isSignedIn && user && (
+              <>
+                <DailyLoginButton uid={user.uid} />
+                <div className="hidden md:block">
+                  <HexTokenBadge uid={user.uid} onClick={onOpenTokens} />
+                </div>
+              </>
+            )}
+            {onOpenFeedback && (
+              <button
+                type="button"
+                onClick={onOpenFeedback}
+                className="hidden h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:flex"
+                title="Send feedback"
+                aria-label="Send feedback"
+              >
+                <MessageSquare className="h-4 w-4" />
+              </button>
+            )}
+            {isSignedIn && user && (
+              <NotificationsBell
+                uid={user.uid}
+                onOpenPost={onOpenPostFromNotif}
+                onOpenProfile={onOpenProfile}
+              />
+            )}
             <button
               type="button"
-              onClick={onOpenFeedback}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-              title="Send feedback"
-              aria-label="Send feedback"
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect()
+                toggleTheme({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
+              }}
+              className="hidden h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:flex"
+              aria-label="Toggle theme"
             >
-              <MessageSquare className="h-4 w-4" />
+              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
-          )}
-          {isSignedIn && user && (
-            <NotificationsBell
-              uid={user.uid}
-              onOpenPost={onOpenPostFromNotif}
-              onOpenProfile={onOpenProfile}
-            />
-          )}
-          <button
-            type="button"
-            onClick={(e) => {
-              const rect = e.currentTarget.getBoundingClientRect()
-              toggleTheme({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
-            }}
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-            aria-label="Toggle theme"
-          >
-            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-          </button>
           {isSignedIn && user ? (
             <button
               type="button"
@@ -654,10 +659,10 @@ export function UserProfilePage({
                   </span>
                 )
               })()}
-              <span className="max-w-28 truncate text-xs font-medium text-[var(--text-primary)]">
+              <span className="hidden max-w-28 truncate text-xs font-medium text-[var(--text-primary)] md:inline">
                 {user.name}
               </span>
-              <ChevronDown className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+              <ChevronDown className="hidden h-3.5 w-3.5 text-[var(--text-muted)] md:block" />
             </button>
           ) : (
             <button
@@ -669,9 +674,32 @@ export function UserProfilePage({
             </button>
           )}
         </div>
+        </div>
+
+        {/* Mobile Projects | Community segmented tab row */}
+        <div className="px-3.5 pb-2.5 md:hidden">
+          <div className="grid grid-cols-2 gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-0.5">
+            <button
+              type="button"
+              onClick={onGoProjects}
+              className="flex h-8 items-center justify-center gap-1.5 rounded-md text-xs font-medium text-[var(--text-secondary)]"
+            >
+              <FolderKanban className="h-3.5 w-3.5" />
+              <span>Projects</span>
+            </button>
+            <button
+              type="button"
+              onClick={onGoCommunity}
+              className="flex h-8 items-center justify-center gap-1.5 rounded-md text-xs font-medium text-[var(--text-secondary)]"
+            >
+              <Globe className="h-3.5 w-3.5" />
+              <span>Community</span>
+            </button>
+          </div>
+        </div>
       </header>
 
-      <main className="relative z-10 flex-1 overflow-y-auto px-6 py-8">
+      <main className="relative z-10 flex-1 overflow-y-auto px-3.5 py-5 pb-12 md:px-6 md:py-8">
         <div className="mx-auto max-w-6xl">
           {/* Profile header card (frosted surface keeps text razor-sharp over animated backgrounds) */}
           <div

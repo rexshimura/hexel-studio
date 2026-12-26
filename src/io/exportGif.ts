@@ -155,6 +155,74 @@ export function exportFrameToPng(frame: FrameMeta, scale: number, filename: stri
   }, 'image/png')
 }
 
+export interface ExportWiggleFrameGifOptions {
+  frame: FrameMeta
+  scale: number
+  backgroundColor?: string | null
+  fps?: number
+  loop?: boolean
+}
+
+export function exportWiggleFrameToGifBlob({
+  frame,
+  scale,
+  backgroundColor = null,
+  fps = 7,
+  loop = true,
+}: ExportWiggleFrameGifOptions): Blob {
+  const gif = GIFEncoder()
+  const width = spriteEngine.width * scale
+  const height = spriteEngine.height * scale
+  const delay = Math.max(20, Math.round(1000 / Math.max(1, fps)))
+
+  const stage = document.createElement('canvas')
+  stage.width = width
+  stage.height = height
+  const ctx = stage.getContext('2d', { willReadFrequently: true })!
+  const transparent = !backgroundColor
+
+  for (let boil = 0; boil < 3; boil++) {
+    ctx.clearRect(0, 0, width, height)
+    if (backgroundColor) {
+      ctx.fillStyle = backgroundColor
+      ctx.fillRect(0, 0, width, height)
+    }
+    ctx.save()
+    ctx.scale(scale, scale)
+    spriteEngine.compositeLayers(ctx, frame.layers, (layer, layerCtx, pass) => {
+      spriteEngine.drawLayerWiggles(layerCtx, layer.id, layer.opacity, boil, pass)
+    })
+    ctx.restore()
+
+    const imgData = ctx.getImageData(0, 0, width, height)
+    const { data } = imgData
+    const palette = quantize(data, 256, {
+      format: transparent ? 'rgba4444' : 'rgb565',
+      oneBitAlpha: transparent,
+      clearAlpha: transparent,
+    })
+    const index = applyPalette(data, palette, transparent ? 'rgba4444' : 'rgb565')
+    const transparentIndex = transparent
+      ? palette.findIndex((p) => (p[3] ?? 255) === 0)
+      : -1
+
+    gif.writeFrame(index, width, height, {
+      palette,
+      delay,
+      repeat: loop ? 0 : -1,
+      transparent: transparent && transparentIndex !== -1,
+      transparentIndex: transparentIndex !== -1 ? transparentIndex : 0,
+      dispose: transparent ? 2 : 1,
+    })
+  }
+
+  gif.finish()
+  const raw = gif.bytes()
+  const copy = new Uint8Array(raw.byteLength)
+  copy.set(raw)
+  return new Blob([copy], { type: 'image/gif' })
+}
+
 export function exportSpriteSheetPng(frames: FrameMeta[], scale: number, filename: string): void {
   if (frames.length === 0) return
   const frameW = spriteEngine.width * scale

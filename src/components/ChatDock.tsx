@@ -393,7 +393,7 @@ export function ChatDock({ user, onOpenProfile }: ChatDockProps) {
   )
 
   return (
-    <div className="pointer-events-none fixed right-4 bottom-0 z-40 flex items-end gap-2.5">
+    <div className="pointer-events-none fixed right-4 bottom-0 z-40 hidden items-end gap-2.5 md:flex">
       {/* Docked active conversation window (left of Chat list) */}
       {activePeer && (
         <div className="animate-modal-pop-in pointer-events-auto flex h-[430px] w-80 flex-col overflow-hidden rounded-t-xl border border-b-0 border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-2xl">

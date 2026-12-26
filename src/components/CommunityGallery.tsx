@@ -466,186 +466,213 @@ export function CommunityGallery({
   }
 
   return (
-    <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
+    <div className="relative flex h-[100dvh] w-screen flex-col overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
       {/* Header matching HomeScreen */}
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--bg-panel)] px-6">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onBackToLanding}
-            className="flex items-center gap-2 rounded-lg py-1 pr-1.5 text-left transition-opacity hover:opacity-80"
-            title="Back to Hexel home"
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 128 128"
-              fill="none"
-              className="h-6 w-6 shrink-0 text-[var(--text-primary)]"
-              aria-hidden="true"
+      <header className="shrink-0 border-b border-[var(--border)] bg-[var(--bg-panel)]">
+        <div className="flex h-14 items-center justify-between gap-2 px-3.5 md:px-6">
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={onBackToLanding}
+              className="flex items-center gap-2 rounded-lg py-1 pr-1.5 text-left transition-opacity hover:opacity-80"
+              title="Back to Hexel home"
             >
-              <path
-                d="M64 10L111 37V91L64 118L17 91V37L64 10Z"
-                stroke="currentColor"
-                strokeWidth="10"
-                strokeLinejoin="round"
-              />
-              <rect x="41" y="38" width="13" height="52" rx="1.5" fill="currentColor" />
-              <rect x="74" y="38" width="13" height="52" rx="1.5" fill="currentColor" />
-              <rect x="54" y="57.5" width="20" height="13" fill="currentColor" />
-              <rect x="61" y="42" width="6" height="6" fill="currentColor" />
-            </svg>
-            <span className="text-base font-semibold tracking-tight">Hexel</span>
-          </button>
-          <span className="alpha-badge rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1.5 py-0.5 text-[9px] font-normal tracking-widest text-[var(--text-primary)] uppercase leading-none">
-            Alpha
-          </span>
-          <span className="text-[10px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
-            1.3.9
-          </span>
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 128 128"
+                fill="none"
+                className="h-6 w-6 shrink-0 text-[var(--text-primary)]"
+                aria-hidden="true"
+              >
+                <path
+                  d="M64 10L111 37V91L64 118L17 91V37L64 10Z"
+                  stroke="currentColor"
+                  strokeWidth="10"
+                  strokeLinejoin="round"
+                />
+                <rect x="41" y="38" width="13" height="52" rx="1.5" fill="currentColor" />
+                <rect x="74" y="38" width="13" height="52" rx="1.5" fill="currentColor" />
+                <rect x="54" y="57.5" width="20" height="13" fill="currentColor" />
+                <rect x="61" y="42" width="6" height="6" fill="currentColor" />
+              </svg>
+              <span className="text-base font-semibold tracking-tight">Hexel</span>
+            </button>
+            <div className="hidden items-center gap-1.5 leading-none md:flex">
+              <span className="alpha-badge rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1.5 py-0.5 text-[9px] font-normal tracking-widest text-[var(--text-primary)] uppercase leading-none">
+                Alpha
+              </span>
+              <span className="text-[10px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
+                1.3.9
+              </span>
+            </div>
 
-          {/* Projects | Community tab switcher */}
-          <div className="ml-2 flex items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-0.5">
+            {/* Projects | Community tab switcher (desktop) */}
+            <div className="ml-2 hidden items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-0.5 md:flex">
+              <button
+                type="button"
+                onClick={onGoProjects}
+                className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+              >
+                <FolderKanban className="h-3.5 w-3.5" />
+                <span>Projects</span>
+              </button>
+              <button
+                type="button"
+                className="flex h-7 items-center gap-1.5 rounded-md bg-[var(--bg-active)] px-2.5 text-xs font-medium text-[var(--text-primary)]"
+              >
+                <Globe className="h-3.5 w-3.5" />
+                <span>Community</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5 md:gap-2">
+            <button
+              type="button"
+              onClick={() => void loadPosts()}
+              disabled={loading}
+              className="hidden h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-50 md:flex"
+              title="Refresh community posts"
+              aria-label="Refresh community posts"
+            >
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+
+            {isSignedIn && user && (
+              <>
+                <DailyLoginButton uid={user.uid} />
+                <div className="hidden md:block">
+                  <HexTokenBadge uid={user.uid} onClick={onOpenTokens} />
+                </div>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={onOpenFeedback}
+              className="hidden h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:flex"
+              title="Send feedback"
+              aria-label="Send feedback"
+            >
+              <MessageSquare className="h-4 w-4" />
+            </button>
+
+            {isSignedIn && user && (
+              <NotificationsBell
+                uid={user.uid}
+                onOpenPost={(postId) => {
+                  const found = posts.find((p) => p.id === postId)
+                  if (found) setSelectedPost(found)
+                }}
+                onOpenProfile={onOpenUserProfile}
+              />
+            )}
+
+            <button
+              type="button"
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect()
+                toggleTheme({
+                  x: rect.left + rect.width / 2,
+                  y: rect.top + rect.height / 2,
+                })
+              }}
+              className="hidden h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:flex"
+              title={theme === 'dark' ? 'Switch to light mode (Alt+P)' : 'Switch to dark mode (Alt+P)'}
+              aria-label="Toggle theme"
+            >
+              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+
+            {isSignedIn && user ? (
+              <button
+                type="button"
+                onClick={onOpenProfile}
+                className="inline-flex h-9 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-1.5 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] md:py-1 md:pr-2.5 md:pl-1.5"
+                aria-haspopup="menu"
+                title="Open account menu"
+              >
+                {(() => {
+                  const myBorderId = authorProfiles[user.uid]?.border
+                  const myBorder = myBorderId ? borderMap.get(myBorderId) : undefined
+                  return (
+                    <span className={`relative flex shrink-0 items-center justify-center ${myBorder ? 'mx-0.5 h-5 w-5' : 'h-6 w-6'}`}>
+                      {user.photoURL && !headerAvatarFailed ? (
+                        <img
+                          src={user.photoURL}
+                          alt={user.name}
+                          referrerPolicy="no-referrer"
+                          onError={() => setHeaderAvatarFailed(true)}
+                          className="h-full w-full rounded-full object-cover"
+                        />
+                      ) : (
+                        <span className="flex h-full w-full items-center justify-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-white">
+                          {user.name.slice(0, 1).toUpperCase()}
+                        </span>
+                      )}
+                      {myBorder && (
+                        <img
+                          src={myBorder.src}
+                          alt=""
+                          aria-hidden="true"
+                          draggable={false}
+                          style={getBorderOverlayStyle(myBorder, borderTransforms)}
+                          className="pointer-events-none absolute max-w-none select-none"
+                        />
+                      )}
+                    </span>
+                  )
+                })()}
+                <span className="hidden max-w-28 truncate text-xs font-medium text-[var(--text-primary)] md:inline">
+                  {user.name}
+                </span>
+                <ChevronDown className="hidden h-3.5 w-3.5 text-[var(--text-muted)] md:block" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onOpenAuth}
+                className="hidden h-9 items-center rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] sm:inline-flex"
+              >
+                Sign in
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onCreateNew}
+              className="flex h-9 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 text-xs font-semibold text-white transition-colors hover:bg-[var(--accent-hover)] active:scale-[0.98] md:px-4"
+            >
+              <Plus className="h-4 w-4" />
+              <span className="hidden sm:inline">New</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Mobile Projects | Community segmented tab row */}
+        <div className="px-3.5 pb-2.5 md:hidden">
+          <div className="grid grid-cols-2 gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-0.5">
             <button
               type="button"
               onClick={onGoProjects}
-              className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+              className="flex h-8 items-center justify-center gap-1.5 rounded-md text-xs font-medium text-[var(--text-secondary)]"
             >
               <FolderKanban className="h-3.5 w-3.5" />
               <span>Projects</span>
             </button>
             <button
               type="button"
-              className="flex h-7 items-center gap-1.5 rounded-md bg-[var(--bg-active)] px-2.5 text-xs font-medium text-[var(--text-primary)]"
+              className="flex h-8 items-center justify-center gap-1.5 rounded-md bg-[var(--bg-active)] text-xs font-medium text-[var(--text-primary)]"
             >
               <Globe className="h-3.5 w-3.5" />
               <span>Community</span>
             </button>
           </div>
         </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void loadPosts()}
-            disabled={loading}
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-50"
-            title="Refresh community posts"
-            aria-label="Refresh community posts"
-          >
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
-
-          {isSignedIn && user && (
-            <>
-              <DailyLoginButton uid={user.uid} />
-              <HexTokenBadge uid={user.uid} onClick={onOpenTokens} />
-            </>
-          )}
-
-          <button
-            type="button"
-            onClick={onOpenFeedback}
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-            title="Send feedback"
-            aria-label="Send feedback"
-          >
-            <MessageSquare className="h-4 w-4" />
-          </button>
-
-          {isSignedIn && user && (
-            <NotificationsBell
-              uid={user.uid}
-              onOpenPost={(postId) => {
-                const found = posts.find((p) => p.id === postId)
-                if (found) setSelectedPost(found)
-              }}
-              onOpenProfile={onOpenUserProfile}
-            />
-          )}
-
-          <button
-            type="button"
-            onClick={(e) => {
-              const rect = e.currentTarget.getBoundingClientRect()
-              toggleTheme({
-                x: rect.left + rect.width / 2,
-                y: rect.top + rect.height / 2,
-              })
-            }}
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-            title={theme === 'dark' ? 'Switch to light mode (Alt+P)' : 'Switch to dark mode (Alt+P)'}
-            aria-label="Toggle theme"
-          >
-            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-          </button>
-
-          {isSignedIn && user ? (
-            <button
-              type="button"
-              onClick={onOpenProfile}
-              className="hidden h-9 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] py-1 pr-2.5 pl-1.5 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] sm:inline-flex"
-              aria-haspopup="menu"
-              title="Open account menu"
-            >
-              {(() => {
-                const myBorderId = authorProfiles[user.uid]?.border
-                const myBorder = myBorderId ? borderMap.get(myBorderId) : undefined
-                return (
-                  <span className={`relative flex shrink-0 items-center justify-center ${myBorder ? 'mx-0.5 h-5 w-5' : 'h-6 w-6'}`}>
-                    {user.photoURL && !headerAvatarFailed ? (
-                      <img
-                        src={user.photoURL}
-                        alt={user.name}
-                        referrerPolicy="no-referrer"
-                        onError={() => setHeaderAvatarFailed(true)}
-                        className="h-full w-full rounded-full object-cover"
-                      />
-                    ) : (
-                      <span className="flex h-full w-full items-center justify-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-white">
-                        {user.name.slice(0, 1).toUpperCase()}
-                      </span>
-                    )}
-                    {myBorder && (
-                      <img
-                        src={myBorder.src}
-                        alt=""
-                        aria-hidden="true"
-                        draggable={false}
-                        style={getBorderOverlayStyle(myBorder, borderTransforms)}
-                        className="pointer-events-none absolute max-w-none select-none"
-                      />
-                    )}
-                  </span>
-                )
-              })()}
-              <span className="max-w-28 truncate text-xs font-medium text-[var(--text-primary)]">
-                {user.name}
-              </span>
-              <ChevronDown className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={onOpenAuth}
-              className="hidden h-9 items-center rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] sm:inline-flex"
-            >
-              Sign in
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={onCreateNew}
-            className="flex h-9 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 text-xs font-semibold text-white transition-colors hover:bg-[var(--accent-hover)] active:scale-[0.98]"
-          >
-            <Plus className="h-4 w-4" />
-            <span>New</span>
-          </button>
-        </div>
       </header>
 
       {/* Body */}
-      <main className="flex-1 overflow-y-auto px-6 py-8">
+      <main className="flex-1 overflow-y-auto px-3.5 py-5 pb-12 md:px-6 md:py-8">
         <div className="mx-auto max-w-6xl">
           <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-baseline gap-2.5">
