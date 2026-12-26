@@ -135,6 +135,7 @@ type SortMode = 'newest' | 'oldest' | 'popular' | 'frames'
 type LayoutMode = 'cards' | 'grid'
 
 const LAYOUT_STORAGE_KEY = 'hexel-community-layout'
+const GRID_TIP_STORAGE_KEY = 'hexel-community-grid-tip-dismissed'
 
 export function CommunityGallery({
   user,
@@ -169,8 +170,31 @@ export function CommunityGallery({
     }
   })
 
+  const [showGridTip, setShowGridTip] = useState<boolean>(() => {
+    try {
+      return (
+        window.localStorage.getItem(GRID_TIP_STORAGE_KEY) !== '1' &&
+        window.localStorage.getItem(LAYOUT_STORAGE_KEY) !== 'grid'
+      )
+    } catch {
+      return false
+    }
+  })
+
+  const dismissGridTip = () => {
+    setShowGridTip(false)
+    try {
+      window.localStorage.setItem(GRID_TIP_STORAGE_KEY, '1')
+    } catch {
+      // Ignore storage quota / privacy errors
+    }
+  }
+
   const updateLayoutMode = (next: LayoutMode) => {
     setLayoutMode(next)
+    if (next === 'grid' && showGridTip) {
+      dismissGridTip()
+    }
     try {
       window.localStorage.setItem(LAYOUT_STORAGE_KEY, next)
     } catch {
@@ -838,39 +862,72 @@ export function CommunityGallery({
               />
 
               {/* Display mode toggle: Cards vs seamless stitched Grid */}
-              <div
-                className="flex h-8 shrink-0 items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] p-0.5"
-                role="group"
-                aria-label="Gallery layout"
-              >
-                <button
-                  type="button"
-                  onClick={() => updateLayoutMode('cards')}
-                  title="Card view"
-                  aria-label="Card view"
-                  aria-pressed={layoutMode === 'cards'}
-                  className={`flex h-6.5 w-6.5 items-center justify-center rounded-md transition-colors ${
-                    layoutMode === 'cards'
-                      ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                  }`}
+              <div className="relative shrink-0">
+                <div
+                  className="flex h-8 shrink-0 items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] p-0.5"
+                  role="group"
+                  aria-label="Gallery layout"
                 >
-                  <LayoutGrid className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => updateLayoutMode('grid')}
-                  title="Seamless grid view"
-                  aria-label="Seamless grid view"
-                  aria-pressed={layoutMode === 'grid'}
-                  className={`flex h-6.5 w-6.5 items-center justify-center rounded-md transition-colors ${
-                    layoutMode === 'grid'
-                      ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  <Grid3x3 className="h-3.5 w-3.5" />
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => updateLayoutMode('cards')}
+                    title="Card view"
+                    aria-label="Card view"
+                    aria-pressed={layoutMode === 'cards'}
+                    className={`flex h-6.5 w-6.5 items-center justify-center rounded-md transition-colors ${
+                      layoutMode === 'cards'
+                        ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <LayoutGrid className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateLayoutMode('grid')}
+                    title="Seamless grid view"
+                    aria-label="Seamless grid view"
+                    aria-pressed={layoutMode === 'grid'}
+                    className={`flex h-6.5 w-6.5 items-center justify-center rounded-md transition-colors ${
+                      layoutMode === 'grid'
+                        ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <Grid3x3 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                {showGridTip && (
+                  <div
+                    role="status"
+                    className="animate-modal-pop-in absolute top-full right-0 z-30 mt-2.5 w-52 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-3 shadow-2xl"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="absolute -top-1.5 right-3 h-2.5 w-2.5 rotate-45 border-t border-l border-[var(--border-strong)] bg-[var(--bg-panel)]"
+                    />
+                    <p className="text-xs leading-snug text-[var(--text-primary)]">
+                      Hey, try clicking this for a clean stitched grid view!
+                    </p>
+                    <div className="mt-2.5 flex items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={dismissGridTip}
+                        className="rounded-md px-2 py-1 text-[11px] font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                      >
+                        Got it
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateLayoutMode('grid')}
+                        className="rounded-md bg-[var(--accent)] px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-[var(--accent-hover)]"
+                      >
+                        Try it
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>
