@@ -866,6 +866,7 @@ export default function App() {
             user={user}
             onGoProjects={() => goProjects()}
             onGoCommunity={() => goCommunity()}
+            onGoMinigames={() => goMinigames()}
             onBackToLanding={() => goLanding()}
             onOpenAuth={() => setAuthModal({ open: true, mode: 'signin', reason: null })}
             onOpenMyProfile={() => {
@@ -875,6 +876,7 @@ export default function App() {
             onOpenFeedback={() => setFeedbackOpen(true)}
             onOpenProfile={(uid) => goUserProfile(uid)}
             onOpenPostFromNotif={handleOpenPostFromNotif}
+            onSignOut={() => void handleSignOut()}
           />
         </Suspense>
         {feedbackOpen && (

@@ -1,6 +1,6 @@
 import { FolderKanban, Gamepad2, Globe, User } from 'lucide-react'
 
-export type PrimaryTab = 'projects' | 'community' | 'minigames' | 'profile'
+export type PrimaryTab = 'projects' | 'community' | 'minigames' | 'profile' | 'none'
 
 interface AppNavTabsProps {
   active: PrimaryTab

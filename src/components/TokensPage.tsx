@@ -4,16 +4,16 @@ import {
   Check,
   Copy,
   ExternalLink,
-  FolderKanban,
-  Globe,
   MessageSquare,
   Moon,
   Sun,
   X,
 } from 'lucide-react'
+import { AppNavTabs } from '@/components/AppNavTabs'
 import type { UserProfile } from '@/components/AuthModal'
 import { DailyLoginButton } from '@/components/DailyLoginModal'
 import { HexTokenBadge } from '@/components/HexTokenBadge'
+import { MobileHeaderMenu } from '@/components/MobileHeaderMenu'
 import { NotificationsBell } from '@/components/NotificationsBell'
 import { subscribeUserWallet } from '@/io/notificationsAndProfiles'
 import { useEditorStore } from '@/store/useEditorStore'
@@ -22,12 +22,14 @@ interface TokensPageProps {
   user: UserProfile | null
   onGoProjects: () => void
   onGoCommunity: () => void
+  onGoMinigames: () => void
   onBackToLanding: () => void
   onOpenAuth: () => void
   onOpenMyProfile: () => void
   onOpenFeedback?: () => void
   onOpenProfile?: (uid: string) => void
   onOpenPostFromNotif?: (postId: string) => void
+  onSignOut?: () => void
 }
 
 interface TokenPack {
@@ -80,12 +82,14 @@ export function TokensPage({
   user,
   onGoProjects,
   onGoCommunity,
+  onGoMinigames,
   onBackToLanding,
   onOpenAuth,
   onOpenMyProfile,
   onOpenFeedback,
   onOpenProfile,
   onOpenPostFromNotif,
+  onSignOut,
 }: TokensPageProps) {
   const theme = useEditorStore((s) => s.theme)
   const toggleTheme = useEditorStore((s) => s.toggleTheme)
@@ -121,111 +125,132 @@ export function TokensPage({
   }, [selectedPack])
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
-      {/* Header matching Projects / Community / Profile */}
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--bg-panel)] px-6">
-        <div className="flex items-center gap-2">
+    <div className="flex h-[100dvh] w-screen flex-col overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
+      {/* Unified Header matching Projects / Community / Minigames / Profile */}
+      <header className="shrink-0 border-b border-[var(--border)] bg-[var(--bg-panel)]">
+        <div className="relative flex h-14 items-center justify-between gap-2 px-3.5 md:px-6">
+          {/* Mobile Left: Back button */}
           <button
             type="button"
-            onClick={onBackToLanding}
-            className="flex items-center gap-2 rounded-lg py-1 pr-1.5 text-left transition-opacity hover:opacity-80"
+            onClick={onOpenMyProfile}
+            title="Back to profile"
+            aria-label="Back to profile"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] md:hidden"
           >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 128 128"
-              fill="none"
-              className="h-6 w-6 shrink-0 text-[var(--text-primary)]"
-              aria-hidden="true"
-            >
-              <path
-                d="M64 10L111 37V91L64 118L17 91V37L64 10Z"
-                stroke="currentColor"
-                strokeWidth="10"
-                strokeLinejoin="round"
-              />
-              <rect x="41" y="38" width="13" height="52" rx="1.5" fill="currentColor" />
-              <rect x="74" y="38" width="13" height="52" rx="1.5" fill="currentColor" />
-              <rect x="54" y="57.5" width="20" height="13" fill="currentColor" />
-              <rect x="61" y="42" width="6" height="6" fill="currentColor" />
-            </svg>
-            <span className="text-base font-semibold tracking-tight">Hexel</span>
+            <ArrowLeft className="h-4 w-4" />
           </button>
-          <span className="alpha-badge rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1.5 py-0.5 text-[9px] font-normal tracking-widest text-[var(--text-primary)] uppercase leading-none">
-            Alpha
-          </span>
-          <span className="text-[10px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
-            1.4.3
-          </span>
 
-          <div className="ml-2 hidden items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-0.5 sm:flex">
+          {/* Brand: centered on mobile, left on desktop */}
+          <div className="absolute left-1/2 flex -translate-x-1/2 items-center gap-1.5 md:static md:min-w-0 md:translate-x-0 md:gap-2">
             <button
               type="button"
-              onClick={onGoProjects}
-              className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              onClick={onBackToLanding}
+              className="flex items-center gap-2 rounded-lg py-1 pr-1.5 text-left transition-opacity hover:opacity-80"
+              title="Back to Hexel home"
             >
-              <FolderKanban className="h-3.5 w-3.5" />
-              <span>Projects</span>
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 128 128"
+                fill="none"
+                className="h-6 w-6 shrink-0 text-[var(--text-primary)]"
+                aria-hidden="true"
+              >
+                <path
+                  d="M64 10L111 37V91L64 118L17 91V37L64 10Z"
+                  stroke="currentColor"
+                  strokeWidth="10"
+                  strokeLinejoin="round"
+                />
+                <rect x="41" y="38" width="13" height="52" rx="1.5" fill="currentColor" />
+                <rect x="74" y="38" width="13" height="52" rx="1.5" fill="currentColor" />
+                <rect x="54" y="57.5" width="20" height="13" fill="currentColor" />
+                <rect x="61" y="42" width="6" height="6" fill="currentColor" />
+              </svg>
+              <span className="text-base font-semibold tracking-tight">Hexel</span>
             </button>
-            <button
-              type="button"
-              onClick={onGoCommunity}
-              className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            >
-              <Globe className="h-3.5 w-3.5" />
-              <span>Community</span>
-            </button>
+            <div className="flex items-center gap-1.5 leading-none">
+              <span className="alpha-badge hidden rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1.5 py-0.5 text-[9px] font-normal tracking-widest text-[var(--text-primary)] uppercase leading-none sm:inline-block">
+                Alpha
+              </span>
+              <span className="text-[10px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
+                <span className="md:hidden">v</span>1.4.3
+              </span>
+            </div>
           </div>
-        </div>
 
-        <div className="flex items-center gap-2">
-          {isSignedIn && user && (
-            <>
-              <DailyLoginButton uid={user.uid} />
-              <HexTokenBadge uid={user.uid} showPlus={false} />
-            </>
-          )}
-          {onOpenFeedback && (
-            <button
-              type="button"
-              onClick={onOpenFeedback}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-              title="Send feedback"
-              aria-label="Send feedback"
-            >
-              <MessageSquare className="h-4 w-4" />
-            </button>
-          )}
-          {isSignedIn && user && (
-            <NotificationsBell
-              uid={user.uid}
-              onOpenPost={(postId) => onOpenPostFromNotif?.(postId)}
-              onOpenProfile={(uid) => onOpenProfile?.(uid)}
+          {/* Center: Projects | Community | Minigames (desktop) */}
+          <div className="hidden md:absolute md:left-1/2 md:block md:-translate-x-1/2">
+            <AppNavTabs
+              active="none"
+              onGoProjects={onGoProjects}
+              onGoCommunity={onGoCommunity}
+              onGoMinigames={onGoMinigames}
+              variant="desktop"
             />
-          )}
-          <button
-            type="button"
-            onClick={(e) => {
-              const rect = e.currentTarget.getBoundingClientRect()
-              toggleTheme({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
-            }}
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-            aria-label="Toggle theme"
-          >
-            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-          </button>
-          {!isSignedIn && (
+          </div>
+
+          {/* Right: Actions */}
+          <div className="flex shrink-0 items-center gap-1.5 md:gap-2">
+            {isSignedIn && user && (
+              <>
+                <DailyLoginButton uid={user.uid} />
+                <div className="hidden md:block">
+                  <HexTokenBadge uid={user.uid} showPlus={false} />
+                </div>
+              </>
+            )}
+            {onOpenFeedback && (
+              <button
+                type="button"
+                onClick={onOpenFeedback}
+                className="hidden h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:flex"
+                title="Send feedback"
+                aria-label="Send feedback"
+              >
+                <MessageSquare className="h-4 w-4" />
+              </button>
+            )}
+            {isSignedIn && user && (
+              <NotificationsBell
+                uid={user.uid}
+                onOpenPost={(postId) => onOpenPostFromNotif?.(postId)}
+                onOpenProfile={(uid) => onOpenProfile?.(uid)}
+              />
+            )}
             <button
               type="button"
-              onClick={onOpenAuth}
-              className="h-9 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect()
+                toggleTheme({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
+              }}
+              className="hidden h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:flex"
+              aria-label="Toggle theme"
             >
-              Sign in
+              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
-          )}
+            {!isSignedIn && (
+              <button
+                type="button"
+                onClick={onOpenAuth}
+                className="hidden h-9 items-center rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] md:inline-flex"
+              >
+                Sign in
+              </button>
+            )}
+
+            <MobileHeaderMenu
+              user={user}
+              onOpenAuth={onOpenAuth}
+              onViewProfile={(uid) => onOpenProfile?.(uid)}
+              onOpenFeedback={onOpenFeedback ?? (() => {})}
+              onOpenTokens={() => {}}
+              onSignOut={onSignOut ?? (() => {})}
+            />
+          </div>
         </div>
       </header>
 
-      <main className="flex-1 overflow-y-auto px-6 py-10">
+      <main className="flex-1 overflow-y-auto px-4 py-8 pb-24 md:px-6 md:py-10 md:pb-12">
         <div className="mx-auto max-w-5xl">
           {/* Top navigation + Balance Hero */}
           <button
@@ -500,6 +525,16 @@ export function TokensPage({
           </div>
         </div>
       )}
+
+      {/* Mobile bottom tab bar */}
+      <AppNavTabs
+        active="none"
+        onGoProjects={onGoProjects}
+        onGoCommunity={onGoCommunity}
+        onGoMinigames={onGoMinigames}
+        onGoProfile={() => (isSignedIn && user ? onOpenMyProfile() : onOpenAuth())}
+        variant="mobile"
+      />
     </div>
   )
 }
