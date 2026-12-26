@@ -3,6 +3,8 @@ import {
   Check,
   ChevronDown,
   Globe,
+  Grid3x3,
+  LayoutGrid,
   Link2,
   Maximize2,
   MessageSquare,
@@ -53,6 +55,66 @@ function formatRelativeTime(timestamp: number): string {
   return new Date(timestamp).toLocaleDateString()
 }
 
+function GridHoverTitle({ text, active }: { text: string; active: boolean }) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const measureRef = useRef<HTMLSpanElement>(null)
+  const [overflowing, setOverflowing] = useState(false)
+
+  useEffect(() => {
+    const check = () => {
+      const container = containerRef.current
+      const measure = measureRef.current
+      if (!container || !measure) return
+      setOverflowing(measure.scrollWidth > container.clientWidth + 2)
+    }
+    check()
+    window.addEventListener('resize', check)
+    return () => window.removeEventListener('resize', check)
+  }, [text, active])
+
+  const shouldScroll = active && overflowing
+  const duration = Math.max(6, Math.min(18, text.length * 0.22))
+
+  return (
+    <div
+      ref={containerRef}
+      className="relative overflow-hidden whitespace-nowrap text-[11px] font-semibold leading-tight text-white"
+      style={
+        shouldScroll
+          ? {
+              maskImage: 'linear-gradient(to right, transparent 0%, black 6%, black 94%, transparent 100%)',
+              WebkitMaskImage:
+                'linear-gradient(to right, transparent 0%, black 6%, black 94%, transparent 100%)',
+            }
+          : undefined
+      }
+    >
+      {/* Hidden width probe */}
+      <span
+        ref={measureRef}
+        aria-hidden="true"
+        className="pointer-events-none invisible absolute whitespace-nowrap"
+      >
+        {text}
+      </span>
+
+      {shouldScroll ? (
+        <div
+          className="animate-daily-marquee whitespace-nowrap"
+          style={{ animationDuration: `${duration}s` }}
+        >
+          <span className="pr-8">{text}</span>
+          <span className="pr-8" aria-hidden="true">
+            {text}
+          </span>
+        </div>
+      ) : (
+        <div className="truncate">{text}</div>
+      )}
+    </div>
+  )
+}
+
 interface CommunityGalleryProps {
   user: UserProfile | null
   initialPostId?: string | null
@@ -70,6 +132,9 @@ interface CommunityGalleryProps {
 
 type ModeFilter = 'all' | CommunityPostMode | 'squiggly'
 type SortMode = 'newest' | 'oldest' | 'popular' | 'frames'
+type LayoutMode = 'cards' | 'grid'
+
+const LAYOUT_STORAGE_KEY = 'hexel-community-layout'
 
 export function CommunityGallery({
   user,
@@ -95,6 +160,23 @@ export function CommunityGallery({
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [hoveredGridPostId, setHoveredGridPostId] = useState<string | null>(null)
+  const [layoutMode, setLayoutMode] = useState<LayoutMode>(() => {
+    try {
+      return window.localStorage.getItem(LAYOUT_STORAGE_KEY) === 'grid' ? 'grid' : 'cards'
+    } catch {
+      return 'cards'
+    }
+  })
+
+  const updateLayoutMode = (next: LayoutMode) => {
+    setLayoutMode(next)
+    try {
+      window.localStorage.setItem(LAYOUT_STORAGE_KEY, next)
+    } catch {
+      // Ignore storage quota / privacy errors
+    }
+  }
   const [modeFilter, setModeFilter] = useState<ModeFilter>('all')
   const [authorFilter, setAuthorFilter] = useState<string>('all')
   const [sortMode, setSortMode] = useState<SortMode>('newest')
@@ -754,6 +836,42 @@ export function CommunityGallery({
                 ]}
                 onChange={setSortMode}
               />
+
+              {/* Display mode toggle: Cards vs seamless stitched Grid */}
+              <div
+                className="flex h-8 shrink-0 items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] p-0.5"
+                role="group"
+                aria-label="Gallery layout"
+              >
+                <button
+                  type="button"
+                  onClick={() => updateLayoutMode('cards')}
+                  title="Card view"
+                  aria-label="Card view"
+                  aria-pressed={layoutMode === 'cards'}
+                  className={`flex h-6.5 w-6.5 items-center justify-center rounded-md transition-colors ${
+                    layoutMode === 'cards'
+                      ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <LayoutGrid className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateLayoutMode('grid')}
+                  title="Seamless grid view"
+                  aria-label="Seamless grid view"
+                  aria-pressed={layoutMode === 'grid'}
+                  className={`flex h-6.5 w-6.5 items-center justify-center rounded-md transition-colors ${
+                    layoutMode === 'grid'
+                      ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Grid3x3 className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
           </div>
 
@@ -764,17 +882,28 @@ export function CommunityGallery({
           )}
 
           {loading ? (
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-              {Array.from({ length: 8 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="animate-pulse overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]"
-                >
-                  <div className="aspect-square w-full bg-[var(--bg-surface)]" />
-                  <div className="h-20" />
-                </div>
-              ))}
-            </div>
+            layoutMode === 'grid' ? (
+              <div className="grid grid-cols-3 gap-0.5 overflow-hidden bg-[var(--bg-app)] sm:grid-cols-5 lg:grid-cols-6">
+                {Array.from({ length: 18 }).map((_, i) => (
+                  <div
+                    key={i}
+                    className="aspect-square w-full animate-pulse bg-[var(--bg-surface)]"
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+                {Array.from({ length: 8 }).map((_, i) => (
+                  <div
+                    key={i}
+                    className="animate-pulse overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]"
+                  >
+                    <div className="aspect-square w-full bg-[var(--bg-surface)]" />
+                    <div className="h-20" />
+                  </div>
+                ))}
+              </div>
+            )
           ) : filteredPosts.length === 0 ? (
             (() => {
               const selectedAuthor =
@@ -868,6 +997,120 @@ export function CommunityGallery({
                 </div>
               )
             })()
+          ) : layoutMode === 'grid' ? (
+            <div className="grid grid-cols-3 gap-0.5 overflow-hidden bg-[var(--bg-app)] sm:grid-cols-5 lg:grid-cols-6">
+              {filteredPosts.map((post, index) => {
+                const isDrawing = post.studioMode === 'drawing' || post.studioMode === 'animation'
+                const isAnimated =
+                  post.studioMode === 'sprite' ||
+                  post.studioMode === 'animation' ||
+                  (post.frameThumbnails?.length ?? 0) > 1
+                const isSquiggly =
+                  post.studioMode === 'drawing' && (post.frameThumbnails?.length ?? 0) > 1
+                const authorProf = authorProfiles[post.authorUid]
+                const authorName = authorProf?.name || post.authorName
+                const authorPhoto = authorProf?.photoURL || post.authorPhotoURL
+                const authorBorder = authorProf?.border
+                  ? borderMap.get(authorProf.border)
+                  : undefined
+                const authorBadges = authorProf?.badges ?? []
+                const isDevAuthor = authorBadges.includes('developer')
+                const isAlphaAuthor = authorBadges.includes('alpha')
+
+                return (
+                  <article
+                    key={post.id}
+                    onClick={() => setSelectedPost(post)}
+                    onMouseEnter={() => setHoveredGridPostId(post.id)}
+                    onMouseLeave={() =>
+                      setHoveredGridPostId((prev) => (prev === post.id ? null : prev))
+                    }
+                    style={{ animationDelay: `${Math.min(index * 18, 260)}ms` }}
+                    className="animate-card-stagger-in group relative aspect-square cursor-pointer overflow-hidden bg-[var(--bg-surface)]"
+                  >
+                    <AnimatedPostPreview
+                      thumbnail={post.thumbnail}
+                      frameThumbnails={post.frameThumbnails}
+                      fps={post.fps}
+                      animate={isAnimated}
+                      isDrawing={isDrawing}
+                      paperStyle={post.paperStyle}
+                      alt={post.title}
+                      className="h-full w-full"
+                    />
+
+                    {/* Always-visible tags */}
+                    <div className="pointer-events-none absolute top-1 left-1 right-1 flex flex-wrap items-center gap-0.5 sm:top-1.5 sm:left-1.5 sm:gap-1">
+                      <span className="rounded bg-black/70 px-1 py-0.5 text-[8px] font-semibold leading-none text-white sm:px-1.5 sm:text-[9px]">
+                        {COMMUNITY_MODE_LABELS[post.studioMode]}
+                      </span>
+                      {isSquiggly && (
+                        <span className="animate-squiggle-tag rounded bg-[var(--accent)] px-1 py-0.5 text-[8px] font-semibold leading-none text-white shadow-sm sm:px-1.5 sm:text-[9px]">
+                          Squiggly
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Hover overlay: title + creator profile & badge */}
+                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent p-2 pt-7 opacity-0 transition-opacity duration-150 group-hover:opacity-100">
+                      <GridHoverTitle
+                        text={post.title}
+                        active={hoveredGridPostId === post.id}
+                      />
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          onOpenUserProfile(post.authorUid)
+                        }}
+                        className="mt-1.5 flex w-full min-w-0 items-center gap-1.5 text-left transition-opacity hover:opacity-90"
+                        title={`View ${authorName}'s profile`}
+                      >
+                        <span className="relative flex h-4 w-4 shrink-0 items-center justify-center rounded-full">
+                          {authorPhoto && !failedAvatars[post.id] ? (
+                            <img
+                              src={authorPhoto}
+                              alt={authorName}
+                              referrerPolicy="no-referrer"
+                              onError={() =>
+                                setFailedAvatars((prev) => ({ ...prev, [post.id]: true }))
+                              }
+                              className="h-full w-full rounded-full object-cover"
+                            />
+                          ) : (
+                            <span className="flex h-full w-full items-center justify-center rounded-full bg-[var(--accent)] text-[8px] font-bold text-white">
+                              {authorName.slice(0, 1).toUpperCase()}
+                            </span>
+                          )}
+                          {authorBorder && (
+                            <img
+                              src={authorBorder.src}
+                              alt=""
+                              aria-hidden="true"
+                              draggable={false}
+                              style={getBorderOverlayStyle(authorBorder, borderTransforms)}
+                              className="pointer-events-none absolute max-w-none select-none"
+                            />
+                          )}
+                        </span>
+                        <span className="truncate text-[10px] font-medium leading-none text-white/95 hover:underline">
+                          {authorName}
+                        </span>
+                        {isDevAuthor ? (
+                          <span className="dev-badge shrink-0 rounded border px-1 py-[1px] text-[6.5px] font-semibold tracking-wider uppercase leading-none">
+                            Dev
+                          </span>
+                        ) : isAlphaAuthor ? (
+                          <span className="alpha-badge shrink-0 rounded border border-white/30 bg-black/50 px-1 py-[1px] text-[6.5px] font-medium tracking-wider text-white uppercase leading-none">
+                            Alpha
+                          </span>
+                        ) : null}
+                      </button>
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
           ) : (
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
               {filteredPosts.map((post, index) => {
