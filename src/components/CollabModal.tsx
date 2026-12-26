@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Check, Copy, Link2, Loader2, Radio, Users, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Check, Copy, Link2, Loader2, MessageSquare, Radio, Search, Send, Users, X } from 'lucide-react'
 import type { UserProfile } from '@/components/AuthModal'
 import { spriteEngine } from '@/engine/spriteEngine'
 import {
@@ -10,6 +10,8 @@ import {
   publishCollabStrokeAsync,
   setCollabRoomActive,
 } from '@/io/collabSession'
+import { listDiscoverableCreators, sendChatMessage } from '@/io/directChat'
+import type { PublicProfile } from '@/io/notificationsAndProfiles'
 import { useCollabStore } from '@/store/useCollabStore'
 import { useEditorStore } from '@/store/useEditorStore'
 
@@ -154,12 +156,70 @@ export function CollabModal({ user, onOpenAuth }: CollabModalProps) {
   const reset = useCollabStore((s) => s.reset)
 
   const [copied, setCopied] = useState(false)
+  const [shareOpen, setShareOpen] = useState(false)
+  const [shareQuery, setShareQuery] = useState('')
+  const [creators, setCreators] = useState<PublicProfile[]>([])
+  const [loadingCreators, setLoadingCreators] = useState(false)
+  const [sendingToUid, setSendingToUid] = useState<string | null>(null)
+  const [sentToUids, setSentToUids] = useState<Set<string>>(() => new Set())
+
+  useEffect(() => {
+    if (!open || !shareOpen || !user || user.provider !== 'google') return
+    let cancelled = false
+    setLoadingCreators(true)
+    void listDiscoverableCreators(user.uid)
+      .then((list) => {
+        if (!cancelled) setCreators(list)
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingCreators(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [open, shareOpen, user])
+
+  useEffect(() => {
+    if (!open) {
+      setShareOpen(false)
+      setShareQuery('')
+      setSentToUids(new Set())
+    }
+  }, [open])
 
   if (!open) return null
 
   const projectId = useEditorStore.getState().projectId
   const shareUrl = room ? buildCollabShareUrl(projectId, room.id) : ''
   const isHost = Boolean(room && user && room.ownerUid === user.uid)
+
+  const handleSendToChat = async (peer: PublicProfile) => {
+    if (!user || !room || !shareUrl || sendingToUid) return
+    setSendingToUid(peer.uid)
+    try {
+      await sendChatMessage({
+        myUid: user.uid,
+        myName: user.name,
+        myPhotoURL: user.photoURL,
+        peerUid: peer.uid,
+        peerName: peer.name,
+        peerPhotoURL: peer.photoURL,
+        text: `Join my live Hexel session "${room.name}": ${shareUrl}`,
+      })
+      setSentToUids((prev) => {
+        const next = new Set(prev)
+        next.add(peer.uid)
+        return next
+      })
+    } finally {
+      setSendingToUid(null)
+    }
+  }
+
+  const filteredCreators = shareQuery.trim()
+    ? creators.filter((c) => c.name.toLowerCase().includes(shareQuery.trim().toLowerCase()))
+    : creators
 
   const handleStart = async () => {
     if (!user || user.provider !== 'google') {
@@ -364,7 +424,99 @@ export function CollabModal({ user, onOpenAuth }: CollabModalProps) {
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 border-t border-[var(--border)] pt-3">
+            {shareOpen && (
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-2.5">
+                <div className="relative mb-2 flex items-center">
+                  <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" />
+                  <input
+                    type="text"
+                    value={shareQuery}
+                    onChange={(e) => setShareQuery(e.target.value)}
+                    placeholder="Search creators to invite…"
+                    className="h-8 w-full rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] pr-2.5 pl-8 text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:border-[var(--accent)]"
+                  />
+                </div>
+                <div className="max-h-40 space-y-1 overflow-y-auto pr-0.5">
+                  {loadingCreators ? (
+                    <div className="flex items-center justify-center gap-1.5 py-4 text-xs text-[var(--text-muted)]">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <span>Loading creators…</span>
+                    </div>
+                  ) : filteredCreators.length === 0 ? (
+                    <p className="py-4 text-center text-xs text-[var(--text-muted)]">
+                      No matching creators found.
+                    </p>
+                  ) : (
+                    filteredCreators.slice(0, 20).map((peer) => {
+                      const sent = sentToUids.has(peer.uid)
+                      const sending = sendingToUid === peer.uid
+                      return (
+                        <div
+                          key={peer.uid}
+                          className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-[var(--bg-hover)]"
+                        >
+                          <div className="flex min-w-0 items-center gap-2">
+                            {peer.photoURL ? (
+                              <img
+                                src={peer.photoURL}
+                                alt={peer.name}
+                                referrerPolicy="no-referrer"
+                                className="h-6 w-6 shrink-0 rounded-full object-cover"
+                              />
+                            ) : (
+                              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-white">
+                                {peer.name.slice(0, 1).toUpperCase()}
+                              </span>
+                            )}
+                            <span className="truncate text-xs font-medium text-[var(--text-primary)]">
+                              {peer.name}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={sent || sending}
+                            onClick={() => void handleSendToChat(peer)}
+                            className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2.5 text-[11px] font-semibold transition-colors ${
+                              sent
+                                ? 'bg-[#22c55e]/15 text-[#22c55e]'
+                                : 'bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] disabled:opacity-60'
+                            }`}
+                          >
+                            {sending ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : sent ? (
+                              <>
+                                <Check className="h-3 w-3" />
+                                <span>Sent</span>
+                              </>
+                            ) : (
+                              <>
+                                <Send className="h-3 w-3" />
+                                <span>Send</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      )
+                    })
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
+              <button
+                type="button"
+                onClick={() => setShareOpen((v) => !v)}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors ${
+                  shareOpen
+                    ? 'border-[var(--accent)]/50 bg-[var(--accent)]/12 text-[var(--text-primary)]'
+                    : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <MessageSquare className="h-3.5 w-3.5" />
+                <span>Share to Chat</span>
+              </button>
               <button
                 type="button"
                 disabled={busy}

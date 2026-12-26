@@ -3,6 +3,7 @@ import {
   Check,
   MessageCircle,
   Pencil,
+  Radio,
   Search,
   Send,
   Smile,
@@ -12,6 +13,12 @@ import {
   X,
 } from 'lucide-react'
 import type { UserProfile } from '@/components/AuthModal'
+import {
+  getCollabRoomPreviewDataUrl,
+  subscribeCollabRoom,
+  type CollabRoomMeta,
+} from '@/io/collabSession'
+import { PAPER_PRESETS } from '@/types'
 import {
   CHAT_REACTIONS,
   CHAT_REACTION_MAP,
@@ -39,6 +46,111 @@ import {
 } from '@/io/notificationsAndProfiles'
 import { CUSTOM_EMOJIS, renderCommentWithEmojis } from '@/utils/customEmojis'
 import { getBorderOverlayStyle, useBorderConfig } from '@/utils/profileCosmetics'
+
+function extractCollabInvite(text: string): { url: string; roomId: string } | null {
+  const match = text.match(/https?:\/\/[^\s"'<>]*\/editor\/[^\s"'<>]*\?[^\s"'<>]*collab=([a-zA-Z0-9_-]+)/)
+  if (!match) return null
+  return { url: match[0], roomId: match[1] }
+}
+
+function CollabInviteCard({
+  url,
+  roomId,
+}: {
+  url: string
+  roomId: string
+}) {
+  const [room, setRoom] = useState<CollabRoomMeta | null | undefined>(undefined)
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+
+  useEffect(() => {
+    const unsub = subscribeCollabRoom(roomId, setRoom)
+    let cancelled = false
+    void getCollabRoomPreviewDataUrl(roomId).then((dataUrl) => {
+      if (!cancelled) setPreviewUrl(dataUrl)
+    })
+    return () => {
+      cancelled = true
+      unsub?.()
+    }
+  }, [roomId])
+
+  const isLive = Boolean(room?.active)
+  const isDrawing = room?.studioMode !== 'pixel'
+  const paperColor =
+    PAPER_PRESETS.find((p) => p.id === room?.paperStyle)?.color ?? '#faf6ee'
+
+  return (
+    <div className="w-[220px] overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-lg">
+      <div
+        className={`relative flex h-28 items-center justify-center overflow-hidden p-2 ${
+          isDrawing ? '' : 'checkerboard'
+        }`}
+        style={isDrawing ? { backgroundColor: paperColor } : undefined}
+      >
+        {previewUrl ? (
+          <img
+            src={previewUrl}
+            alt={room?.name || 'Live session'}
+            className="max-h-full max-w-full object-contain"
+            style={{ imageRendering: isDrawing ? 'auto' : 'pixelated' }}
+          />
+        ) : (
+          <span
+            className={`text-[10px] font-medium ${
+              isDrawing ? 'text-black/45' : 'text-white/45'
+            }`}
+          >
+            {room === undefined
+              ? 'Loading preview…'
+              : isDrawing
+                ? 'Live canvas'
+                : 'Live sprite'}
+          </span>
+        )}
+        <div className="absolute top-1.5 left-1.5 flex items-center gap-1">
+          <span
+            className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[9px] font-semibold ${
+              isLive
+                ? 'bg-black/75 text-[#4ade80]'
+                : 'bg-black/75 text-white/65'
+            }`}
+          >
+            <Radio className="h-2.5 w-2.5" />
+            {room === undefined ? 'Live' : isLive ? 'Live' : 'Ended'}
+          </span>
+          {room && (
+            <span className="rounded-md bg-black/70 px-1.5 py-0.5 text-[9px] font-semibold text-white">
+              {isDrawing ? 'Drawing' : 'Pixel Art'}
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="border-t border-[var(--border)] p-2.5">
+        <p className="truncate text-xs font-semibold text-[var(--text-primary)]">
+          {room?.name || 'Live Collaboration'}
+        </p>
+        <p className="mt-0.5 text-[10px] tabular-nums text-[var(--text-muted)]">
+          {room ? `${room.width}×${room.height} · ` : ''}
+          {room === undefined ? 'Live invite' : isLive ? 'Join & draw together' : 'Session ended'}
+        </p>
+        {isLive || room === undefined ? (
+          <a
+            href={url}
+            className="mt-2 flex h-7 w-full items-center justify-center rounded-lg bg-[var(--accent)] text-[11px] font-semibold text-white transition-colors hover:bg-[var(--accent-hover)]"
+          >
+            Join Live Session
+          </a>
+        ) : (
+          <span className="mt-2 flex h-7 w-full cursor-default items-center justify-center rounded-lg bg-[var(--bg-surface)] text-[11px] font-medium text-[var(--text-muted)]">
+            Session Ended
+          </span>
+        )}
+      </div>
+    </div>
+  )
+}
 
 interface PeerTarget {
   uid: string
@@ -586,28 +698,47 @@ export function ChatDock({ user, onOpenProfile }: ChatDockProps) {
                               <X className="h-3 w-3" />
                             </button>
                           </div>
-                        ) : (
-                          <>
-                            <div
-                              className={`whitespace-pre-wrap break-words rounded-2xl px-3 py-1.5 text-xs leading-relaxed ${
-                                isMine
-                                  ? 'bg-[var(--accent)] text-white'
-                                  : 'bg-[var(--bg-surface)] text-[var(--text-primary)]'
-                              }`}
-                            >
-                              {renderCommentWithEmojis(m.text)}
-                            </div>
-                            {m.editedAt && (
+                        ) : (() => {
+                          const invite = extractCollabInvite(m.text)
+                          if (invite) {
+                            return (
+                              <>
+                                <CollabInviteCard url={invite.url} roomId={invite.roomId} />
+                                {m.editedAt && (
+                                  <div
+                                    className={`mt-0.5 text-[9px] text-[var(--text-muted)] ${
+                                      isMine ? 'text-right' : 'text-left'
+                                    }`}
+                                  >
+                                    edited
+                                  </div>
+                                )}
+                              </>
+                            )
+                          }
+                          return (
+                            <>
                               <div
-                                className={`mt-0.5 text-[9px] text-[var(--text-muted)] ${
-                                  isMine ? 'text-right' : 'text-left'
+                                className={`whitespace-pre-wrap break-words rounded-2xl px-3 py-1.5 text-xs leading-relaxed ${
+                                  isMine
+                                    ? 'bg-[var(--accent)] text-white'
+                                    : 'bg-[var(--bg-surface)] text-[var(--text-primary)]'
                                 }`}
                               >
-                                edited
+                                {renderCommentWithEmojis(m.text)}
                               </div>
-                            )}
-                          </>
-                        )}
+                              {m.editedAt && (
+                                <div
+                                  className={`mt-0.5 text-[9px] text-[var(--text-muted)] ${
+                                    isMine ? 'text-right' : 'text-left'
+                                  }`}
+                                >
+                                  edited
+                                </div>
+                              )}
+                            </>
+                          )
+                        })()}
 
                         {/* Reaction badges */}
                         {groupedKeys.length > 0 && (

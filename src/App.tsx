@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { onAuthStateChanged, signOut } from 'firebase/auth'
 import { ImagePlus, Loader2 } from 'lucide-react'
 import { AuthModal, type UserProfile } from '@/components/AuthModal'
@@ -11,6 +11,7 @@ import { LandingPage } from '@/components/LandingPage'
 import { getCollabRoomIdFromUrl } from '@/io/collabSession'
 import { importImageToNewLayer, importPastedImageAsLayer } from '@/io/importImage'
 import {
+  deleteProjectFromLibrary,
   listProjectsFromLibrary,
   loadProjectFromLibrary,
   openProjectFile,
@@ -18,6 +19,7 @@ import {
   saveCurrentProjectToLibrary,
   saveProject,
   saveProjectAs,
+  serializeProject,
 } from '@/io/projectPersistence'
 import { useCollabStore } from '@/store/useCollabStore'
 import { useEditorStore } from '@/store/useEditorStore'
@@ -147,6 +149,10 @@ export default function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [canvasSettingsOpen, setCanvasSettingsOpen] = useState(false)
   const [editorProfileOpen, setEditorProfileOpen] = useState(false)
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
+  const [deletingProject, setDeletingProject] = useState(false)
+  const [savedToast, setSavedToast] = useState<string | null>(null)
+  const savedToastTimerRef = useRef<number | null>(null)
   const [profileMenuAnchor, setProfileMenuAnchor] = useState<{
     top: number
     bottom: number
@@ -671,9 +677,28 @@ export default function App() {
   }
 
   const finishBackHome = async () => {
-    await saveCurrentProjectToLibrary().catch(() => {})
+    const projectName = useEditorStore.getState().projectName || 'Project'
+    const saved = await saveCurrentProjectToLibrary()
+      .then(() => true)
+      .catch(() => false)
     await refreshProjects()
     goProjects()
+    if (saved) {
+      const collab = useCollabStore.getState()
+      const isGuestCollab =
+        useEditorStore.getState().projectId.startsWith('collab_') ||
+        Boolean(collab.room && user && collab.room.ownerUid !== user.uid)
+      if (!isGuestCollab) {
+        if (savedToastTimerRef.current !== null) {
+          window.clearTimeout(savedToastTimerRef.current)
+        }
+        setSavedToast(`${projectName} saved automatically`)
+        savedToastTimerRef.current = window.setTimeout(() => {
+          setSavedToast(null)
+          savedToastTimerRef.current = null
+        }, 2800)
+      }
+    }
   }
 
   const handleBackHome = async () => {
@@ -1010,6 +1035,15 @@ export default function App() {
               goEditor(useEditorStore.getState().projectId)
             }}
           />
+          {savedToast && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="animate-modal-pop-in pointer-events-none fixed bottom-6 left-1/2 z-[120] -translate-x-1/2 whitespace-nowrap rounded-full border border-[var(--border-strong)] bg-[var(--bg-panel)]/95 px-4 py-2 text-xs font-medium text-[var(--text-primary)] shadow-2xl backdrop-blur-md"
+            >
+              {savedToast}
+            </div>
+          )}
           {publishTarget && (
             <PublishModal
               project={publishTarget}
@@ -1091,6 +1125,32 @@ export default function App() {
           onOpenShortcuts={() => setShortcutsOpen(true)}
           onOpenCanvasSettings={() => setCanvasSettingsOpen(true)}
           onRequestExport={requestExport}
+          onRequestPublish={() => {
+            if (!user || user.provider !== 'google') {
+              setAuthModal({
+                open: true,
+                mode: 'signin',
+                reason: 'Sign in with Google to publish your project to Community.',
+              })
+              return
+            }
+            const st = useEditorStore.getState()
+            const data = serializeProject()
+            void saveCurrentProjectToLibrary().catch(() => {})
+            setPublishTarget({
+              id: data.id || st.projectId,
+              name: data.name || st.projectName || 'Untitled',
+              studioMode: data.studioMode || st.studioMode,
+              paperStyle: data.paperStyle || st.paperStyle,
+              width: data.width,
+              height: data.height,
+              frameCount: data.frames.length,
+              thumbnail: data.thumbnail || '',
+              updatedAt: data.updatedAt,
+              source: 'cloud',
+            })
+          }}
+          onRequestDeleteProject={() => setConfirmDeleteOpen(true)}
           onOpenProfile={() => setEditorProfileOpen(true)}
           onOpenFeedback={() => setFeedbackOpen(true)}
           onOpenAuth={() => setAuthModal({ open: true, mode: 'signin', reason: null })}
@@ -1121,7 +1181,69 @@ export default function App() {
         <MobileEditorDock />
 
         <ExportModal />
-        <CollabManager user={user} />
+        {publishTarget && (
+          <PublishModal
+            project={publishTarget}
+            user={user}
+            onClose={() => setPublishTarget(null)}
+            onPublished={() => goCommunity()}
+          />
+        )}
+        {confirmDeleteOpen && (
+          <div
+            className="animate-modal-backdrop-in fixed inset-0 z-[100] flex items-center justify-center bg-black/75 p-4 backdrop-blur-[2px]"
+            onClick={() => !deletingProject && setConfirmDeleteOpen(false)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Delete project"
+              className="animate-modal-pop-in w-full max-w-sm rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-6 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                Delete project?
+              </h2>
+              <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-muted)]">
+                This will permanently delete{' '}
+                <span className="font-semibold text-[var(--text-primary)]">
+                  {useEditorStore.getState().projectName || 'this project'}
+                </span>{' '}
+                from your library.
+              </p>
+              <div className="mt-5 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={deletingProject}
+                  onClick={() => setConfirmDeleteOpen(false)}
+                  className="h-9 rounded-xl border border-[var(--border)] px-3.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingProject}
+                  onClick={async () => {
+                    const pid = useEditorStore.getState().projectId
+                    setDeletingProject(true)
+                    try {
+                      await deleteProjectFromLibrary(pid)
+                      setConfirmDeleteOpen(false)
+                      await refreshProjects()
+                      goProjects()
+                    } finally {
+                      setDeletingProject(false)
+                    }
+                  }}
+                  className="h-9 rounded-xl bg-[#ef4444] px-3.5 text-xs font-semibold text-white hover:bg-[#dc2626] disabled:opacity-50"
+                >
+                  {deletingProject ? 'Deleting…' : 'Delete Project'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        <CollabManager user={user} onBackToProjects={goProjects} />
         <CollabModal
           user={user}
           onOpenAuth={() => setAuthModal({ open: true, mode: 'signin', reason: null })}

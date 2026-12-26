@@ -11,11 +11,13 @@ import {
   Moon,
   Pencil,
   Plus,
+  Radio,
   Search,
   Share2,
   Sun,
   Trash2,
   Undo2,
+  Users,
   X,
 } from 'lucide-react'
 import type { UserProfile } from '@/components/AuthModal'
@@ -35,6 +37,16 @@ import {
   syncLocalProjectToCloud,
   type ProjectFileData,
 } from '@/io/projectPersistence'
+import {
+  getCollabRoom,
+  getCollabRoomActiveUserCount,
+  getCollabRoomPreviewDataUrl,
+  getJoinedCollabRoomIds,
+  listActiveSharedCollabRooms,
+  removeJoinedCollabRoom,
+  type CollabRoomMeta,
+} from '@/io/collabSession'
+import { getPublicProfilesMap, type PublicProfile } from '@/io/notificationsAndProfiles'
 import { useEditorStore } from '@/store/useEditorStore'
 import { PAPER_PRESETS, type ProjectSummary, type StudioMode } from '@/types'
 
@@ -56,6 +68,17 @@ interface UndoToastState {
   id: number
   project: ProjectFileData
   name: string
+}
+
+function formatLiveDuration(startedAt: number, now: number): string {
+  if (!startedAt || !Number.isFinite(startedAt)) return 'Just now'
+  const secs = Math.max(0, Math.floor((now - startedAt) / 1000))
+  if (secs < 60) return `${secs}s`
+  const mins = Math.floor(secs / 60)
+  if (mins < 60) return `${mins}m`
+  const hrs = Math.floor(mins / 60)
+  const remMins = mins % 60
+  return remMins > 0 ? `${hrs}h ${String(remMins).padStart(2, '0')}m` : `${hrs}h`
 }
 
 interface HomeScreenProps {
@@ -118,8 +141,90 @@ export function HomeScreen({
   const [syncingId, setSyncingId] = useState<string | null>(null)
   const [syncingAll, setSyncingAll] = useState(false)
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null)
+  const [sharedRooms, setSharedRooms] = useState<CollabRoomMeta[]>([])
+  const [sharedHosts, setSharedHosts] = useState<Record<string, PublicProfile>>({})
+  const [sharedPreviews, setSharedPreviews] = useState<Record<string, string>>({})
+  const [sharedCounts, setSharedCounts] = useState<Record<string, number>>({})
+  const [liveNow, setLiveNow] = useState(() => Date.now())
+
+  useEffect(() => {
+    if (sharedRooms.length === 0) return
+    const id = window.setInterval(() => setLiveNow(Date.now()), 10_000)
+    return () => window.clearInterval(id)
+  }, [sharedRooms.length])
 
   const isSignedIn = Boolean(user && user.provider === 'google')
+  const visibleSharedRooms = useMemo(() => {
+    const MAX_SOLO_MS = 10 * 60 * 1000
+    return sharedRooms.filter((r) => {
+      if (!r.active) return true // Keep ended joined sessions visible as disabled cards
+      const count = sharedCounts[r.id] ?? 1
+      const elapsed = liveNow - (r.createdAt || liveNow)
+      return !(elapsed > MAX_SOLO_MS && count <= 1)
+    })
+  }, [sharedRooms, sharedCounts, liveNow])
+
+  useEffect(() => {
+    if (!isSignedIn || !user?.uid) {
+      setSharedRooms([])
+      setSharedHosts({})
+      setSharedPreviews({})
+      setSharedCounts({})
+      return
+    }
+    let cancelled = false
+    const joinedIds = getJoinedCollabRoomIds(user.uid)
+    void Promise.all([
+      listActiveSharedCollabRooms(user.uid),
+      Promise.all(joinedIds.map((id) => getCollabRoom(id).catch(() => null))),
+    ]).then(async ([activeRooms, joinedRoomDocs]) => {
+      if (cancelled) return
+      const byId = new Map<string, CollabRoomMeta>()
+      for (const r of activeRooms) {
+        if (r.ownerUid !== user.uid) byId.set(r.id, r)
+      }
+      for (const r of joinedRoomDocs) {
+        if (r && r.ownerUid !== user.uid && !byId.has(r.id)) {
+          byId.set(r.id, r)
+        }
+      }
+      const rooms = Array.from(byId.values()).sort(
+        (a, b) => Number(b.active) - Number(a.active) || (b.updatedAt || 0) - (a.updatedAt || 0)
+      )
+      if (rooms.length === 0) {
+        setSharedRooms([])
+        return
+      }
+
+      const ownerUids = Array.from(new Set(rooms.map((r) => r.ownerUid).filter(Boolean)))
+      const [hostsMap, metaEntries] = await Promise.all([
+        getPublicProfilesMap(ownerUids).catch(() => ({}) as Record<string, PublicProfile>),
+        Promise.all(
+          rooms.map(async (r) => {
+            const [url, count] = await Promise.all([
+              getCollabRoomPreviewDataUrl(r.id),
+              r.active ? getCollabRoomActiveUserCount(r.id) : Promise.resolve(0),
+            ])
+            return [r.id, url, count] as const
+          })
+        ),
+      ])
+      if (cancelled) return
+      const nextPreviews: Record<string, string> = {}
+      const nextCounts: Record<string, number> = {}
+      for (const [id, url, count] of metaEntries) {
+        if (url) nextPreviews[id] = url
+        nextCounts[id] = count
+      }
+      setSharedHosts(hostsMap)
+      setSharedPreviews(nextPreviews)
+      setSharedCounts(nextCounts)
+      setSharedRooms(rooms)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [isSignedIn, user?.uid, projects])
 
   useEffect(() => {
     return () => {
@@ -433,6 +538,161 @@ export function HomeScreen({
       {/* Gallery body */}
       <main className="flex-1 overflow-y-auto px-3.5 py-5 pb-12 md:px-6 md:py-8">
         <div className="mx-auto max-w-6xl">
+          {isSignedIn && visibleSharedRooms.length > 0 && (
+            <section className="mb-6">
+              <div className="mb-3 flex items-center gap-2">
+                <span className="inline-flex h-2 w-2 rounded-full bg-[#22c55e]" />
+                <h2 className="text-sm font-semibold tracking-tight text-[var(--text-primary)]">
+                  Shared live sessions
+                </h2>
+                <span className="rounded bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium tabular-nums text-[var(--text-secondary)]">
+                  {visibleSharedRooms.length}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
+                {visibleSharedRooms.map((room) => {
+                  const isDrawing = room.studioMode === 'drawing'
+                  const isEnded = !room.active
+                  const paperColor =
+                    PAPER_PRESETS.find((p) => p.id === room.paperStyle)?.color ?? '#faf6ee'
+                  const host = sharedHosts[room.ownerUid]
+                  const hostName = host?.name || 'Creator'
+                  const previewUrl = sharedPreviews[room.id]
+                  return (
+                    <div
+                      key={room.id}
+                      onClick={() => {
+                        if (isEnded) return
+                        window.location.href = `/editor/collab_${encodeURIComponent(room.id)}?collab=${encodeURIComponent(room.id)}`
+                      }}
+                      role={isEnded ? undefined : 'button'}
+                      tabIndex={isEnded ? undefined : 0}
+                      onKeyDown={(e) => {
+                        if (!isEnded && (e.key === 'Enter' || e.key === ' ')) {
+                          e.preventDefault()
+                          window.location.href = `/editor/collab_${encodeURIComponent(room.id)}?collab=${encodeURIComponent(room.id)}`
+                        }
+                      }}
+                      className={`group relative flex h-52 sm:h-56 flex-col overflow-hidden rounded-xl border bg-[var(--bg-panel)] text-left transition-colors ${
+                        isEnded
+                          ? 'cursor-not-allowed border-[var(--border)] opacity-75'
+                          : 'cursor-pointer border-[#22c55e]/35 hover:border-[#22c55e]/75'
+                      }`}
+                    >
+                      <div
+                        className={`relative flex flex-1 items-center justify-center overflow-hidden p-2.5 sm:p-3 ${
+                          isDrawing ? '' : 'checkerboard'
+                        }`}
+                        style={isDrawing ? { backgroundColor: paperColor } : undefined}
+                      >
+                        {previewUrl ? (
+                          <img
+                            src={previewUrl}
+                            alt={room.name}
+                            className={`max-h-full max-w-full object-contain transition-transform duration-200 ${
+                              isEnded ? 'grayscale opacity-70' : 'group-hover:scale-[1.03]'
+                            }`}
+                            style={{ imageRendering: isDrawing ? 'auto' : 'pixelated' }}
+                          />
+                        ) : (
+                          <span
+                            className={`text-[11px] font-medium ${
+                              isDrawing ? 'text-black/45' : 'text-white/45'
+                            }`}
+                          >
+                            {isEnded
+                              ? 'Session ended'
+                              : isDrawing
+                                ? 'Live canvas'
+                                : 'Live sprite'}
+                          </span>
+                        )}
+
+                        {isEnded && (
+                          <div className="absolute inset-0 flex items-center justify-center bg-black/55 px-3 text-center backdrop-blur-[1px]">
+                            <span className="rounded-lg border border-white/15 bg-black/75 px-2.5 py-1.5 text-[10px] font-medium leading-snug text-white/90">
+                              Owner ended the live session
+                            </span>
+                          </div>
+                        )}
+
+                        <div className="absolute top-2 left-2 flex items-center gap-1">
+                          {isEnded ? (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white/65">
+                              Ended
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-[#4ade80]">
+                              <Radio className="h-2.5 w-2.5" />
+                              Live · {formatLiveDuration(room.createdAt, liveNow)}
+                            </span>
+                          )}
+                          <span className="rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                            {isDrawing ? 'Drawing' : 'Pixel Art'}
+                          </span>
+                        </div>
+
+                        <div className="absolute top-2 right-2">
+                          {isEnded ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                if (user?.uid) removeJoinedCollabRoom(user.uid, room.id)
+                                setSharedRooms((prev) => prev.filter((r) => r.id !== room.id))
+                              }}
+                              className="flex h-6 w-6 items-center justify-center rounded-md bg-black/75 text-white/75 transition-colors hover:bg-[#ef4444] hover:text-white"
+                              title="Remove from list"
+                              aria-label="Remove ended session"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          ) : (
+                            <span
+                              className="inline-flex items-center gap-1 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white"
+                              title={`${sharedCounts[room.id] ?? 1} in session`}
+                            >
+                              <Users className="h-2.5 w-2.5" />
+                              {sharedCounts[room.id] ?? 1}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="shrink-0 border-t border-[var(--border)] px-3 py-2.5">
+                        <p className="truncate text-xs sm:text-sm font-semibold text-[var(--text-primary)]">
+                          {room.name}
+                        </p>
+                        <div className="mt-1 flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            {host?.photoURL ? (
+                              <img
+                                src={host.photoURL}
+                                alt={hostName}
+                                referrerPolicy="no-referrer"
+                                className="h-4 w-4 shrink-0 rounded-full object-cover"
+                              />
+                            ) : (
+                              <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[8px] font-bold text-white">
+                                {hostName.slice(0, 1).toUpperCase()}
+                              </span>
+                            )}
+                            <span className="truncate text-[11px] font-medium text-[var(--text-secondary)]">
+                              {hostName}
+                            </span>
+                          </div>
+                          <span className="shrink-0 text-[10px] tabular-nums text-[var(--text-muted)]">
+                            {room.width}×{room.height}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </section>
+          )}
+
           <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-lg font-semibold tracking-tight text-[var(--text-primary)]">

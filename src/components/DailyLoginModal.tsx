@@ -455,18 +455,38 @@ export function DailyLoginButton({ uid }: DailyLoginButtonProps) {
                 </div>
               ) : (
                 <>
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                    <h2 className="text-sm sm:text-base font-semibold tracking-tight text-[var(--text-primary)]">
                       Daily Login
                     </h2>
                     <span className="inline-flex items-center gap-1 rounded-full border border-[#ef4444]/35 bg-[#ef4444]/12 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-[#f87171]">
                       <Snowflake className="h-3 w-3" />
-                      Christmas Event
+                      <span>Christmas</span>
+                      <span className="hidden sm:inline"> Event</span>
+                    </span>
+                    <span
+                      className="inline-flex items-center gap-0.5 rounded-full border border-amber-500/35 bg-amber-500/12 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-amber-400 sm:hidden"
+                      title={`${state.loginStreak}-day login streak`}
+                    >
+                      <Flame className="h-3 w-3 text-amber-500" />
+                      <span>{state.loginStreak}</span>
                     </span>
                   </div>
-                  <p className="mt-1 text-xs text-[var(--text-muted)]">
+                  {/* Phone: single-line scrolling marquee */}
+                  <div className="mt-1 overflow-hidden whitespace-nowrap sm:hidden">
+                    <div className="animate-daily-marquee text-[11px] text-[var(--text-muted)]">
+                      <span className="pr-8">
+                        Check in daily to unlock Hex Tokens and limited-time holiday rewards.
+                      </span>
+                      <span className="pr-8" aria-hidden="true">
+                        Check in daily to unlock Hex Tokens and limited-time holiday rewards.
+                      </span>
+                    </div>
+                  </div>
+                  {/* Desktop: static subtitle */}
+                  <p className="mt-1 hidden text-xs text-[var(--text-muted)] sm:block">
                     Check in daily to unlock Hex Tokens and limited-time holiday rewards.
                   </p>
                 </div>
@@ -483,8 +503,8 @@ export function DailyLoginButton({ uid }: DailyLoginButtonProps) {
                 </button>
               </div>
 
-              {/* Current login streak bar */}
-              <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-3.5 py-2.5">
+              {/* Current login streak bar (desktop/tablet only) */}
+              <div className="mt-4 hidden items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-3.5 py-2.5 sm:flex">
                 <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
                   <Flame className="h-4 w-4 text-amber-500" />
                   <span>
@@ -521,8 +541,8 @@ export function DailyLoginButton({ uid }: DailyLoginButtonProps) {
               </div>
 
               {/* 3x2 Days 1–6 + Tall Day 7 Grand Prize Column */}
-              <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-12">
-                <div className="grid grid-cols-3 gap-2 sm:col-span-8">
+              <div className="mt-2.5 grid grid-cols-1 gap-2 sm:mt-4 sm:grid-cols-12 sm:gap-2.5">
+                <div className="grid grid-cols-3 gap-1.5 sm:col-span-8 sm:gap-2">
                   {cfg.days.slice(0, 6).map((amt, i) => {
                     const isClaimed = claimedToday ? i <= activeDayIndex : i < activeDayIndex
                     const isToday = i === activeDayIndex && !claimedToday
@@ -778,7 +798,7 @@ export function DailyLoginButton({ uid }: DailyLoginButtonProps) {
                 type="button"
                 disabled={!canClaim || claiming}
                 onClick={() => void handleClaim()}
-                className="mt-4 flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] text-xs font-semibold text-white transition-colors hover:bg-[var(--accent-hover)] disabled:cursor-default disabled:bg-[var(--bg-surface)] disabled:text-[var(--text-muted)]"
+                className="mt-2.5 flex h-9 w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] text-xs font-semibold text-white transition-colors hover:bg-[var(--accent-hover)] disabled:cursor-default disabled:bg-[var(--bg-surface)] disabled:text-[var(--text-muted)] sm:mt-4 sm:h-10"
               >
                 {claiming ? (
                   <>

@@ -7,7 +7,7 @@ interface CollabStoreState {
   modalOpen: boolean
   busy: boolean
   error: string | null
-  endedNotice: 'ended' | 'expired' | null
+  endedNotice: 'ended' | 'expired' | 'idle-closed' | null
   leaveConfirmOpen: boolean
   pendingLeaveAction: (() => void) | null
   setRoom: (room: CollabRoomMeta | null) => void
@@ -15,7 +15,7 @@ interface CollabStoreState {
   setModalOpen: (open: boolean) => void
   setBusy: (busy: boolean) => void
   setError: (error: string | null) => void
-  setEndedNotice: (notice: 'ended' | 'expired' | null) => void
+  setEndedNotice: (notice: 'ended' | 'expired' | 'idle-closed' | null) => void
   requestLeaveConfirm: (action: () => void) => void
   cancelLeaveConfirm: () => void
   reset: () => void

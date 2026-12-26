@@ -3,11 +3,14 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
+  limit,
   onSnapshot,
   orderBy,
   query,
   setDoc,
   updateDoc,
+  where,
   type Unsubscribe,
 } from 'firebase/firestore'
 import { db } from '@/lib/firebase'
@@ -143,6 +146,39 @@ export function getCollabRoomIdFromUrl(): string | null {
   }
 }
 
+export function getJoinedCollabRoomIds(myUid: string): string[] {
+  if (!myUid) return []
+  try {
+    const raw = window.localStorage.getItem(`hexel:joined-collab-rooms:${myUid}`)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+export function recordJoinedCollabRoom(myUid: string, roomId: string): void {
+  if (!myUid || !roomId) return
+  try {
+    const existing = getJoinedCollabRoomIds(myUid).filter((id) => id !== roomId)
+    const next = [roomId, ...existing].slice(0, 20)
+    window.localStorage.setItem(`hexel:joined-collab-rooms:${myUid}`, JSON.stringify(next))
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function removeJoinedCollabRoom(myUid: string, roomId: string): void {
+  if (!myUid || !roomId) return
+  try {
+    const next = getJoinedCollabRoomIds(myUid).filter((id) => id !== roomId)
+    window.localStorage.setItem(`hexel:joined-collab-rooms:${myUid}`, JSON.stringify(next))
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function buildCollabShareUrl(projectId: string, roomId: string): string {
   return `${window.location.origin}/editor/${encodeURIComponent(projectId)}?collab=${encodeURIComponent(roomId)}`
 }
@@ -181,6 +217,71 @@ export async function getCollabRoom(roomId: string): Promise<CollabRoomMeta | nu
   const snap = await getDoc(doc(db, 'collabRooms', roomId))
   if (!snap.exists()) return null
   return { id: snap.id, ...(snap.data() as Omit<CollabRoomMeta, 'id'>) }
+}
+
+export async function listActiveSharedCollabRooms(myUid: string): Promise<CollabRoomMeta[]> {
+  if (!db || !myUid) return []
+  try {
+    const q = query(collection(db, 'collabRooms'), where('active', '==', true))
+    const snap = await getDocs(q)
+    const list: CollabRoomMeta[] = []
+    snap.forEach((docSnap) => {
+      const data = docSnap.data() as Omit<CollabRoomMeta, 'id'>
+      if (!data || !data.active || data.ownerUid === myUid) return
+      list.push({ id: docSnap.id, ...data })
+    })
+    return list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+  } catch {
+    return []
+  }
+}
+
+export async function getCollabRoomPreviewDataUrl(roomId: string): Promise<string | null> {
+  if (!db || !roomId) return null
+  try {
+    const q = query(
+      collection(db, 'collabRooms', roomId, 'strokes'),
+      orderBy('createdAt', 'asc'),
+      limit(25)
+    )
+    const snap = await getDocs(q)
+    let fallback: string | null = null
+    for (const docSnap of snap.docs) {
+      const ev = docSnap.data() as Omit<CollabStrokeEvent, 'id'>
+      if (ev.kind !== 'action' || !ev.payloadJson) continue
+      const action = parseActionPayload(ev.payloadJson)
+      if (!action) continue
+      if (
+        (action.type === 'set-layer-png' || action.type === 'set-layer-over-png') &&
+        typeof action.dataUrl === 'string' &&
+        action.dataUrl.startsWith('data:image/png;base64,')
+      ) {
+        if (ev.frameIndex === 0 && action.type === 'set-layer-png') {
+          return action.dataUrl
+        }
+        if (!fallback) fallback = action.dataUrl
+      }
+    }
+    return fallback
+  } catch {
+    return null
+  }
+}
+
+export async function getCollabRoomActiveUserCount(roomId: string): Promise<number> {
+  if (!db || !roomId) return 1
+  try {
+    const snap = await getDocs(collection(db, 'collabRooms', roomId, 'presence'))
+    const now = Date.now()
+    let count = 0
+    snap.forEach((docSnap) => {
+      const p = docSnap.data() as { updatedAt?: number }
+      if (now - (p.updatedAt || 0) <= 30_000) count += 1
+    })
+    return Math.max(1, count)
+  } catch {
+    return 1
+  }
 }
 
 export async function setCollabRoomActive(roomId: string, active: boolean): Promise<void> {

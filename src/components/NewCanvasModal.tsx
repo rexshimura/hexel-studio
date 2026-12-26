@@ -309,7 +309,7 @@ export function NewCanvasModal({ onCreated }: NewCanvasModalProps) {
         </div>
 
         {/* Right column: live workspace preview */}
-        <div className="relative flex flex-1 flex-col bg-[var(--bg-app)] p-5">
+        <div className="relative hidden flex-1 flex-col bg-[var(--bg-app)] p-5 md:flex">
           <div className="mb-3 flex items-center justify-between">
             <span className="text-[11px] font-semibold tracking-wider text-[var(--text-secondary)] uppercase">
               Studio Preview

@@ -11,6 +11,7 @@ import {
   parseActionPayload,
   parseRasterPayload,
   parseWigglePayload,
+  recordJoinedCollabRoom,
   runAsRemoteCollab,
   setCollabRoomActive,
   subscribeCollabPresence,
@@ -23,10 +24,12 @@ import { useEditorStore } from '@/store/useEditorStore'
 
 interface CollabManagerProps {
   user: UserProfile | null
+  onBackToProjects?: () => void
 }
 
-export function CollabManager({ user }: CollabManagerProps) {
+export function CollabManager({ user, onBackToProjects }: CollabManagerProps) {
   const room = useCollabStore((s) => s.room)
+  const others = useCollabStore((s) => s.others)
   const endedNotice = useCollabStore((s) => s.endedNotice)
   const leaveConfirmOpen = useCollabStore((s) => s.leaveConfirmOpen)
   const pendingLeaveAction = useCollabStore((s) => s.pendingLeaveAction)
@@ -67,6 +70,7 @@ export function CollabManager({ user }: CollabManagerProps) {
       const s = useEditorStore.getState()
       // Match the host's canvas dimensions/mode when joining as a guest
       if (meta.ownerUid !== user.uid) {
+        recordJoinedCollabRoom(user.uid, meta.id)
         if (
           s.width !== meta.width ||
           s.height !== meta.height ||
@@ -351,6 +355,30 @@ export function CollabManager({ user }: CollabManagerProps) {
 
   const isHost = Boolean(room && user && room.ownerUid === user.uid)
 
+  // Auto-close host's live session after 10 minutes if alone
+  useEffect(() => {
+    if (!room?.id || !room.active || !user || !isHost) return
+    if (others.length > 0) return
+
+    const MAX_SOLO_MS = 10 * 60 * 1000
+    const elapsed = Date.now() - (room.createdAt || Date.now())
+    const remaining = Math.max(0, MAX_SOLO_MS - elapsed)
+
+    const timer = window.setTimeout(() => {
+      const latest = useCollabStore.getState()
+      if (!latest.room || latest.room.id !== room.id || !latest.room.active) return
+      if (latest.others.length > 0) return
+      leaveCollabPresence(room.id, user.uid)
+      void setCollabRoomActive(room.id, false).catch(() => {})
+      stripCollabQueryParam()
+      latest.setRoom(null)
+      latest.setOthers([])
+      latest.setEndedNotice('idle-closed')
+    }, remaining)
+
+    return () => window.clearTimeout(timer)
+  }, [room?.id, room?.active, room?.createdAt, user, isHost, others.length])
+
   const handleConfirmLeave = async () => {
     const action = pendingLeaveAction
     setLeavingBusy(true)
@@ -397,19 +425,29 @@ export function CollabManager({ user }: CollabManagerProps) {
               <Radio className="h-5 w-5" />
             </div>
             <h2 className="mt-4 text-base font-semibold tracking-tight text-[var(--text-primary)]">
-              {endedNotice === 'expired' ? 'Live session expired' : 'Live session ended'}
+              {endedNotice === 'expired'
+                ? 'Live session expired'
+                : endedNotice === 'idle-closed'
+                  ? 'Live session auto-closed'
+                  : 'Live session ended'}
             </h2>
             <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-muted)]">
               {endedNotice === 'expired'
                 ? 'This live collaboration link has expired or been closed by the host. Ask them for a new link to collaborate again.'
-                : 'The host ended this live collaboration session. Ask them to share a new link to collaborate again.'}
+                : endedNotice === 'idle-closed'
+                  ? 'Your live session ran for over 10 minutes with no other collaborators, so it was automatically closed.'
+                  : 'The host ended this live collaboration session. Ask them to share a new link to collaborate again.'}
             </p>
             <button
               type="button"
-              onClick={() => setEndedNotice(null)}
+              onClick={() => {
+                const wasIdle = endedNotice === 'idle-closed'
+                setEndedNotice(null)
+                if (!wasIdle) onBackToProjects?.()
+              }}
               className="mt-5 flex h-10 w-full items-center justify-center rounded-xl bg-[var(--accent)] text-xs font-semibold text-white transition-colors hover:bg-[var(--accent-hover)]"
             >
-              Got it
+              {endedNotice === 'idle-closed' ? 'Keep Drawing' : 'Back to Projects'}
             </button>
           </div>
         </div>

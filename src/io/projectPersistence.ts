@@ -10,6 +10,7 @@ import {
   saveProjectToCloud,
 } from '@/io/cloudProjects'
 import { downloadBlob } from '@/io/exportGif'
+import { useCollabStore } from '@/store/useCollabStore'
 import { useEditorStore } from '@/store/useEditorStore'
 import {
   PAPER_PRESETS,
@@ -292,6 +293,15 @@ async function migrateLegacyDraftIfNeeded(db: IDBDatabase): Promise<void> {
 
 export async function saveCurrentProjectToLibrary(): Promise<void> {
   const store = useEditorStore.getState()
+  // Never save a guest's copy of someone else's live collaboration session into their own library
+  const collabRoom = useCollabStore.getState().room
+  const authUid = auth?.currentUser?.uid
+  if (
+    store.projectId.startsWith('collab_') ||
+    (collabRoom && authUid && collabRoom.ownerUid !== authUid)
+  ) {
+    return
+  }
   store.setSaveStatus('saving', null)
 
   const data = serializeProject()

@@ -726,3 +726,14 @@ body,
   );
   animation: grand-prize-sheen 2.8s ease-in-out infinite;
 }
+
+@keyframes daily-marquee-x {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+
+.animate-daily-marquee {
+  display: inline-flex;
+  width: max-content;
+  animation: daily-marquee-x 11s linear infinite;
+}
