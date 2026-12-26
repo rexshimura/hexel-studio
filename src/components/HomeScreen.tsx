@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ArrowRight,
   ChevronDown,
   CloudUpload,
   Copy,
-  FolderKanban,
   FolderOpen,
-  Globe,
   HardDrive,
   MessageSquare,
   Moon,
@@ -21,6 +20,7 @@ import {
   X,
 } from 'lucide-react'
 import type { UserProfile } from '@/components/AuthModal'
+import { AppNavTabs } from '@/components/AppNavTabs'
 import { DailyLoginButton } from '@/components/DailyLoginModal'
 import { HexTokenBadge } from '@/components/HexTokenBadge'
 import { NotificationsBell } from '@/components/NotificationsBell'
@@ -95,6 +95,7 @@ interface HomeScreenProps {
   onImportedProject: () => void
   onOpenFeedback: () => void
   onGoCommunity: () => void
+  onGoMinigames: () => void
   onOpenUserProfile: (uid: string) => void
   onOpenPostFromNotif: (postId: string) => void
   onPublishProject: (project: ProjectSummary) => void
@@ -115,6 +116,7 @@ export function HomeScreen({
   onImportedProject,
   onOpenFeedback,
   onGoCommunity,
+  onGoMinigames,
   onOpenUserProfile,
   onOpenPostFromNotif,
   onPublishProject,
@@ -129,6 +131,8 @@ export function HomeScreen({
   const [searchQuery, setSearchQuery] = useState('')
   const [filterMode, setFilterMode] = useState<FilterMode>('all')
   const [pendingDelete, setPendingDelete] = useState<ProjectSummary | null>(null)
+  const [selectedProject, setSelectedProject] = useState<ProjectSummary | null>(null)
+  const [modalEditingName, setModalEditingName] = useState(false)
   const [undoToast, setUndoToast] = useState<UndoToastState | null>(null)
   const [profileOpen, setProfileOpen] = useState(false)
   const [profileAnchor, setProfileAnchor] = useState<{
@@ -152,6 +156,28 @@ export function HomeScreen({
     const id = window.setInterval(() => setLiveNow(Date.now()), 10_000)
     return () => window.clearInterval(id)
   }, [sharedRooms.length])
+
+  useEffect(() => {
+    if (!selectedProject) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !modalEditingName) {
+        setSelectedProject(null)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [selectedProject, modalEditingName])
+
+  // Keep selectedProject in sync when projects list updates (e.g. after rename/sync)
+  useEffect(() => {
+    if (!selectedProject) return
+    const updated = projects.find((p) => p.id === selectedProject.id)
+    if (updated && updated !== selectedProject) {
+      setSelectedProject(updated)
+    } else if (!updated) {
+      setSelectedProject(null)
+    }
+  }, [projects, selectedProject])
 
   const isSignedIn = Boolean(user && user.provider === 'google')
   const visibleSharedRooms = useMemo(() => {
@@ -351,7 +377,7 @@ export function HomeScreen({
     <div className="relative flex h-[100dvh] w-screen flex-col overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
       {/* Header */}
       <header className="shrink-0 border-b border-[var(--border)] bg-[var(--bg-panel)]">
-        <div className="flex h-14 items-center justify-between gap-2 px-3.5 md:px-6">
+        <div className="relative flex h-14 items-center justify-between gap-2 px-3.5 md:px-6">
           <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
@@ -383,29 +409,21 @@ export function HomeScreen({
               <span className="alpha-badge rounded border border-[var(--border-strong)] bg-[var(--bg-active)] px-1.5 py-0.5 text-[9px] font-normal tracking-widest text-[var(--text-primary)] uppercase leading-none">
                 Alpha
               </span>
-              <span className="text-[9px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
+              <span className="text-[10px] font-medium tabular-nums text-[var(--text-muted)] leading-none">
                 1.3.9
               </span>
             </div>
+          </div>
 
-            {/* Projects | Community tab switcher (desktop) */}
-            <div className="ml-2 hidden items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-0.5 md:flex">
-              <button
-                type="button"
-                className="flex h-7 items-center gap-1.5 rounded-md bg-[var(--bg-active)] px-2.5 text-xs font-medium text-[var(--text-primary)]"
-              >
-                <FolderKanban className="h-3.5 w-3.5" />
-                <span>Projects</span>
-              </button>
-              <button
-                type="button"
-                onClick={onGoCommunity}
-                className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
-              >
-                <Globe className="h-3.5 w-3.5" />
-                <span>Community</span>
-              </button>
-            </div>
+          {/* Centered Projects | Community | Minigames tab switcher (desktop) */}
+          <div className="hidden md:absolute md:left-1/2 md:block md:-translate-x-1/2">
+            <AppNavTabs
+              active="projects"
+              onGoProjects={() => {}}
+              onGoCommunity={onGoCommunity}
+              onGoMinigames={onGoMinigames}
+              variant="desktop"
+            />
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5 md:gap-2">
@@ -513,25 +531,15 @@ export function HomeScreen({
           </div>
         </div>
 
-        {/* Mobile Projects | Community segmented tab row */}
+        {/* Mobile Projects | Community | Minigames segmented tab row */}
         <div className="px-3.5 pb-2.5 md:hidden">
-          <div className="grid grid-cols-2 gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-0.5">
-            <button
-              type="button"
-              className="flex h-8 items-center justify-center gap-1.5 rounded-md bg-[var(--bg-active)] text-xs font-medium text-[var(--text-primary)]"
-            >
-              <FolderKanban className="h-3.5 w-3.5" />
-              <span>Projects</span>
-            </button>
-            <button
-              type="button"
-              onClick={onGoCommunity}
-              className="flex h-8 items-center justify-center gap-1.5 rounded-md text-xs font-medium text-[var(--text-secondary)]"
-            >
-              <Globe className="h-3.5 w-3.5" />
-              <span>Community</span>
-            </button>
-          </div>
+          <AppNavTabs
+            active="projects"
+            onGoProjects={() => {}}
+            onGoCommunity={onGoCommunity}
+            onGoMinigames={onGoMinigames}
+            variant="mobile"
+          />
         </div>
       </header>
 
@@ -853,7 +861,10 @@ export function HomeScreen({
                 return (
                   <div
                     key={project.id}
-                    onClick={() => onOpenProject(project.id)}
+                    onClick={() => {
+                      setModalEditingName(false)
+                      setSelectedProject(project)
+                    }}
                     onDoubleClick={(e) => {
                       e.stopPropagation()
                       setEditingId(project.id)
@@ -1038,6 +1049,194 @@ export function HomeScreen({
         onNameUpdated={onNameUpdated}
         onViewPublicProfile={onOpenUserProfile}
       />
+
+      {/* Smooth project preview & actions modal before opening /editor/ */}
+      {selectedProject && (() => {
+        const isDrawing = selectedProject.studioMode === 'drawing'
+        const paperColor =
+          PAPER_PRESETS.find((p) => p.id === selectedProject.paperStyle)?.color ?? '#faf6ee'
+
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm transition-opacity duration-200"
+            onClick={() => {
+              setModalEditingName(false)
+              setSelectedProject(null)
+            }}
+            role="dialog"
+            aria-modal="true"
+            aria-label={selectedProject.name}
+          >
+            <div
+              className="animate-modal-pop-in w-full max-w-md overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Preview */}
+              <div
+                className={`relative flex aspect-[16/10] w-full items-center justify-center overflow-hidden p-5 ${
+                  isDrawing ? '' : 'checkerboard'
+                }`}
+                style={isDrawing ? { backgroundColor: paperColor } : undefined}
+              >
+                {selectedProject.thumbnail ? (
+                  <img
+                    src={selectedProject.thumbnail}
+                    alt={selectedProject.name}
+                    className="max-h-full max-w-full object-contain drop-shadow-sm"
+                    style={{ imageRendering: isDrawing ? 'auto' : 'pixelated' }}
+                  />
+                ) : (
+                  <span className="text-sm text-[var(--text-muted)]">Empty canvas</span>
+                )}
+
+                <div className="absolute top-3 left-3 flex items-center gap-1.5">
+                  <span className="rounded-md bg-black/70 px-2 py-0.5 text-[11px] font-semibold text-white">
+                    {isDrawing ? 'Drawing' : 'Pixel Art'}
+                  </span>
+                  {isSignedIn && selectedProject.source === 'local' && (
+                    <span className="inline-flex items-center gap-1 rounded-md border border-white/20 bg-black/70 px-2 py-0.5 text-[11px] font-medium text-white/90">
+                      <HardDrive className="h-3 w-3" />
+                      Local
+                    </span>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModalEditingName(false)
+                    setSelectedProject(null)
+                  }}
+                  className="absolute top-3 right-3 flex h-8 w-8 items-center justify-center rounded-lg bg-black/60 text-white/90 transition-colors hover:bg-black/80 hover:text-white"
+                  aria-label="Close preview"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Info + actions */}
+              <div className="border-t border-[var(--border)] p-4 sm:p-5">
+                {modalEditingName ? (
+                  <input
+                    autoFocus
+                    type="text"
+                    defaultValue={selectedProject.name}
+                    onBlur={async (e) => {
+                      const next = e.target.value.trim() || selectedProject.name
+                      setModalEditingName(false)
+                      if (next !== selectedProject.name) {
+                        await renameProjectInLibrary(selectedProject.id, next)
+                        setSelectedProject((prev) =>
+                          prev && prev.id === selectedProject.id ? { ...prev, name: next } : prev
+                        )
+                        onRefresh()
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        ;(e.target as HTMLInputElement).blur()
+                      } else if (e.key === 'Escape') {
+                        e.stopPropagation()
+                        setModalEditingName(false)
+                      }
+                    }}
+                    className="h-9 w-full rounded-lg border border-[var(--accent)] bg-[var(--bg-surface)] px-2.5 text-base font-semibold text-[var(--text-primary)] outline-none"
+                  />
+                ) : (
+                  <h2 className="truncate text-lg font-semibold tracking-tight text-[var(--text-primary)]">
+                    {selectedProject.name}
+                  </h2>
+                )}
+
+                <p className="mt-1 text-xs tabular-nums text-[var(--text-muted)]">
+                  {selectedProject.width}×{selectedProject.height} · {selectedProject.frameCount}{' '}
+                  {selectedProject.frameCount === 1 ? 'frame' : 'frames'} · Updated{' '}
+                  {formatRelativeTime(selectedProject.updatedAt)}
+                </p>
+
+                {/* Quick actions row */}
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setModalEditingName(true)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    <span>Edit</span>
+                  </button>
+
+                  {isSignedIn && selectedProject.thumbnail && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = selectedProject
+                        setSelectedProject(null)
+                        onPublishProject(target)
+                      }}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+                    >
+                      <Share2 className="h-3.5 w-3.5" />
+                      <span>Publish</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={duplicatingId === selectedProject.id}
+                    onClick={async () => {
+                      await handleDuplicate(selectedProject.id)
+                      setSelectedProject(null)
+                    }}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-50"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    <span>Copy</span>
+                  </button>
+
+                  {isSignedIn && selectedProject.source === 'local' && (
+                    <button
+                      type="button"
+                      disabled={syncingId === selectedProject.id || syncingAll}
+                      onClick={() => void handleSyncSingle(selectedProject.id)}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-50"
+                    >
+                      <CloudUpload className="h-3.5 w-3.5" />
+                      <span>Sync</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = selectedProject
+                      setSelectedProject(null)
+                      setPendingDelete(target)
+                    }}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#ef4444]/30 bg-[#ef4444]/10 px-3 text-xs font-medium text-[#ef4444] transition-colors hover:bg-[#ef4444]/20"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Delete</span>
+                  </button>
+                </div>
+
+                {/* Primary Open action */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const id = selectedProject.id
+                    setSelectedProject(null)
+                    onOpenProject(id)
+                  }}
+                  className="mt-4 flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--accent-hover)] active:scale-[0.99]"
+                >
+                  <span>Open</span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
 
       {/* Styled delete confirmation modal */}
       {pendingDelete && (

@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   ArrowRight,
   Cloud,
+  Download,
   Eraser,
   ExternalLink,
   Film,
@@ -20,6 +21,7 @@ import {
 import type { UserProfile } from '@/components/AuthModal'
 import { ChangelogSection, FaqSection, LoopingSpriteDemo } from '@/components/LandingExtras'
 import { useEditorStore } from '@/store/useEditorStore'
+import { isRunningAsPwa, promptPwaInstall, subscribePwaInstall } from '@/pwa'
 
 interface LandingPageProps {
   user: UserProfile | null
@@ -155,6 +157,30 @@ export function LandingPage({
   const toggleTheme = useEditorStore((s) => s.toggleTheme)
   const [avatarFailed, setAvatarFailed] = useState(false)
   const [supportOpen, setSupportOpen] = useState(false)
+  const [installHelpOpen, setInstallHelpOpen] = useState(false)
+  const [canInstall, setCanInstall] = useState(false)
+  const [isInstalled, setIsInstalled] = useState(() => isRunningAsPwa())
+
+  useEffect(() => {
+    const unsubscribe = subscribePwaInstall(setCanInstall)
+    const onInstalled = () => setIsInstalled(true)
+    window.addEventListener('appinstalled', onInstalled)
+    return () => {
+      unsubscribe()
+      window.removeEventListener('appinstalled', onInstalled)
+    }
+  }, [])
+
+  const handleInstallClick = async () => {
+    if (canInstall) {
+      const outcome = await promptPwaInstall()
+      if (outcome === 'accepted') {
+        setIsInstalled(true)
+      }
+      return
+    }
+    setInstallHelpOpen(true)
+  }
 
   const isSignedIn = Boolean(user && user.provider === 'google')
   const firstName = user?.name?.split(' ')[0] || 'Creator'
@@ -176,6 +202,18 @@ export function LandingPage({
           </div>
 
           <nav className="flex items-center gap-2">
+            {!isInstalled && (
+              <button
+                type="button"
+                onClick={handleInstallClick}
+                className="hidden h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:inline-flex"
+                title="Install Hexel app"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Install</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setSupportOpen(true)}
@@ -289,6 +327,17 @@ export function LandingPage({
                   className="flex h-11 items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] px-5 text-sm font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
                 >
                   Sign up with Google
+                </button>
+              )}
+
+              {!isInstalled && (
+                <button
+                  type="button"
+                  onClick={handleInstallClick}
+                  className="flex h-11 items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-4 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                >
+                  <Download className="h-4 w-4" />
+                  <span>Install App</span>
                 </button>
               )}
             </div>
@@ -657,6 +706,65 @@ export function LandingPage({
                 </span>
                 <ExternalLink className="h-3.5 w-3.5 text-[var(--text-muted)]" />
               </a>
+            </div>
+          </div>
+        </div>
+      )}
+      {installHelpOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+          onClick={() => setInstallHelpOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Install Hexel app"
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--bg-surface)] border border-[var(--border)]">
+                  <Download className="h-4 w-4 text-[var(--accent)]" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                    Install Hexel
+                  </h2>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    Run Hexel in its own standalone window
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInstallHelpOpen(false)}
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-2.5 text-xs text-[var(--text-secondary)]">
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-3">
+                <p className="font-medium text-[var(--text-primary)]">Desktop (Chrome / Edge)</p>
+                <p className="mt-1 leading-relaxed text-[var(--text-muted)]">
+                  Click the install icon on the right side of your address bar, or open the browser menu and select <span className="font-medium text-[var(--text-secondary)]">Install Hexel</span>.
+                </p>
+              </div>
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-3">
+                <p className="font-medium text-[var(--text-primary)]">Android (Chrome)</p>
+                <p className="mt-1 leading-relaxed text-[var(--text-muted)]">
+                  Tap the menu button (<span className="font-medium text-[var(--text-secondary)]">⋮</span>) and choose <span className="font-medium text-[var(--text-secondary)]">Install app</span>.
+                </p>
+              </div>
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-3">
+                <p className="font-medium text-[var(--text-primary)]">iPhone / iPad (Safari)</p>
+                <p className="mt-1 leading-relaxed text-[var(--text-muted)]">
+                  Tap <span className="font-medium text-[var(--text-secondary)]">Share</span>, then scroll down and tap <span className="font-medium text-[var(--text-secondary)]">Add to Home Screen</span>.
+                </p>
+              </div>
             </div>
           </div>
         </div>

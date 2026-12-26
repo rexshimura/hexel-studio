@@ -10,6 +10,7 @@ export type AppRoute =
   | { name: 'landing' }
   | { name: 'projects' }
   | { name: 'community' }
+  | { name: 'minigames' }
   | { name: 'tokens' }
   | { name: 'profile'; uid: string }
   | { name: 'editor'; projectId: string }
@@ -45,6 +46,9 @@ export function parseRoute(pathname = window.location.pathname): AppRoute {
   if (clean === '/community') {
     return { name: 'community' }
   }
+  if (clean === '/minigames') {
+    return { name: 'minigames' }
+  }
   if (clean === '/tokens') {
     return { name: 'tokens' }
   }
@@ -71,6 +75,8 @@ export function routeToPath(route: AppRoute): string {
       return '/projects'
     case 'community':
       return '/community'
+    case 'minigames':
+      return '/minigames'
     case 'tokens':
       return '/tokens'
     case 'profile':

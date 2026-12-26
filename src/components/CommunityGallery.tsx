@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Check,
   ChevronDown,
-  FolderKanban,
   Globe,
   Link2,
   Maximize2,
@@ -18,6 +17,7 @@ import {
   X,
 } from 'lucide-react'
 import { AnimatedPostPreview } from '@/components/AnimatedPostPreview'
+import { AppNavTabs } from '@/components/AppNavTabs'
 import type { UserProfile } from '@/components/AuthModal'
 import { DailyLoginButton } from '@/components/DailyLoginModal'
 import { GlideSelect } from '@/components/GlideSelect'
@@ -58,6 +58,7 @@ interface CommunityGalleryProps {
   initialPostId?: string | null
   onClearInitialPost?: () => void
   onGoProjects: () => void
+  onGoMinigames: () => void
   onBackToLanding: () => void
   onOpenAuth: () => void
   onOpenProfile: () => void
@@ -75,6 +76,7 @@ export function CommunityGallery({
   initialPostId,
   onClearInitialPost,
   onGoProjects,
+  onGoMinigames,
   onBackToLanding,
   onOpenAuth,
   onOpenProfile,
@@ -469,7 +471,7 @@ export function CommunityGallery({
     <div className="relative flex h-[100dvh] w-screen flex-col overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
       {/* Header matching HomeScreen */}
       <header className="shrink-0 border-b border-[var(--border)] bg-[var(--bg-panel)]">
-        <div className="flex h-14 items-center justify-between gap-2 px-3.5 md:px-6">
+        <div className="relative flex h-14 items-center justify-between gap-2 px-3.5 md:px-6">
           <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
@@ -505,25 +507,17 @@ export function CommunityGallery({
                 1.3.9
               </span>
             </div>
+          </div>
 
-            {/* Projects | Community tab switcher (desktop) */}
-            <div className="ml-2 hidden items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-0.5 md:flex">
-              <button
-                type="button"
-                onClick={onGoProjects}
-                className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
-              >
-                <FolderKanban className="h-3.5 w-3.5" />
-                <span>Projects</span>
-              </button>
-              <button
-                type="button"
-                className="flex h-7 items-center gap-1.5 rounded-md bg-[var(--bg-active)] px-2.5 text-xs font-medium text-[var(--text-primary)]"
-              >
-                <Globe className="h-3.5 w-3.5" />
-                <span>Community</span>
-              </button>
-            </div>
+          {/* Centered Projects | Community | Minigames tab switcher (desktop) */}
+          <div className="hidden md:absolute md:left-1/2 md:block md:-translate-x-1/2">
+            <AppNavTabs
+              active="community"
+              onGoProjects={onGoProjects}
+              onGoCommunity={() => {}}
+              onGoMinigames={onGoMinigames}
+              variant="desktop"
+            />
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5 md:gap-2">
@@ -649,25 +643,15 @@ export function CommunityGallery({
           </div>
         </div>
 
-        {/* Mobile Projects | Community segmented tab row */}
+        {/* Mobile Projects | Community | Minigames segmented tab row */}
         <div className="px-3.5 pb-2.5 md:hidden">
-          <div className="grid grid-cols-2 gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-0.5">
-            <button
-              type="button"
-              onClick={onGoProjects}
-              className="flex h-8 items-center justify-center gap-1.5 rounded-md text-xs font-medium text-[var(--text-secondary)]"
-            >
-              <FolderKanban className="h-3.5 w-3.5" />
-              <span>Projects</span>
-            </button>
-            <button
-              type="button"
-              className="flex h-8 items-center justify-center gap-1.5 rounded-md bg-[var(--bg-active)] text-xs font-medium text-[var(--text-primary)]"
-            >
-              <Globe className="h-3.5 w-3.5" />
-              <span>Community</span>
-            </button>
-          </div>
+          <AppNavTabs
+            active="community"
+            onGoProjects={onGoProjects}
+            onGoCommunity={() => {}}
+            onGoMinigames={onGoMinigames}
+            variant="mobile"
+          />
         </div>
       </header>
 

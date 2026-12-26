@@ -40,6 +40,9 @@ const HomeScreen = lazy(() =>
 const CommunityGallery = lazy(() =>
   import('@/components/CommunityGallery').then((m) => ({ default: m.CommunityGallery }))
 )
+const MinigamesPage = lazy(() =>
+  import('@/components/MinigamesPage').then((m) => ({ default: m.MinigamesPage }))
+)
 const PublishModal = lazy(() =>
   import('@/components/PublishModal').then((m) => ({ default: m.PublishModal }))
 )
@@ -110,13 +113,15 @@ export default function App() {
   const panelSide = useEditorStore((s) => s.panelSide)
   const initialRoute = parseRoute()
   const [view, setView] = useState<
-    'landing' | 'home' | 'community' | 'tokens' | 'profile' | 'editor' | 'admin' | 'notfound'
+    'landing' | 'home' | 'community' | 'minigames' | 'tokens' | 'profile' | 'editor' | 'admin' | 'notfound'
   >(() =>
     initialRoute.name === 'projects'
       ? 'home'
       : initialRoute.name === 'community'
         ? 'community'
-        : initialRoute.name === 'tokens'
+        : initialRoute.name === 'minigames'
+          ? 'minigames'
+          : initialRoute.name === 'tokens'
           ? 'tokens'
           : initialRoute.name === 'profile'
           ? 'profile'
@@ -229,6 +234,12 @@ export default function App() {
     })
   }, [])
 
+  const goMinigames = useCallback((replace = false) => {
+    setAccessDeniedProject(false)
+    navigateTo({ name: 'minigames' }, replace)
+    setView('minigames')
+  }, [])
+
   const goTokens = useCallback((replace = false) => {
     navigateTo({ name: 'tokens' }, replace)
     setView('tokens')
@@ -332,6 +343,11 @@ export default function App() {
       if (route.name === 'community') {
         setAccessDeniedProject(false)
         setView('community')
+        return
+      }
+      if (route.name === 'minigames') {
+        setAccessDeniedProject(false)
+        setView('minigames')
         return
       }
       if (route.name === 'tokens') {
@@ -946,6 +962,55 @@ export default function App() {
     )
   }
 
+  if (view === 'minigames') {
+    return (
+      <div key="minigames">
+        <Suspense fallback={<RouteFallback />}>
+          <MinigamesPage
+            user={user}
+            projects={projects}
+            onGoLanding={() => goLanding()}
+            onGoProjects={() => goProjects()}
+            onGoCommunity={() => goCommunity()}
+            onCreateNew={() => {
+              goProjects()
+              useEditorStore.getState().setNewCanvasOpen(true)
+            }}
+            onOpenAuth={() => setAuthModal({ open: true, mode: 'signin', reason: null })}
+            onOpenUserProfile={(uid) => goUserProfile(uid)}
+            onOpenPostFromNotif={handleOpenPostFromNotif}
+            onOpenFeedback={() => setFeedbackOpen(true)}
+            onOpenTokens={() => goTokens()}
+            onNameUpdated={handleNameUpdated}
+            onSignOut={() => void handleSignOut()}
+          />
+          {feedbackOpen && (
+            <FeedbackModal
+              open={feedbackOpen}
+              user={user}
+              onClose={() => setFeedbackOpen(false)}
+            />
+          )}
+          <AuthModal
+            open={authModal.open}
+            initialMode={authModal.mode}
+            reason={authModal.reason}
+            onClose={() => setAuthModal((prev) => ({ ...prev, open: false, reason: null }))}
+            onAuthenticated={(profile) => {
+              setUser(profile)
+              setAuthModal((prev) => ({ ...prev, open: false, reason: null }))
+            }}
+          />
+        </Suspense>
+        {user && user.provider === 'google' && (
+          <Suspense fallback={null}>
+            <ChatDock user={user} onOpenProfile={(uid) => goUserProfile(uid)} />
+          </Suspense>
+        )}
+      </div>
+    )
+  }
+
   if (view === 'community') {
     return (
       <div key="community">
@@ -955,6 +1020,7 @@ export default function App() {
             initialPostId={pendingOpenPostId}
             onClearInitialPost={() => setPendingOpenPostId(null)}
             onGoProjects={() => goProjects()}
+            onGoMinigames={() => goMinigames()}
             onBackToLanding={() => goLanding()}
             onOpenAuth={() => setAuthModal({ open: true, mode: 'signin', reason: null })}
             onOpenProfile={() => setEditorProfileOpen(true)}
@@ -1026,6 +1092,7 @@ export default function App() {
             onNameUpdated={handleNameUpdated}
             onOpenFeedback={() => setFeedbackOpen(true)}
             onGoCommunity={() => goCommunity()}
+            onGoMinigames={() => goMinigames()}
             onOpenTokens={() => goTokens()}
             onOpenUserProfile={(uid) => goUserProfile(uid)}
             onOpenPostFromNotif={handleOpenPostFromNotif}
