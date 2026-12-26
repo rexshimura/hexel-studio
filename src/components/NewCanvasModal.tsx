@@ -250,7 +250,7 @@ export function NewCanvasModal({ onCreated }: NewCanvasModalProps) {
               >
                 <div className="flex w-full items-center justify-between gap-1">
                   <Spline className="h-4 w-4 text-[var(--accent)]" />
-                  <span className="rounded-full border border-amber-400/35 bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-semibold leading-none text-amber-300">
+                  <span className="rounded border border-[var(--border-strong)] bg-[var(--bg-app)]/70 px-1.5 py-0.5 text-[9px] font-medium tracking-wide leading-none uppercase text-[var(--text-muted)]">
                     Soon
                   </span>
                 </div>
