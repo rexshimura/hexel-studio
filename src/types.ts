@@ -85,6 +85,7 @@ export type PenType =
 
 export type WigglePenStyle = 'solid' | 'ink' | 'paintbrush' | 'highlighter' | 'graphite' | 'crayon'
 export type HighlighterTip = 'round' | 'square'
+export type PaintBrushTip = 'flat' | 'pointed'
 export type SprayCap = 'fat' | 'chisel' | 'drip'
 
 export interface WiggleStroke {

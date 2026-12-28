@@ -911,6 +911,188 @@ export class SpriteEngine {
     }
   }
 
+  /**
+   * Draws a single seamless, arc-length-tapered Pointed Tip Paint Brush stroke:
+   * - Single tap (total length < 2px): organic painterly round dab
+   * - Dragged stroke: smooth pointed entry -> lush acrylic belly -> long graceful pointed bristle tail
+   */
+  drawPointedPaintStroke(
+    ctx: CanvasRenderingContext2D,
+    rawPoints: Array<{ x: number; y: number }>,
+    size: number,
+    color: string,
+    opacity = 1
+  ): void {
+    if (rawPoints.length === 0) return
+
+    ctx.save()
+    ctx.globalCompositeOperation = 'source-over'
+    ctx.fillStyle = color
+    ctx.strokeStyle = color
+
+    // Compute total length
+    let totalLen = 0
+    for (let i = 1; i < rawPoints.length; i++) {
+      totalLen += Math.hypot(rawPoints[i].x - rawPoints[i - 1].x, rawPoints[i].y - rawPoints[i - 1].y)
+    }
+
+    const brushW = Math.max(4, size * 1.1)
+
+    // Single tap -> organic painterly round dot
+    if (rawPoints.length === 1 || totalLen < 2) {
+      const p0 = rawPoints[0]
+      const r = Math.max(1.5, brushW * 0.44)
+      const seed = Math.sin(p0.x * 12.9898 + p0.y * 78.233) * 43758.5453
+      const baseRot = (seed - Math.floor(seed)) * Math.PI * 2
+      const lobes = 22
+      ctx.globalAlpha = 0.96 * opacity
+      ctx.beginPath()
+      for (let k = 0; k < lobes; k++) {
+        const ang = baseRot + (k / lobes) * Math.PI * 2
+        const n1 = Math.sin(k * 2.7 + seed * 3.1) * 0.08
+        const n2 = Math.cos(k * 5.3 + seed * 7.7) * 0.06
+        const rad = r * (0.94 + n1 + n2)
+        const px = p0.x + Math.cos(ang) * rad
+        const py = p0.y + Math.sin(ang) * rad
+        if (k === 0) ctx.moveTo(px, py)
+        else ctx.lineTo(px, py)
+      }
+      ctx.closePath()
+      ctx.fill()
+      const tufts = Math.max(10, Math.min(26, Math.round(r * 2.2)))
+      for (let k = 0; k < tufts; k++) {
+        const h1 = Math.sin(k * 19.19 + seed * 5.3) * 43758.5453
+        const r1 = h1 - Math.floor(h1)
+        const h2 = Math.sin(k * 47.73 + seed * 11.1) * 43758.5453
+        const r2 = h2 - Math.floor(h2)
+        const ang = baseRot + (k / tufts) * Math.PI * 2 + (r1 - 0.5) * 0.25
+        const distR = r * (0.78 + r2 * 0.34)
+        const tuftR = Math.max(0.6, r * (0.09 + r1 * 0.14))
+        ctx.globalAlpha = (0.48 + r2 * 0.44) * opacity
+        ctx.beginPath()
+        ctx.arc(p0.x + Math.cos(ang) * distR, p0.y + Math.sin(ang) * distR, tuftR, 0, Math.PI * 2)
+        ctx.fill()
+      }
+      ctx.restore()
+      return
+    }
+
+    // 1) Smooth raw points with Chaikin / midpoint smoothing pass so curves are silky
+    let pts = rawPoints
+    if (pts.length >= 3) {
+      const smoothed: Array<{ x: number; y: number }> = [pts[0]]
+      for (let i = 1; i < pts.length - 1; i++) {
+        smoothed.push({
+          x: pts[i - 1].x * 0.2 + pts[i].x * 0.6 + pts[i + 1].x * 0.2,
+          y: pts[i - 1].y * 0.2 + pts[i].y * 0.6 + pts[i + 1].y * 0.2,
+        })
+      }
+      smoothed.push(pts[pts.length - 1])
+      pts = smoothed
+    }
+
+    // 2) Resample uniformly along arc length (every ~2.5px) for smooth normals & crisp taper
+    const sampled: Array<{ x: number; y: number; s: number }> = [{ x: pts[0].x, y: pts[0].y, s: 0 }]
+    let accLen = 0
+    const stepSize = Math.max(1.5, Math.min(3.5, totalLen / 40))
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1]
+      const b = pts[i]
+      const segLen = Math.hypot(b.x - a.x, b.y - a.y)
+      if (segLen < 0.01) continue
+      const subs = Math.max(1, Math.ceil(segLen / stepSize))
+      for (let k = 1; k <= subs; k++) {
+        const t = k / subs
+        accLen += segLen / subs
+        sampled.push({
+          x: a.x + (b.x - a.x) * t,
+          y: a.y + (b.y - a.y) * t,
+          s: accLen,
+        })
+      }
+    }
+    const finalLen = Math.max(1, accLen)
+
+    // 3) Compute smooth normals and tapered half-widths at every sample
+    const nCount = sampled.length
+    const normals: Array<{ nx: number; ny: number }> = new Array(nCount)
+    const halfWidths: number[] = new Array(nCount)
+    const maxHalfW = brushW * 0.48
+    // Short strokes taper more gently; longer strokes get a classic calligraphic entry + long pointed tail
+    const entryFrac = Math.min(0.22, Math.max(0.1, (brushW * 1.4) / finalLen))
+    const exitFrac = Math.min(0.42, Math.max(0.24, (brushW * 3.2) / finalLen))
+
+    for (let i = 0; i < nCount; i++) {
+      const prev = sampled[Math.max(0, i - 1)]
+      const next = sampled[Math.min(nCount - 1, i + 1)]
+      const dx = next.x - prev.x
+      const dy = next.y - prev.y
+      const d = Math.hypot(dx, dy) || 1
+      normals[i] = { nx: -dy / d, ny: dx / d }
+
+      const u = sampled[i].s / finalLen
+      let profile = 1
+      if (u < entryFrac) {
+        const t = u / entryFrac
+        profile = 0.08 + 0.92 * Math.sin(t * Math.PI * 0.5)
+      } else if (u > 1 - exitFrac) {
+        const t = (1 - u) / exitFrac
+        profile = Math.pow(Math.max(0, Math.sin(t * Math.PI * 0.5)), 1.15)
+      }
+      halfWidths[i] = Math.max(0.25, maxHalfW * profile)
+    }
+
+    // 4) Fill one seamless tapered ribbon core (zero blobs, zero bulges!)
+    ctx.globalAlpha = 0.94 * opacity
+    ctx.beginPath()
+    for (let i = 0; i < nCount; i++) {
+      const px = sampled[i].x + normals[i].nx * (halfWidths[i] * 0.86)
+      const py = sampled[i].y + normals[i].ny * (halfWidths[i] * 0.86)
+      if (i === 0) ctx.moveTo(px, py)
+      else ctx.lineTo(px, py)
+    }
+    for (let i = nCount - 1; i >= 0; i--) {
+      const px = sampled[i].x - normals[i].nx * (halfWidths[i] * 0.86)
+      const py = sampled[i].y - normals[i].ny * (halfWidths[i] * 0.86)
+      ctx.lineTo(px, py)
+    }
+    ctx.closePath()
+    ctx.fill()
+
+    // 5) Overlay converging acrylic bristle hairs along the tapered ribbon
+    const bristles = Math.max(12, Math.min(26, Math.round(brushW * 1.15)))
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    for (let b = 0; b < bristles; b++) {
+      const frac = bristles > 1 ? b / (bristles - 1) - 0.5 : 0
+      const h1 = Math.sin(b * 12.9898 + 1.23) * 43758.5453
+      const r1 = h1 - Math.floor(h1)
+      const h2 = Math.sin(b * 78.233 + 4.56) * 43758.5453
+      const r2 = h2 - Math.floor(h2)
+      const isEdge = Math.abs(frac) > 0.36
+
+      const hairW = Math.max(0.65, (brushW / bristles) * (isEdge ? 0.65 + r2 * 0.5 : 1.0 + r1 * 0.5))
+      ctx.lineWidth = hairW
+      ctx.globalAlpha = (isEdge ? 0.52 + r1 * 0.36 : 0.88) * opacity
+
+      // Outer edge bristles start slightly later / end slightly earlier for natural organic dry-bristle feathering
+      const startIdx = isEdge ? Math.min(nCount - 2, Math.floor(nCount * r2 * 0.08)) : 0
+      const endIdx = isEdge ? Math.max(startIdx + 1, nCount - 1 - Math.floor(nCount * r1 * 0.1)) : nCount - 1
+
+      ctx.beginPath()
+      for (let i = startIdx; i <= endIdx; i++) {
+        const off = (frac * 2 + (r1 - 0.5) * 0.08) * halfWidths[i]
+        const px = sampled[i].x + normals[i].nx * off
+        const py = sampled[i].y + normals[i].ny * off
+        if (i === startIdx) ctx.moveTo(px, py)
+        else ctx.lineTo(px, py)
+      }
+      ctx.stroke()
+    }
+
+    ctx.restore()
+  }
+
   drawPenSegment(
     layerId: string,
     x0: number,
@@ -973,22 +1155,42 @@ export class SpriteEngine {
       ctx.globalAlpha = 0.96 * opacity
       ctx.lineWidth = brushW * 0.84
       if (dist < 0.01) {
-        // Initial flat brush dab with ragged bristle edge texture
-        for (let b = 0; b < bristles; b++) {
-          const frac = bristles > 1 ? b / (bristles - 1) - 0.5 : 0
-          const h1 = Math.sin(b * 12.9898 + 1.23) * 43758.5453
+        // Organic painterly round brush dab (matching acrylic brush tap reference)
+        const r = Math.max(1.5, brushW * 0.44)
+        const seed = Math.sin(x0 * 12.9898 + y0 * 78.233) * 43758.5453
+        const baseRot = (seed - Math.floor(seed)) * Math.PI * 2
+        const lobes = 22
+
+        // 1) Rich irregular organic paint core
+        ctx.globalAlpha = 0.96 * opacity
+        ctx.beginPath()
+        for (let k = 0; k < lobes; k++) {
+          const ang = baseRot + (k / lobes) * Math.PI * 2
+          const n1 = Math.sin(k * 2.7 + seed * 3.1) * 0.08
+          const n2 = Math.cos(k * 5.3 + seed * 7.7) * 0.06
+          const rad = r * (0.94 + n1 + n2)
+          const px = x0 + Math.cos(ang) * rad
+          const py = y0 + Math.sin(ang) * rad
+          if (k === 0) ctx.moveTo(px, py)
+          else ctx.lineTo(px, py)
+        }
+        ctx.closePath()
+        ctx.fill()
+
+        // 2) Textured bristle tufts & tiny organic edge flecks around the dab perimeter
+        const tufts = Math.max(10, Math.min(26, Math.round(r * 2.2)))
+        for (let k = 0; k < tufts; k++) {
+          const h1 = Math.sin(k * 19.19 + seed * 5.3) * 43758.5453
           const r1 = h1 - Math.floor(h1)
-          const h2 = Math.sin(b * 78.233 + 4.56) * 43758.5453
+          const h2 = Math.sin(k * 47.73 + seed * 11.1) * 43758.5453
           const r2 = h2 - Math.floor(h2)
-          const off = frac * brushW
-          const len = Math.max(2, brushW * (0.14 + r2 * 0.24))
-          const hairW = Math.max(0.8, (brushW / bristles) * (0.9 + r1 * 0.85))
-          ctx.lineWidth = hairW
-          ctx.globalAlpha = (Math.abs(frac) > 0.42 ? 0.55 + r1 * 0.4 : 0.92) * opacity
+          const ang = baseRot + (k / tufts) * Math.PI * 2 + (r1 - 0.5) * 0.25
+          const distR = r * (0.78 + r2 * 0.34)
+          const tuftR = Math.max(0.6, r * (0.09 + r1 * 0.14))
+          ctx.globalAlpha = (0.48 + r2 * 0.44) * opacity
           ctx.beginPath()
-          ctx.moveTo(x0 + nx * off - tx * len * 0.5, y0 + ny * off - ty * len * 0.5)
-          ctx.lineTo(x0 + nx * off + tx * len * 0.5, y0 + ny * off + ty * len * 0.5)
-          ctx.stroke()
+          ctx.arc(x0 + Math.cos(ang) * distR, y0 + Math.sin(ang) * distR, tuftR, 0, Math.PI * 2)
+          ctx.fill()
         }
         ctx.restore()
         return

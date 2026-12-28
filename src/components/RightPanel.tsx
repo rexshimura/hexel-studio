@@ -117,6 +117,7 @@ export function RightPanel() {
   const brushMode = useEditorStore((s) => s.brushMode)
   const penType = useEditorStore((s) => s.penType)
   const highlighterTip = useEditorStore((s) => s.highlighterTip)
+  const paintBrushTip = useEditorStore((s) => s.paintBrushTip)
   const sprayCap = useEditorStore((s) => s.sprayCap)
   const sprayStrength = useEditorStore((s) => s.sprayStrength)
   const eraserMode = useEditorStore((s) => s.eraserMode)
@@ -132,6 +133,7 @@ export function RightPanel() {
   const setSmudgeHardness = useEditorStore((s) => s.setSmudgeHardness)
   const setBrushMode = useEditorStore((s) => s.setBrushMode)
   const setHighlighterTip = useEditorStore((s) => s.setHighlighterTip)
+  const setPaintBrushTip = useEditorStore((s) => s.setPaintBrushTip)
   const setSprayCap = useEditorStore((s) => s.setSprayCap)
   const setSprayStrength = useEditorStore((s) => s.setSprayStrength)
   const setEraserMode = useEditorStore((s) => s.setEraserMode)
@@ -513,6 +515,38 @@ export function RightPanel() {
                 title="Flat square chisel highlighter tip"
               >
                 Square
+              </button>
+            </div>
+          </div>
+        )}
+
+        {studioMode === 'drawing' && penType === 'paintbrush' && tool === 'pencil' && (
+          <div className="mt-2.5 flex items-center justify-between gap-2">
+            <span className="text-[11px] text-[var(--text-secondary)]">Tip</span>
+            <div className="grid grid-cols-2 gap-0.5 rounded-md bg-[var(--bg-surface)] p-0.5">
+              <button
+                type="button"
+                onClick={() => setPaintBrushTip('flat')}
+                className={`h-6 rounded px-2 text-[11px] font-medium transition-colors ${
+                  paintBrushTip === 'flat'
+                    ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+                title="Bold flat-bristle acrylic brush tip"
+              >
+                Flat
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaintBrushTip('pointed')}
+                className={`h-6 rounded px-2 text-[11px] font-medium transition-colors ${
+                  paintBrushTip === 'pointed'
+                    ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+                title="Tapered pointed-tip brush with sharp pointy ends"
+              >
+                Pointed
               </button>
             </div>
           </div>

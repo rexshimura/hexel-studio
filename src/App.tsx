@@ -127,6 +127,7 @@ function RouteFallback() {
 export default function App() {
   const panelSide = useEditorStore((s) => s.panelSide)
   const studioMode = useEditorStore((s) => s.studioMode)
+  const storeProjectId = useEditorStore((s) => s.projectId)
   const initialRoute = parseRoute()
   const [view, setView] = useState<
     'landing' | 'home' | 'community' | 'minigames' | 'tokens' | 'profile' | 'editor' | 'admin' | 'notfound'
@@ -408,6 +409,26 @@ export default function App() {
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
   }, [authReady])
+
+  // Self-heal if the editor store ever resets (e.g. Vite HMR reload of useEditorStore / spriteEngine)
+  // while the URL is still pointing at a saved /editor/:projectId project.
+  useEffect(() => {
+    if (!authReady || view !== 'editor' || accessDeniedProject) return
+    const route = parseRoute()
+    if (route.name !== 'editor' || !route.projectId) return
+    if (storeProjectId === route.projectId || storeProjectId.startsWith('collab_')) return
+    let cancelled = false
+    void loadProjectFromLibrary(route.projectId)
+      .then((ok) => {
+        if (!cancelled && !ok && !getCollabRoomIdFromUrl()) {
+          setAccessDeniedProject(true)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [authReady, view, storeProjectId, accessDeniedProject])
 
   const handleNameUpdated = useCallback((nextName: string) => {
     setUser((prev) => {

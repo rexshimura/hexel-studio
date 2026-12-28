@@ -164,6 +164,7 @@ export function Viewport({ user = null }: ViewportProps) {
   const studioMode = useEditorStore((s) => s.studioMode)
   const penType = useEditorStore((s) => s.penType)
   const highlighterTip = useEditorStore((s) => s.highlighterTip)
+  const paintBrushTip = useEditorStore((s) => s.paintBrushTip)
   const sprayCap = useEditorStore((s) => s.sprayCap)
   const sprayStrength = useEditorStore((s) => s.sprayStrength)
   const wiggleStrokes = useEditorStore((s) => s.wiggleStrokes)
@@ -377,6 +378,14 @@ export function Viewport({ user = null }: ViewportProps) {
   type ResizeCorner = 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'e' | 'w'
 
   const sprayHoldTimerRef = useRef<number | null>(null)
+  const activePointedBrushRef = useRef<{
+    points: Array<{ x: number; y: number }>
+    color: string
+    size: number
+    opacity: number
+    layerId: string
+    snapshot: ImageData
+  } | null>(null)
   const stopSprayHold = useCallback(() => {
     if (sprayHoldTimerRef.current !== null) {
       window.clearInterval(sprayHoldTimerRef.current)
@@ -1274,6 +1283,41 @@ export function Viewport({ user = null }: ViewportProps) {
         }
         return
       }
+      if (tool === 'pencil' && studioMode === 'drawing' && penType === 'paintbrush' && paintBrushTip === 'pointed') {
+        activePointedBrushRef.current = {
+          points: [{ x: pt.x, y: pt.y }],
+          color,
+          size: brushSize,
+          opacity: brushOpacity,
+          layerId: activeLayer.id,
+          snapshot: before,
+        }
+        const pCanvas = previewCanvasRef.current
+        if (pCanvas) {
+          const pCtx = pCanvas.getContext('2d')!
+          pCtx.clearRect(0, 0, width, height)
+          spriteEngine.drawPointedPaintStroke(pCtx, activePointedBrushRef.current.points, brushSize, color, brushOpacity)
+        }
+        interactionRef.current = {
+          active: true,
+          mode: 'draw',
+          startX: pt.x,
+          startY: pt.y,
+          lastX: pt.x,
+          lastY: pt.y,
+          panStartX: panX,
+          panStartY: panY,
+          selStartX: 0,
+          selStartY: 0,
+          snapshot: before,
+          groupSnapshots: null,
+          groupLayerIds: [],
+          layerId: activeLayer.id,
+          erase: false,
+          lastTime: performance.now(),
+        }
+        return
+      }
       if (tool === 'smudge' && !isErase) {
         if (spriteEngine.hasOverLayer(activeLayer.id)) {
           spriteEngine.flattenNonWiggleForSmudge(activeLayer.id)
@@ -1698,6 +1742,22 @@ export function Viewport({ user = null }: ViewportProps) {
         st.lastY = pt.y
         return
       }
+      if (activePointedBrushRef.current) {
+        const ap = activePointedBrushRef.current
+        const prevPt = ap.points[ap.points.length - 1]
+        if (!prevPt || Math.hypot(pt.x - prevPt.x, pt.y - prevPt.y) >= 1.5) {
+          ap.points.push({ x: pt.x, y: pt.y })
+          const pCanvas = previewCanvasRef.current
+          if (pCanvas) {
+            const pCtx = pCanvas.getContext('2d')!
+            pCtx.clearRect(0, 0, width, height)
+            spriteEngine.drawPointedPaintStroke(pCtx, ap.points, ap.size, ap.color, ap.opacity)
+          }
+        }
+        st.lastX = pt.x
+        st.lastY = pt.y
+        return
+      }
       const now = performance.now()
       const dt = Math.max(8, now - st.lastTime)
       const dist = Math.hypot(pt.x - st.lastX, pt.y - st.lastY)
@@ -1917,6 +1977,20 @@ export function Viewport({ user = null }: ViewportProps) {
       clearPreview()
       spriteEngine.pushHistory(ah.layerId, ah.snapshot, useOver)
       spriteEngine.setLayerStrokeTarget(ah.layerId, false)
+      syncHistoryFlags()
+      if (auth?.currentUser?.uid) void recordDrawingStreak(auth.currentUser.uid)
+      bumpRender()
+    } else if (st.mode === 'draw' && activePointedBrushRef.current) {
+      const ap = activePointedBrushRef.current
+      activePointedBrushRef.current = null
+      const useOver = spriteEngine.isLayerStrokeTargetOver(ap.layerId)
+      const ctx = useOver
+        ? spriteEngine.getOverContext(ap.layerId)
+        : spriteEngine.getContext(ap.layerId)
+      spriteEngine.drawPointedPaintStroke(ctx, ap.points, ap.size, ap.color, ap.opacity)
+      clearPreview()
+      spriteEngine.pushHistory(ap.layerId, ap.snapshot, useOver)
+      spriteEngine.setLayerStrokeTarget(ap.layerId, false)
       syncHistoryFlags()
       if (auth?.currentUser?.uid) void recordDrawingStreak(auth.currentUser.uid)
       bumpRender()

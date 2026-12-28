@@ -90,6 +90,7 @@ import {
   type EraserMode,
   type FrameMeta,
   type HighlighterTip,
+  type PaintBrushTip,
   type SprayCap,
   type LayerMeta,
   type PaperStyle,
@@ -203,6 +204,7 @@ export interface EditorState {
   smudgeHardness: number // 0..1
   brushMode: BrushMode
   highlighterTip: HighlighterTip
+  paintBrushTip: PaintBrushTip
   sprayCap: SprayCap
   sprayStrength: number // 0.1..1
   eraserMode: EraserMode
@@ -298,6 +300,7 @@ export interface EditorState {
   setSmudgeHardness: (hardness: number) => void
   setBrushMode: (mode: BrushMode) => void
   setHighlighterTip: (tip: HighlighterTip) => void
+  setPaintBrushTip: (tip: PaintBrushTip) => void
   setSprayCap: (cap: SprayCap) => void
   setSprayStrength: (strength: number) => void
   setEraserMode: (mode: EraserMode) => void
@@ -437,6 +440,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   smudgeHardness: 0.35,
   brushMode: 'pixel',
   highlighterTip: 'round',
+  paintBrushTip: 'flat',
   sprayCap: 'fat',
   sprayStrength: 0.55,
   eraserMode: 'solid',
@@ -657,6 +661,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setSmudgeHardness: (smudgeHardness) => set({ smudgeHardness: Math.max(0, Math.min(1, smudgeHardness)) }),
   setBrushMode: (brushMode) => set({ brushMode }),
   setHighlighterTip: (highlighterTip) => set({ highlighterTip }),
+  setPaintBrushTip: (paintBrushTip) => set({ paintBrushTip }),
   setSprayCap: (sprayCap) => set({ sprayCap }),
   setSprayStrength: (sprayStrength) => set({ sprayStrength: Math.max(0.1, Math.min(1, sprayStrength)) }),
   setEraserMode: (eraserMode) => set({ eraserMode }),
