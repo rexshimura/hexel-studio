@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import {
+  Brush,
   Circle,
   Copy,
   Eraser,
@@ -28,6 +29,7 @@ import { useEditorStore } from '@/store/useEditorStore'
 import type { PenType, ToolId } from '@/types'
 
 type SheetKind = 'tools' | 'inspector' | 'layers' | 'timeline' | null
+type MobileDrawingTab = 'static' | 'wiggly' | 'utilities'
 
 const MOBILE_DRAWING_PENS: Array<{
   pen: PenType
@@ -121,68 +123,86 @@ function PocketPenTray({
   penType,
   color,
   onPick,
+  columns = 4,
 }: {
   pens: typeof MOBILE_DRAWING_PENS
   tool: ToolId
   penType: PenType
   color: string
   onPick: (pen: PenType) => void
+  columns?: 3 | 4
 }) {
-  return (
-    <div className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)]/60 pt-2">
-      <div className="relative grid grid-cols-5 items-end overflow-hidden px-1.5">
-        {pens.map((p) => {
-          const active = tool === 'pencil' && penType === p.pen
-          return (
-            <button
-              key={p.pen}
-              type="button"
-              onClick={() => onPick(p.pen)}
-              className="group relative flex h-[74px] flex-col items-center justify-end overflow-visible focus:outline-none"
-              aria-label={p.label}
-              aria-pressed={active}
-            >
-              <div className="relative flex h-[66px] w-full items-center justify-center overflow-visible">
-                <PocketPen
-                  src={p.image}
-                  color={color}
-                  active={active}
-                  sizeClass={p.widthClass ?? 'h-[26px] w-[142px]'}
-                />
-              </div>
-            </button>
-          )
-        })}
-      </div>
+  // Split into clean rows so every pen sits in its own upright pocket sleeve with zero wrap overlap
+  const rows: Array<typeof MOBILE_DRAWING_PENS> = []
+  for (let i = 0; i < pens.length; i += columns) {
+    rows.push(pens.slice(i, i + columns))
+  }
+  const gridColsClass = columns === 3 ? 'grid-cols-3' : 'grid-cols-4'
 
-      {/* Pocket sleeve lip covering the lower half of each pen */}
-      <div className="relative z-10 grid grid-cols-5 border-t border-[var(--border-strong)] bg-gradient-to-b from-[var(--bg-panel)] to-[var(--bg-app)] px-1.5 py-1.5 shadow-[0_-6px_14px_rgba(0,0,0,0.35)]">
-        {pens.map((p) => {
-          const active = tool === 'pencil' && penType === p.pen
-          return (
-            <button
-              key={`${p.pen}-lbl`}
-              type="button"
-              onClick={() => onPick(p.pen)}
-              className="flex flex-col items-center gap-0.5 py-0.5 focus:outline-none"
-            >
-              <span
-                className={`text-[10px] font-semibold tracking-tight transition-colors ${
-                  active ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
-                }`}
-              >
-                {p.label}
-              </span>
-              <span
-                className={`h-1 w-4 rounded-full transition-all duration-200 ${
-                  active ? 'opacity-100' : 'opacity-0'
-                }`}
-                style={{ backgroundColor: color }}
-              />
-            </button>
-          )
-        })}
-      </div>
+  return (
+    <div className="space-y-2.5">
+      {rows.map((row, rowIdx) => (
+        <div
+          key={rowIdx}
+          className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)]/60 pt-2"
+        >
+          <div className={`relative grid ${gridColsClass} items-end overflow-hidden px-1.5`}>
+            {row.map((p) => {
+              const active = tool === 'pencil' && penType === p.pen
+              return (
+                <button
+                  key={p.pen}
+                  type="button"
+                  onClick={() => onPick(p.pen)}
+                  className="group relative flex h-[74px] flex-col items-center justify-end overflow-visible focus:outline-none"
+                  aria-label={p.label}
+                  aria-pressed={active}
+                >
+                  <div className="relative flex h-[66px] w-full items-center justify-center overflow-visible">
+                    <PocketPen
+                      src={p.image}
+                      color={color}
+                      active={active}
+                      sizeClass={p.widthClass ?? 'h-[26px] w-[142px]'}
+                    />
+                  </div>
+                </button>
+              )
+            })}
+          </div>
+
+          {/* Pocket sleeve lip covering the lower half of each pen */}
+          <div
+            className={`relative z-10 grid ${gridColsClass} border-t border-[var(--border-strong)] bg-gradient-to-b from-[var(--bg-panel)] to-[var(--bg-app)] px-1.5 py-1.5 shadow-[0_-6px_14px_rgba(0,0,0,0.35)]`}
+          >
+            {row.map((p) => {
+              const active = tool === 'pencil' && penType === p.pen
+              return (
+                <button
+                  key={`${p.pen}-lbl`}
+                  type="button"
+                  onClick={() => onPick(p.pen)}
+                  className="flex flex-col items-center gap-0.5 py-0.5 focus:outline-none"
+                >
+                  <span
+                    className={`text-[11px] font-semibold tracking-tight transition-colors ${
+                      active ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
+                    }`}
+                  >
+                    {p.label}
+                  </span>
+                  <span
+                    className={`h-1 w-4 rounded-full transition-all duration-200 ${
+                      active ? 'opacity-100' : 'opacity-0'
+                    }`}
+                    style={{ backgroundColor: color }}
+                  />
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      ))}
     </div>
   )
 }
@@ -194,6 +214,8 @@ const MOBILE_UTILITY_TOOLS: Array<{
 }> = [
   { id: 'bucket', label: 'Fill', icon: PaintBucket },
   { id: 'eyedropper', label: 'Pick', icon: Pipette },
+  { id: 'smudge', label: 'Smudge', icon: Brush },
+  { id: 'eraser', label: 'Eraser', icon: Eraser },
   { id: 'move', label: 'Move', icon: Move },
   { id: 'select', label: 'Select', icon: MousePointer2 },
 ]
@@ -216,6 +238,7 @@ const MOBILE_PIXEL_TOOLS: Array<{
 
 export function MobileEditorDock() {
   const [sheet, setSheet] = useState<SheetKind>(null)
+  const [drawingTab, setDrawingTab] = useState<MobileDrawingTab>('static')
 
   const studioMode = useEditorStore((s) => s.studioMode)
   const tool = useEditorStore((s) => s.tool)
@@ -245,6 +268,15 @@ export function MobileEditorDock() {
   const layerCount = activeFrame?.layers.length ?? 0
 
   const toggleSheet = (next: Exclude<SheetKind, null>) => {
+    if (next === 'tools' && sheet !== 'tools' && studioMode === 'drawing') {
+      if (tool !== 'pencil') {
+        setDrawingTab('utilities')
+      } else if (penType.startsWith('wiggle-')) {
+        setDrawingTab('wiggly')
+      } else {
+        setDrawingTab('static')
+      }
+    }
     setSheet((cur) => (cur === next ? null : next))
   }
 
@@ -289,135 +321,233 @@ export function MobileEditorDock() {
             {/* Sheet body */}
             {sheet === 'tools' && (
               <div className="overflow-y-auto p-3.5 space-y-4">
-                {studioMode === 'drawing' ? (
-                  <>
-                    <div>
-                      <p className="mb-2 text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
-                        Static Pens
-                      </p>
-                      <PocketPenTray
-                        pens={MOBILE_DRAWING_PENS.filter((p) => !p.wiggle)}
-                        tool={tool}
-                        penType={penType}
-                        color={color}
-                        onPick={(pen) => {
-                          setTool('pencil')
-                          setPenType(pen)
-                          setSheet(null)
-                        }}
-                      />
-                    </div>
-
-                    <div>
-                      <p className="mb-2 flex items-center gap-1.5 text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
-                        <Waves className="h-3 w-3 text-[var(--accent)]" />
-                        <span>Squiggly (Animated)</span>
-                      </p>
-                      <PocketPenTray
-                        pens={MOBILE_DRAWING_PENS.filter((p) => p.wiggle)}
-                        tool={tool}
-                        penType={penType}
-                        color={color}
-                        onPick={(pen) => {
-                          setTool('pencil')
-                          setPenType(pen)
-                          setSheet(null)
-                        }}
-                      />
-                    </div>
-
-                    <div>
-                      <p className="mb-2 text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
-                        Utilities
-                      </p>
-                      <div className="grid grid-cols-4 gap-2">
-                        {MOBILE_UTILITY_TOOLS.map((u) => {
-                          const Icon = u.icon
-                          const active = tool === u.id
+                {studioMode === 'drawing' ? (() => {
+                  const tabIndex = drawingTab === 'static' ? 0 : drawingTab === 'wiggly' ? 1 : 2
+                  return (
+                    <>
+                      {/* 3-tab segmented switcher with animated sliding pill */}
+                      <div
+                        role="tablist"
+                        aria-label="Drawing tool categories"
+                        className="relative grid grid-cols-3 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-1"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/3)] rounded-lg bg-[var(--accent)] shadow-sm transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                          style={{ transform: `translateX(${tabIndex * 100}%)` }}
+                        />
+                        {(
+                          [
+                            { id: 'static', label: 'Static' },
+                            { id: 'wiggly', label: 'Wiggly' },
+                            { id: 'utilities', label: 'Utilities' },
+                          ] as const
+                        ).map((tab) => {
+                          const active = drawingTab === tab.id
                           return (
                             <button
-                              key={u.id}
+                              key={tab.id}
                               type="button"
-                              onClick={() => {
-                                setTool(u.id)
-                                setSheet(null)
-                              }}
-                              className={`flex flex-col items-center justify-center gap-1 rounded-xl border py-2.5 text-[11px] font-medium transition-colors ${
+                              role="tab"
+                              aria-selected={active}
+                              onClick={() => setDrawingTab(tab.id)}
+                              className={`relative z-10 flex h-8 items-center justify-center gap-1 rounded-lg text-xs font-semibold transition-colors duration-200 ${
                                 active
-                                  ? 'border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--text-primary)]'
-                                  : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                                  ? 'text-white'
+                                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                               }`}
                             >
-                              <Icon className="h-4 w-4" />
-                              <span>{u.label}</span>
+                              {tab.id === 'wiggly' && <Waves className="h-3 w-3" />}
+                              <span>{tab.label}</span>
                             </button>
                           )
                         })}
                       </div>
+
+                      {/* Seamless horizontal sliding 3-pane carousel (locked identical height across all tabs) */}
+                      <div className="overflow-hidden">
+                        <div
+                          className="flex w-[300%] items-stretch transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform"
+                          style={{ transform: `translateX(-${(tabIndex * 100) / 3}%)` }}
+                        >
+                          {/* Pane 1: Static Pens */}
+                          <div
+                            className={`w-1/3 shrink-0 transition-opacity duration-200 ${
+                              tabIndex === 0 ? 'opacity-100' : 'pointer-events-none opacity-40'
+                            }`}
+                            aria-hidden={tabIndex !== 0}
+                          >
+                            <PocketPenTray
+                              pens={MOBILE_DRAWING_PENS.filter((p) => !p.wiggle)}
+                              tool={tool}
+                              penType={penType}
+                              color={color}
+                              columns={4}
+                              onPick={(pen) => {
+                                setTool('pencil')
+                                setPenType(pen)
+                                setSheet(null)
+                              }}
+                            />
+                          </div>
+
+                          {/* Pane 2: Wiggly Pens */}
+                          <div
+                            className={`w-1/3 shrink-0 transition-opacity duration-200 ${
+                              tabIndex === 1 ? 'opacity-100' : 'pointer-events-none opacity-40'
+                            }`}
+                            aria-hidden={tabIndex !== 1}
+                          >
+                            <PocketPenTray
+                              pens={MOBILE_DRAWING_PENS.filter((p) => p.wiggle)}
+                              tool={tool}
+                              penType={penType}
+                              color={color}
+                              columns={3}
+                              onPick={(pen) => {
+                                setTool('pencil')
+                                setPenType(pen)
+                                setSheet(null)
+                              }}
+                            />
+                          </div>
+
+                          {/* Pane 3: Utilities */}
+                          <div
+                            className={`flex w-1/3 shrink-0 flex-col justify-between transition-opacity duration-200 ${
+                              tabIndex === 2 ? 'opacity-100' : 'pointer-events-none opacity-40'
+                            }`}
+                            aria-hidden={tabIndex !== 2}
+                          >
+                            <div className="grid grid-cols-3 gap-2.5">
+                              {MOBILE_UTILITY_TOOLS.map((u) => {
+                                const Icon = u.icon
+                                const active = tool === u.id
+                                return (
+                                  <button
+                                    key={u.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setTool(u.id)
+                                      setSheet(null)
+                                    }}
+                                    className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border py-4 text-xs font-medium transition-colors ${
+                                      active
+                                        ? 'border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--text-primary)]'
+                                        : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                                    }`}
+                                  >
+                                    <Icon className="h-4.5 w-4.5" />
+                                    <span>{u.label}</span>
+                                  </button>
+                                )
+                              })}
+                            </div>
+
+                            <div className="grid grid-cols-3 gap-2 border-t border-[var(--border)] pt-3">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  flipActiveLayer('horizontal')
+                                  setSheet(null)
+                                }}
+                                className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-secondary)]"
+                              >
+                                <FlipHorizontal2 className="h-3.5 w-3.5" />
+                                <span>Flip H</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  flipActiveLayer('vertical')
+                                  setSheet(null)
+                                }}
+                                className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-secondary)]"
+                              >
+                                <FlipVertical2 className="h-3.5 w-3.5" />
+                                <span>Flip V</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  clearActiveLayer()
+                                  setSheet(null)
+                                }}
+                                className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-[#ef4444]/30 bg-[#ef4444]/10 text-xs font-medium text-[#ef4444]"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                <span>Clear</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </>
+                  )
+                })() : (
+                  <>
+                    <div className="grid grid-cols-3 gap-2">
+                      {MOBILE_PIXEL_TOOLS.map((t) => {
+                        const Icon = t.icon
+                        const active = tool === t.id
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => {
+                              setTool(t.id)
+                              setSheet(null)
+                            }}
+                            className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border py-3 text-xs font-medium transition-colors ${
+                              active
+                                ? 'border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--text-primary)]'
+                                : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                            }`}
+                          >
+                            <Icon className="h-4 w-4" />
+                            <span>{t.label}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 border-t border-[var(--border)] pt-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          flipActiveLayer('horizontal')
+                          setSheet(null)
+                        }}
+                        className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-secondary)]"
+                      >
+                        <FlipHorizontal2 className="h-3.5 w-3.5" />
+                        <span>Flip H</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          flipActiveLayer('vertical')
+                          setSheet(null)
+                        }}
+                        className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-secondary)]"
+                      >
+                        <FlipVertical2 className="h-3.5 w-3.5" />
+                        <span>Flip V</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          clearActiveLayer()
+                          setSheet(null)
+                        }}
+                        className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-[#ef4444]/30 bg-[#ef4444]/10 text-xs font-medium text-[#ef4444]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Clear</span>
+                      </button>
                     </div>
                   </>
-                ) : (
-                  <div className="grid grid-cols-3 gap-2">
-                    {MOBILE_PIXEL_TOOLS.map((t) => {
-                      const Icon = t.icon
-                      const active = tool === t.id
-                      return (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() => {
-                            setTool(t.id)
-                            setSheet(null)
-                          }}
-                          className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border py-3 text-xs font-medium transition-colors ${
-                            active
-                              ? 'border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--text-primary)]'
-                              : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
-                          }`}
-                        >
-                          <Icon className="h-4 w-4" />
-                          <span>{t.label}</span>
-                        </button>
-                      )
-                    })}
-                  </div>
                 )}
-
-                <div className="grid grid-cols-3 gap-2 border-t border-[var(--border)] pt-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      flipActiveLayer('horizontal')
-                      setSheet(null)
-                    }}
-                    className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-secondary)]"
-                  >
-                    <FlipHorizontal2 className="h-3.5 w-3.5" />
-                    <span>Flip H</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      flipActiveLayer('vertical')
-                      setSheet(null)
-                    }}
-                    className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-secondary)]"
-                  >
-                    <FlipVertical2 className="h-3.5 w-3.5" />
-                    <span>Flip V</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      clearActiveLayer()
-                      setSheet(null)
-                    }}
-                    className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-[#ef4444]/30 bg-[#ef4444]/10 text-xs font-medium text-[#ef4444]"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>Clear</span>
-                  </button>
-                </div>
               </div>
             )}
 
