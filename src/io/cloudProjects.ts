@@ -47,7 +47,12 @@ export async function saveProjectToCloud(data: ProjectFileData): Promise<number>
     version: 1,
     id: data.id,
     name: (data.name?.trim() || 'Untitled').slice(0, 120),
-    studioMode: data.studioMode === 'drawing' ? 'drawing' : 'pixel',
+    studioMode:
+      data.studioMode === 'drawing'
+        ? 'drawing'
+        : data.studioMode === 'vector'
+          ? 'vector'
+          : 'pixel',
     paperStyle: data.paperStyle || 'warm',
     width: Math.max(8, Math.min(1280, Math.round(data.width))),
     height: Math.max(8, Math.min(1280, Math.round(data.height))),
@@ -59,6 +64,9 @@ export async function saveProjectToCloud(data: ProjectFileData): Promise<number>
     layerPngs: data.layerPngs,
     thumbnail: data.thumbnail || '',
     updatedAt: savedAt,
+  }
+  if (Array.isArray(data.vectorShapes) && data.vectorShapes.length > 0) {
+    payload.vectorShapes = data.vectorShapes.slice(0, 5000)
   }
   if (Array.isArray(data.wiggleStrokes) && data.wiggleStrokes.length > 0) {
     const json = JSON.stringify(data.wiggleStrokes)
@@ -82,8 +90,19 @@ export async function listProjectsFromCloud(): Promise<ProjectSummary[]> {
     if (!p || !Array.isArray(p.frames)) return
     list.push({
       id: p.id || docSnap.id,
-      name: p.name || (p.studioMode === 'drawing' ? 'Untitled Drawing' : 'Untitled Sprite'),
-      studioMode: p.studioMode === 'drawing' ? 'drawing' : 'pixel',
+      name:
+        p.name ||
+        (p.studioMode === 'drawing'
+          ? 'Untitled Drawing'
+          : p.studioMode === 'vector'
+            ? 'Untitled Vector'
+            : 'Untitled Sprite'),
+      studioMode:
+        p.studioMode === 'drawing'
+          ? 'drawing'
+          : p.studioMode === 'vector'
+            ? 'vector'
+            : 'pixel',
       paperStyle: p.paperStyle || 'warm',
       width: p.width,
       height: p.height,
