@@ -70,17 +70,22 @@ export type VectorShape =
 export type PenType =
   | 'ballpoint'
   | 'brushpen'
+  | 'paintbrush'
   | 'highlighter'
   | 'pencil'
   | 'crayon'
+  | 'pushmarker'
+  | 'spraycan'
   | 'wiggle-solid'
   | 'wiggle-ink'
+  | 'wiggle-paintbrush'
   | 'wiggle-highlighter'
   | 'wiggle-graphite'
   | 'wiggle-crayon'
 
-export type WigglePenStyle = 'solid' | 'ink' | 'highlighter' | 'graphite' | 'crayon'
+export type WigglePenStyle = 'solid' | 'ink' | 'paintbrush' | 'highlighter' | 'graphite' | 'crayon'
 export type HighlighterTip = 'round' | 'square'
+export type SprayCap = 'fat' | 'chisel' | 'drip'
 
 export interface WiggleStroke {
   id: string
@@ -108,11 +113,15 @@ export interface PenPreset {
 export const PEN_PRESETS: PenPreset[] = [
   { id: 'ballpoint', label: 'Solid Pen', defaultSize: 5, description: 'Clean, solid everyday ink line' },
   { id: 'brushpen', label: 'Ink Pen', defaultSize: 7, description: 'Expressive speed-sensitive ink' },
+  { id: 'paintbrush', label: 'Paint Brush', defaultSize: 18, description: 'Wet smudgey paint brush that mixes colors' },
   { id: 'highlighter', label: 'Highlighter', defaultSize: 22, description: 'One smooth, even translucent stroke' },
   { id: 'pencil', label: 'Graphite Pencil', defaultSize: 6, description: 'Bold textured graphite sketching' },
   { id: 'crayon', label: 'Crayon', defaultSize: 12, description: 'Rich waxy textured crayon stroke' },
+  { id: 'pushmarker', label: 'Push Marker', defaultSize: 14, description: 'Layered bristle marker with dry-stroke streaks' },
+  { id: 'spraycan', label: 'Spray Can', defaultSize: 28, description: 'Aerosol spray paint with fine mist, splatter & graffiti caps' },
   { id: 'wiggle-solid', label: 'Wiggle Solid Pen', defaultSize: 6, description: 'Animated boiling solid line' },
   { id: 'wiggle-ink', label: 'Wiggle Ink Pen', defaultSize: 8, description: 'Animated boiling tapered ink' },
+  { id: 'wiggle-paintbrush', label: 'Wiggle Paint Brush', defaultSize: 16, description: 'Animated boiling bristle paint stroke' },
   { id: 'wiggle-highlighter', label: 'Wiggle Highlighter', defaultSize: 22, description: 'Animated boiling translucent tint' },
   { id: 'wiggle-graphite', label: 'Wiggle Graphite', defaultSize: 7, description: 'Animated boiling graphite texture' },
   { id: 'wiggle-crayon', label: 'Wiggle Crayon', defaultSize: 12, description: 'Animated boiling waxy crayon' },
@@ -138,6 +147,7 @@ export type ToolId =
   | 'eraser'
   | 'bucket'
   | 'eyedropper'
+  | 'smudge'
   | 'line'
   | 'rect'
   | 'ellipse'

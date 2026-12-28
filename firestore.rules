@@ -110,8 +110,8 @@ service cloud.firestore {
     //   - version: number (required, immutable, must equal 1)
     //   - id: string (optional, immutable once set, 1..128 chars, must equal projectId)
     //   - name: string (required, 1..120 chars)
-    //   - studioMode: string (required, 'pixel' | 'drawing')
-    //   - paperStyle: string (required, 'warm' | 'white' | 'sketch' | 'slate')
+    //   - studioMode: string (required, 'pixel' | 'drawing' | 'vector')
+    //   - paperStyle: string (required, 'transparent' | 'warm' | 'white' | 'sketch' | 'slate')
     //   - width: number (required, 8..1280)
     //   - height: number (required, 8..1280)
     //   - fps: number (required, 1..30)
@@ -120,6 +120,7 @@ service cloud.firestore {
     //   - activeLayerId: string (required, 1..128 chars)
     //   - frames: list (required, 1..500 FrameMeta objects)
     //   - layerPngs: map (required, 0..1000 layerId -> PNG data URL entries)
+    //   - vectorShapes: list (optional, 0..5000 VectorShape objects)
     //   - thumbnail: string (optional, 0..200000 chars, PNG data URL or empty)
     //   - updatedAt: number (required, > 0 epoch ms timestamp)
     //
@@ -152,7 +153,7 @@ service cloud.firestore {
     //   - title: string (required, 1..120 chars)
     //   - caption: string (optional, 0..280 chars)
     //   - studioMode: string (required, immutable, 'pixel' | 'sprite' | 'drawing' | 'animation')
-    //   - paperStyle: string (required, immutable, 'warm' | 'white' | 'sketch' | 'slate')
+    //   - paperStyle: string (required, immutable, 'transparent' | 'warm' | 'white' | 'sketch' | 'slate')
     //   - width: number (required, immutable, 8..1280)
     //   - height: number (required, immutable, 8..1280)
     //   - frameCount: number (required, immutable, 1..500)
@@ -347,6 +348,7 @@ service cloud.firestore {
         'frames',
         'layerPngs',
         'wiggleStrokesJson',
+        'vectorShapes',
         'thumbnail',
         'updatedAt'
       ];
@@ -374,8 +376,8 @@ service cloud.firestore {
         data.version is number && data.version == 1 &&
         (!('id' in data) || (isValidString(data.id, 1, 128) && data.id == projectId)) &&
         isValidString(data.name, 1, 120) &&
-        data.studioMode in ['pixel', 'drawing'] &&
-        data.paperStyle in ['warm', 'white', 'sketch', 'slate'] &&
+        data.studioMode in ['pixel', 'drawing', 'vector'] &&
+        data.paperStyle in ['transparent', 'warm', 'white', 'sketch', 'slate'] &&
         data.width is number && data.width >= 8 && data.width <= 1280 &&
         data.height is number && data.height >= 8 && data.height <= 1280 &&
         data.fps is number && data.fps >= 1 && data.fps <= 30 &&
@@ -385,6 +387,7 @@ service cloud.firestore {
         data.frames is list && data.frames.size() >= 1 && data.frames.size() <= 500 &&
         data.layerPngs is map && data.layerPngs.size() <= 1000 &&
         (!('wiggleStrokesJson' in data) || (data.wiggleStrokesJson is string && data.wiggleStrokesJson.size() <= 700000)) &&
+        (!('vectorShapes' in data) || (data.vectorShapes is list && data.vectorShapes.size() <= 5000)) &&
         isValidOptionalPngDataUrl(data, 'thumbnail', 200000) &&
         data.updatedAt is number && data.updatedAt > 0;
     }
@@ -815,7 +818,7 @@ service cloud.firestore {
         isValidString(data.title, 1, 120) &&
         (!('caption' in data) || isValidString(data.caption, 0, 280)) &&
         data.studioMode in ['pixel', 'sprite', 'drawing', 'animation'] &&
-        data.paperStyle in ['warm', 'white', 'sketch', 'slate'] &&
+        data.paperStyle in ['transparent', 'warm', 'white', 'sketch', 'slate'] &&
         data.width is number && data.width >= 8 && data.width <= 1280 &&
         data.height is number && data.height >= 8 && data.height <= 1280 &&
         data.frameCount is number && data.frameCount >= 1 && data.frameCount <= 500 &&
@@ -1366,8 +1369,8 @@ service cloud.firestore {
         request.resource.data.keys().hasAll(['ownerUid', 'name', 'studioMode', 'paperStyle', 'width', 'height', 'fps', 'active', 'createdAt', 'updatedAt']) &&
         request.resource.data.ownerUid == request.auth.uid &&
         request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 120 &&
-        request.resource.data.studioMode in ['pixel', 'drawing'] &&
-        request.resource.data.paperStyle in ['warm', 'white', 'sketch', 'slate'] &&
+        request.resource.data.studioMode in ['pixel', 'drawing', 'vector'] &&
+        request.resource.data.paperStyle in ['transparent', 'warm', 'white', 'sketch', 'slate'] &&
         request.resource.data.width is number && request.resource.data.width >= 8 && request.resource.data.width <= 1280 &&
         request.resource.data.height is number && request.resource.data.height >= 8 && request.resource.data.height <= 1280 &&
         request.resource.data.fps is number && request.resource.data.fps >= 1 && request.resource.data.fps <= 30 &&
@@ -1383,7 +1386,7 @@ service cloud.firestore {
         request.resource.data.active is bool &&
         request.resource.data.updatedAt is number && request.resource.data.updatedAt > 0 &&
         request.resource.data.fps is number && request.resource.data.fps >= 1 && request.resource.data.fps <= 30 &&
-        request.resource.data.paperStyle in ['warm', 'white', 'sketch', 'slate'];
+        request.resource.data.paperStyle in ['transparent', 'warm', 'white', 'sketch', 'slate'];
 
       allow delete: if isAuthenticated() && (resource.data.ownerUid == request.auth.uid || isAdmin());
 

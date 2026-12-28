@@ -179,7 +179,7 @@ export function TokensPage({
           </div>
 
           {/* Center: Projects | Community | Minigames (desktop) */}
-          <div className="hidden md:absolute md:left-1/2 md:block md:-translate-x-1/2">
+          <div className="hidden md:block 2xl:absolute 2xl:left-1/2 2xl:-translate-x-1/2">
             <AppNavTabs
               active="none"
               onGoProjects={onGoProjects}

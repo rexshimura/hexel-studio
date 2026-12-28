@@ -579,9 +579,56 @@ export default function App() {
         return
       }
 
-      // Drawing mode has dedicated pen hotkeys 1–5, squiggles 6–0, utilities B/X/E/M/S
+      // Drawing mode hotkeys: 1-6 pens, W+1..W+6 wiggle pens, B/E/J/X utilities, M/S, Alt+I/O/R/C
       if (store.studioMode === 'drawing') {
-        switch (e.key.toLowerCase()) {
+        const key = e.key.toLowerCase()
+        if (e.altKey) {
+          if (key === 'i') {
+            e.preventDefault()
+            store.flipActiveLayer('horizontal')
+            return
+          }
+          if (key === 'o') {
+            e.preventDefault()
+            store.flipActiveLayer('vertical')
+            return
+          }
+          if (key === 'r') {
+            e.preventDefault()
+            store.removeActiveLayerBg()
+            return
+          }
+          if (key === 'c') {
+            e.preventDefault()
+            if (window.confirm('Clear everything on the selected frame canvas?')) {
+              store.clearActiveLayer()
+            }
+            return
+          }
+        }
+
+        if (key === 'w') {
+          ;(window as unknown as { __hexelWHold?: boolean }).__hexelWHold = true
+          return
+        }
+
+        const wHeld = Boolean((window as unknown as { __hexelWHold?: boolean }).__hexelWHold)
+        if (wHeld && ['1', '2', '3', '4', '5', '6'].includes(key)) {
+          e.preventDefault()
+          const wiggleMap: Record<string, typeof store.penType> = {
+            '1': 'wiggle-solid',
+            '2': 'wiggle-ink',
+            '3': 'wiggle-paintbrush',
+            '4': 'wiggle-highlighter',
+            '5': 'wiggle-graphite',
+            '6': 'wiggle-crayon',
+          }
+          store.setPenType(wiggleMap[key])
+          store.setTool('pencil')
+          return
+        }
+
+        switch (key) {
           case '1':
             store.setPenType('ballpoint')
             store.setTool('pencil')
@@ -591,51 +638,55 @@ export default function App() {
             store.setTool('pencil')
             return
           case '3':
-            store.setPenType('highlighter')
+            store.setPenType('paintbrush')
             store.setTool('pencil')
             return
           case '4':
-            store.setPenType('pencil')
+            store.setPenType('highlighter')
             store.setTool('pencil')
             return
           case '5':
-            store.setPenType('crayon')
+            store.setPenType('pencil')
             store.setTool('pencil')
             return
           case '6':
-            store.setPenType('wiggle-solid')
+            store.setPenType('crayon')
             store.setTool('pencil')
             return
           case '7':
-            store.setPenType('wiggle-ink')
+            store.setPenType('pushmarker')
             store.setTool('pencil')
             return
           case '8':
-            store.setPenType('wiggle-highlighter')
-            store.setTool('pencil')
-            return
-          case '9':
-            store.setPenType('wiggle-graphite')
-            store.setTool('pencil')
-            return
-          case '0':
-            store.setPenType('wiggle-crayon')
+            store.setPenType('spraycan')
             store.setTool('pencil')
             return
           case 'b':
             store.setTool('bucket')
             return
+          case 'e':
+            if (!e.repeat) {
+              ;(window as unknown as { __hexelEHold?: boolean }).__hexelEHold = true
+              store.setTool('eyedropper')
+            }
+            return
+          case 'j':
+            store.setTool('smudge')
+            return
           case 'x':
             store.setTool('eraser')
-            return
-          case 'e':
-            store.setTool('eyedropper')
             return
           case 'm':
             store.setTool('move')
             return
           case 's':
             store.setTool('select')
+            return
+          case 'i':
+            store.setZoom(store.zoom * 1.25)
+            return
+          case 'o':
+            store.setZoom(store.zoom / 1.25)
             return
         }
       }
@@ -697,8 +748,28 @@ export default function App() {
       }
     }
 
+    const onKeyUp = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase()
+      if (k === 'w') {
+        ;(window as unknown as { __hexelWHold?: boolean }).__hexelWHold = false
+      }
+      if (k === 'e') {
+        const w = window as unknown as { __hexelEHold?: boolean }
+        if (w.__hexelEHold) {
+          w.__hexelEHold = false
+          const st = useEditorStore.getState()
+          if (st.studioMode === 'drawing' && st.tool === 'eyedropper') {
+            st.returnToPreviousTool()
+          }
+        }
+      }
+    }
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    window.addEventListener('keyup', onKeyUp)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keyup', onKeyUp)
+    }
   }, [view, requestExport])
 
   const handleOpenProject = async (id: string) => {

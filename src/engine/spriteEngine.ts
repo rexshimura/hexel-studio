@@ -1,5 +1,5 @@
 import { drawWigglePath } from '@/engine/wiggleRenderer'
-import type { BrushMode, EraserMode, FrameMeta, LayerMeta, PenType, SelectionRect, WiggleStroke } from '@/types'
+import type { BrushMode, EraserMode, FrameMeta, LayerMeta, PenType, SelectionRect, SprayCap, WiggleStroke } from '@/types'
 
 interface HistoryEntry {
   layerId: string
@@ -552,6 +552,365 @@ export class SpriteEngine {
     drawOnCtx(this.getDrawContext(layerId))
   }
 
+  private smudgeCarry: Float32Array | null = null
+  private smudgeWeights: Float32Array | null = null
+  private smudgeDiameter = 0
+  private smudgeLastHardness = -1
+
+  private ensureSmudgeKernel(diameter: number, hardness = 0.35): {
+    d: number
+    weights: Float32Array
+    carry: Float32Array
+  } {
+    const d = Math.max(4, Math.min(180, Math.round(diameter)))
+    const h = Math.max(0, Math.min(1, Math.round(hardness * 20) / 20))
+    if (
+      !this.smudgeWeights ||
+      !this.smudgeCarry ||
+      this.smudgeDiameter !== d ||
+      this.smudgeLastHardness !== h
+    ) {
+      const weights = new Float32Array(d * d)
+      const r = d / 2
+      const innerR = r * Math.min(0.92, h * 0.88)
+      for (let py = 0; py < d; py++) {
+        for (let px = 0; px < d; px++) {
+          const dist = Math.hypot(px + 0.5 - r, py + 0.5 - r)
+          if (dist >= r) {
+            weights[py * d + px] = 0
+          } else if (dist <= innerR) {
+            weights[py * d + px] = 1
+          } else {
+            const t = (dist - innerR) / Math.max(0.001, r - innerR)
+            // Smooth cubic falloff like Photoshop's soft round smudge tip
+            weights[py * d + px] = (1 - t * t) * (1 - t * t)
+          }
+        }
+      }
+      this.smudgeWeights = weights
+      this.smudgeCarry = new Float32Array(d * d * 4)
+      this.smudgeDiameter = d
+      this.smudgeLastHardness = h
+    }
+    return {
+      d: this.smudgeDiameter,
+      weights: this.smudgeWeights,
+      carry: this.smudgeCarry,
+    }
+  }
+
+  /** Flattens a layer's over-raster into the base raster (leaving animated wiggle strokes untouched) so Smudge works smoothly on all non-wiggle strokes. */
+  flattenNonWiggleForSmudge(layerId: string): void {
+    const overCanvas = this.overCanvases.get(layerId)
+    if (!overCanvas) return
+    const baseCtx = this.getContext(layerId)
+    baseCtx.drawImage(overCanvas, 0, 0)
+    const oCtx = overCanvas.getContext('2d')!
+    oCtx.clearRect(0, 0, this.width, this.height)
+  }
+
+  /** Samples initial premultiplied RGBA pixels under the smudge tip at (x, y). */
+  smudgeBegin(layerId: string, x: number, y: number, size: number, hardness = 0.35): void {
+    const { d, carry } = this.ensureSmudgeKernel(size * 1.35, hardness)
+    const ctx = this.getContext(layerId)
+    const ox = Math.round(x - d / 2)
+    const oy = Math.round(y - d / 2)
+    const img = ctx.getImageData(ox, oy, d, d)
+    const src = img.data
+    for (let i = 0; i < d * d; i++) {
+      const p = i * 4
+      const a = src[p + 3] / 255
+      carry[p] = src[p] * a
+      carry[p + 1] = src[p + 1] * a
+      carry[p + 2] = src[p + 2] * a
+      carry[p + 3] = a
+    }
+  }
+
+  /**
+   * True Photoshop-style premultiplied-alpha pixel-pushing Smudge:
+   * - Dragging from blank space into paint pushes/indents the edge inward
+   * - Dragging from paint into blank space pulls & feathers a soft tail outward
+   * - Dragging across two colors smoothly blends & mixes them with zero dark fringes
+   */
+  smudgeStep(
+    layerId: string,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    size: number,
+    strength = 0.65,
+    hardness = 0.35
+  ): void {
+    const { d, weights, carry } = this.ensureSmudgeKernel(size * 1.35, hardness)
+    const ctx = this.getContext(layerId)
+    const dist = Math.hypot(x1 - x0, y1 - y0)
+    if (dist < 0.25) return
+
+    const stepLen = Math.max(1, d * 0.14)
+    const steps = Math.max(1, Math.min(48, Math.ceil(dist / stepLen)))
+    const s = Math.max(0.05, Math.min(0.97, strength))
+    const half = d / 2
+    const cw = this.width
+    const ch = this.height
+
+    for (let step = 1; step <= steps; step++) {
+      const t = step / steps
+      const cx = x0 + (x1 - x0) * t
+      const cy = y0 + (y1 - y0) * t
+      const ox = Math.round(cx - half)
+      const oy = Math.round(cy - half)
+
+      // Clamp read/write region to canvas bounds
+      const sx = Math.max(0, ox)
+      const sy = Math.max(0, oy)
+      const ex = Math.min(cw, ox + d)
+      const ey = Math.min(ch, oy + d)
+      const rw = ex - sx
+      const rh = ey - sy
+      if (rw <= 0 || rh <= 0) continue
+
+      const img = ctx.getImageData(sx, sy, rw, rh)
+      const dst = img.data
+
+      for (let ry = 0; ry < rh; ry++) {
+        const ky = sy - oy + ry
+        const kRow = ky * d
+        const dRow = ry * rw
+        for (let rx = 0; rx < rw; rx++) {
+          const kx = sx - ox + rx
+          const ki = kRow + kx
+          const w = weights[ki]
+          if (w <= 0.001) continue
+
+          const kp = ki * 4
+          const dp = (dRow + rx) * 4
+
+          const da = dst[dp + 3] / 255
+          const dpr = dst[dp] * da
+          const dpg = dst[dp + 1] * da
+          const dpb = dst[dp + 2] * da
+
+          const cpr = carry[kp]
+          const cpg = carry[kp + 1]
+          const cpb = carry[kp + 2]
+          const ca = carry[kp + 3]
+
+          // Mix destination pixel toward carried pixel (true alpha + RGB push)
+          const f = w * s
+          const invF = 1 - f
+          const na = da * invF + ca * f
+          const npr = dpr * invF + cpr * f
+          const npg = dpg * invF + cpg * f
+          const npb = dpb * invF + cpb * f
+
+          if (na > 0.002) {
+            dst[dp] = Math.min(255, Math.max(0, Math.round(npr / na)))
+            dst[dp + 1] = Math.min(255, Math.max(0, Math.round(npg / na)))
+            dst[dp + 2] = Math.min(255, Math.max(0, Math.round(npb / na)))
+            dst[dp + 3] = Math.min(255, Math.max(0, Math.round(na * 255)))
+          } else {
+            dst[dp] = 0
+            dst[dp + 1] = 0
+            dst[dp + 2] = 0
+            dst[dp + 3] = 0
+          }
+
+          // Update carry buffer with the newly blended pixel so paint naturally dissipates
+          carry[kp] = npr
+          carry[kp + 1] = npg
+          carry[kp + 2] = npb
+          carry[kp + 3] = na
+        }
+      }
+
+      ctx.putImageData(img, sx, sy)
+    }
+  }
+
+  /** Initializes the wet smudgey Paint Brush carry buffer with a mix of the chosen paint color + underlying pixels. */
+  paintBrushBegin(
+    layerId: string,
+    x: number,
+    y: number,
+    size: number,
+    colorHex: string,
+    opacity = 1
+  ): void {
+    const { d, weights, carry } = this.ensureSmudgeKernel(size * 1.25, 0.25)
+    const ctx = this.getContext(layerId)
+    const [cr, cg, cb] = hexToRgba(colorHex)
+    const ox = Math.round(x - d / 2)
+    const oy = Math.round(y - d / 2)
+    const sx = Math.max(0, ox)
+    const sy = Math.max(0, oy)
+    const ex = Math.min(this.width, ox + d)
+    const ey = Math.min(this.height, oy + d)
+    const rw = ex - sx
+    const rh = ey - sy
+    if (rw <= 0 || rh <= 0) return
+
+    const img = ctx.getImageData(sx, sy, rw, rh)
+    const dst = img.data
+    const paintA = Math.max(0.1, Math.min(1, opacity))
+    const ppr = cr * paintA
+    const ppg = cg * paintA
+    const ppb = cb * paintA
+
+    // Seed carry buffer with wet paint color blended slightly with existing canvas paint under tip
+    for (let i = 0; i < d * d; i++) {
+      const kp = i * 4
+      carry[kp] = ppr
+      carry[kp + 1] = ppg
+      carry[kp + 2] = ppb
+      carry[kp + 3] = paintA
+    }
+
+    for (let ry = 0; ry < rh; ry++) {
+      const ky = sy - oy + ry
+      const kRow = ky * d
+      const dRow = ry * rw
+      for (let rx = 0; rx < rw; rx++) {
+        const kx = sx - ox + rx
+        const ki = kRow + kx
+        const w = weights[ki]
+        if (w <= 0.001) continue
+        const kp = ki * 4
+        const dp = (dRow + rx) * 4
+
+        const da = dst[dp + 3] / 255
+        const dpr = dst[dp] * da
+        const dpg = dst[dp + 1] * da
+        const dpb = dst[dp + 2] * da
+
+        // Deposit initial soft wet dab & mix carry with existing underlying paint
+        const mix = w * 0.55 * paintA
+        const inv = 1 - mix
+        const na = da * inv + paintA * mix
+        const npr = dpr * inv + ppr * mix
+        const npg = dpg * inv + ppg * mix
+        const npb = dpb * inv + ppb * mix
+
+        if (na > 0.002) {
+          dst[dp] = Math.min(255, Math.max(0, Math.round(npr / na)))
+          dst[dp + 1] = Math.min(255, Math.max(0, Math.round(npg / na)))
+          dst[dp + 2] = Math.min(255, Math.max(0, Math.round(npb / na)))
+          dst[dp + 3] = Math.min(255, Math.max(0, Math.round(na * 255)))
+        }
+        // Carry picks up underlying paint (if any) mixed with brush color
+        if (da > 0.02) {
+          carry[kp] = ppr * 0.65 + dpr * 0.35
+          carry[kp + 1] = ppg * 0.65 + dpg * 0.35
+          carry[kp + 2] = ppb * 0.65 + dpb * 0.35
+          carry[kp + 3] = Math.max(paintA * 0.65 + da * 0.35, 0.25)
+        }
+      }
+    }
+    ctx.putImageData(img, sx, sy)
+  }
+
+  /**
+   * Wet smudgey Mixer Paint Brush step: lays down creamy wet paint while pushing & mixing
+   * seamlessly with underlying colors on the layer (like Procreate Wet Mix / Photoshop Mixer Brush).
+   */
+  paintBrushStep(
+    layerId: string,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    size: number,
+    colorHex: string,
+    opacity = 1
+  ): void {
+    const { d, weights, carry } = this.ensureSmudgeKernel(size * 1.25, 0.25)
+    const ctx = this.getContext(layerId)
+    const dist = Math.hypot(x1 - x0, y1 - y0)
+    if (dist < 0.25) return
+
+    const [cr, cg, cb] = hexToRgba(colorHex)
+    const paintA = Math.max(0.1, Math.min(1, opacity))
+    const ppr = cr * paintA
+    const ppg = cg * paintA
+    const ppb = cb * paintA
+
+    const stepLen = Math.max(1, d * 0.14)
+    const steps = Math.max(1, Math.min(48, Math.ceil(dist / stepLen)))
+    const half = d / 2
+    const cw = this.width
+    const ch = this.height
+
+    for (let step = 1; step <= steps; step++) {
+      const t = step / steps
+      const cx = x0 + (x1 - x0) * t
+      const cy = y0 + (y1 - y0) * t
+      const ox = Math.round(cx - half)
+      const oy = Math.round(cy - half)
+
+      const sx = Math.max(0, ox)
+      const sy = Math.max(0, oy)
+      const ex = Math.min(cw, ox + d)
+      const ey = Math.min(ch, oy + d)
+      const rw = ex - sx
+      const rh = ey - sy
+      if (rw <= 0 || rh <= 0) continue
+
+      const img = ctx.getImageData(sx, sy, rw, rh)
+      const dst = img.data
+
+      for (let ry = 0; ry < rh; ry++) {
+        const ky = sy - oy + ry
+        const kRow = ky * d
+        const dRow = ry * rw
+        for (let rx = 0; rx < rw; rx++) {
+          const kx = sx - ox + rx
+          const ki = kRow + kx
+          const w = weights[ki]
+          if (w <= 0.001) continue
+
+          const kp = ki * 4
+          const dp = (dRow + rx) * 4
+
+          const da = dst[dp + 3] / 255
+          const dpr = dst[dp] * da
+          const dpg = dst[dp + 1] * da
+          const dpb = dst[dp + 2] * da
+
+          // Slightly replenish carry with fresh paint color so the brush keeps painting while smudging
+          const replenish = 0.14
+          const cpr = carry[kp] * (1 - replenish) + ppr * replenish
+          const cpg = carry[kp + 1] * (1 - replenish) + ppg * replenish
+          const cpb = carry[kp + 2] * (1 - replenish) + ppb * replenish
+          const ca = carry[kp + 3] * (1 - replenish) + paintA * replenish
+
+          // Blend destination pixel toward wet carry pixel
+          const f = w * 0.52
+          const invF = 1 - f
+          const na = da * invF + ca * f
+          const npr = dpr * invF + cpr * f
+          const npg = dpg * invF + cpg * f
+          const npb = dpb * invF + cpb * f
+
+          if (na > 0.002) {
+            dst[dp] = Math.min(255, Math.max(0, Math.round(npr / na)))
+            dst[dp + 1] = Math.min(255, Math.max(0, Math.round(npg / na)))
+            dst[dp + 2] = Math.min(255, Math.max(0, Math.round(npb / na)))
+            dst[dp + 3] = Math.min(255, Math.max(0, Math.round(na * 255)))
+          }
+
+          // Pick up the mixed wet color back into carry for creamy continuous smudging
+          carry[kp] = cpr * 0.55 + npr * 0.45
+          carry[kp + 1] = cpg * 0.55 + npg * 0.45
+          carry[kp + 2] = cpb * 0.55 + npb * 0.45
+          carry[kp + 3] = ca * 0.55 + na * 0.45
+        }
+      }
+
+      ctx.putImageData(img, sx, sy)
+    }
+  }
+
   drawPenSegment(
     layerId: string,
     x0: number,
@@ -562,7 +921,9 @@ export class SpriteEngine {
     color: string,
     pen: PenType,
     speedFactor = 1,
-    opacity = 1
+    opacity = 1,
+    sprayCap: SprayCap = 'fat',
+    sprayStrength = 0.55
   ): void {
     const ctx = this.getDrawContext(layerId)
     ctx.save()
@@ -586,6 +947,313 @@ export class SpriteEngine {
         ctx.lineTo(x1, y1)
         ctx.stroke()
       }
+      ctx.restore()
+      return
+    }
+
+    if (pen === 'paintbrush') {
+      // Bold flat-bristle acrylic paint brush: rich opaque flat core + crisp ragged bristle hairs & dry-brush entry/exit trails
+      const dx = x1 - x0
+      const dy = y1 - y0
+      const dist = Math.hypot(dx, dy)
+      const angle = dist > 0.01 ? Math.atan2(dy, dx) : 0
+      const nx = -Math.sin(angle)
+      const ny = Math.cos(angle)
+      const tx = Math.cos(angle)
+      const ty = Math.sin(angle)
+
+      // Flat bristle brush width & crisp butt/square bristle tips
+      const brushW = Math.max(4, size * 1.15)
+      const bristles = Math.max(18, Math.min(44, Math.round(brushW * 1.4)))
+
+      ctx.lineCap = 'butt'
+      ctx.lineJoin = 'round'
+
+      // 1) Rich solid flat acrylic core (85% of brush width so outer 15% is ragged bristle fringe)
+      ctx.globalAlpha = 0.96 * opacity
+      ctx.lineWidth = brushW * 0.84
+      if (dist < 0.01) {
+        // Initial flat brush dab with ragged bristle edge texture
+        for (let b = 0; b < bristles; b++) {
+          const frac = bristles > 1 ? b / (bristles - 1) - 0.5 : 0
+          const h1 = Math.sin(b * 12.9898 + 1.23) * 43758.5453
+          const r1 = h1 - Math.floor(h1)
+          const h2 = Math.sin(b * 78.233 + 4.56) * 43758.5453
+          const r2 = h2 - Math.floor(h2)
+          const off = frac * brushW
+          const len = Math.max(2, brushW * (0.14 + r2 * 0.24))
+          const hairW = Math.max(0.8, (brushW / bristles) * (0.9 + r1 * 0.85))
+          ctx.lineWidth = hairW
+          ctx.globalAlpha = (Math.abs(frac) > 0.42 ? 0.55 + r1 * 0.4 : 0.92) * opacity
+          ctx.beginPath()
+          ctx.moveTo(x0 + nx * off - tx * len * 0.5, y0 + ny * off - ty * len * 0.5)
+          ctx.lineTo(x0 + nx * off + tx * len * 0.5, y0 + ny * off + ty * len * 0.5)
+          ctx.stroke()
+        }
+        ctx.restore()
+        return
+      }
+
+      ctx.beginPath()
+      ctx.moveTo(x0, y0)
+      ctx.lineTo(x1, y1)
+      ctx.stroke()
+
+      // 2) Crisp individual hog-bristle strands extending slightly past start/end & carving ragged top/bottom edges
+      for (let b = 0; b < bristles; b++) {
+        const frac = bristles > 1 ? b / (bristles - 1) - 0.5 : 0
+        const h1 = Math.sin(b * 12.9898 + 1.23) * 43758.5453
+        const r1 = h1 - Math.floor(h1)
+        const h2 = Math.sin(b * 78.233 + 4.56) * 43758.5453
+        const r2 = h2 - Math.floor(h2)
+        const h3 = Math.sin(b * 39.17 + Math.floor(x1 * 0.15) * 3.1) * 43758.5453
+        const r3 = h3 - Math.floor(h3)
+
+        const isEdge = Math.abs(frac) > 0.38
+        // Edge hairs have organic dry-brush gaps like the reference orange acrylic stroke
+        if (isEdge && r3 < 0.28) continue
+
+        const off = (frac + (r1 - 0.5) * 0.06) * brushW
+        const leadTail = brushW * (0.08 + r2 * 0.26)
+        const endTail = brushW * (0.08 + r1 * 0.28)
+        const hairW = Math.max(0.85, (brushW / bristles) * (isEdge ? 0.8 + r2 * 0.7 : 1.15 + r1 * 0.6))
+
+        ctx.lineWidth = hairW
+        ctx.globalAlpha = (isEdge ? 0.65 + r1 * 0.35 : 0.96) * opacity
+        ctx.beginPath()
+        ctx.moveTo(x0 + nx * off - tx * leadTail, y0 + ny * off - ty * leadTail)
+        ctx.lineTo(x1 + nx * off + tx * endTail, y1 + ny * off + ty * endTail)
+        ctx.stroke()
+      }
+      ctx.restore()
+      return
+    }
+
+    if (pen === 'pushmarker') {
+      // Push Marker: continuous deterministic bristle/felt tracks + soft glaze wash + dry-stroke feel
+      const dx = x1 - x0
+      const dy = y1 - y0
+      const dist = Math.hypot(dx, dy)
+      // Slower = fuller pressed brush; faster = lighter tapered sweep with airier bristle streaks
+      const pressure = Math.max(0.55, Math.min(1.25, speedFactor))
+      const dynamicWidth = Math.max(3, size * pressure)
+      const dryFactor = Math.max(0, Math.min(1, (1.15 - pressure) * 1.4))
+      const nx = dist > 0.01 ? -dy / dist : 0
+      const ny = dist > 0.01 ? dx / dist : 1
+
+      ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
+
+      // 1) Translucent painterly under-wash so overlapping brushstrokes glaze and build richness
+      ctx.globalAlpha = (0.34 - dryFactor * 0.14) * opacity
+      ctx.lineWidth = dynamicWidth * 0.92
+      if (dist < 0.01) {
+        ctx.beginPath()
+        ctx.arc(x0, y0, dynamicWidth * 0.46, 0, Math.PI * 2)
+        ctx.fill()
+      } else {
+        ctx.beginPath()
+        ctx.moveTo(x0, y0)
+        ctx.lineTo(x1, y1)
+        ctx.stroke()
+      }
+
+      // 2) Continuous deterministic bristle hairs (no per-segment flicker — real carved paint ridges)
+      const bristles = Math.max(9, Math.min(22, Math.round(dynamicWidth * 0.95)))
+      const baseStrandW = Math.max(0.85, (dynamicWidth / bristles) * 1.35)
+      for (let b = 0; b < bristles; b++) {
+        // Deterministic pseudo-random per bristle index so hairs stay continuous along the whole stroke
+        const h1 = Math.sin(b * 12.9898 + 1.23) * 43758.5453
+        const h2 = Math.sin(b * 78.233 + 4.56) * 43758.5453
+        const r1 = h1 - Math.floor(h1) // 0..1
+        const r2 = h2 - Math.floor(h2) // 0..1
+
+        // Skip outer bristles lightly on fast strokes for authentic dry-brush streaks
+        if (dryFactor > 0.25 && r2 < dryFactor * 0.42) continue
+
+        const frac = bristles > 1 ? b / (bristles - 1) - 0.5 : 0
+        const jitter = (r1 - 0.5) * 0.12
+        const offset = (frac + jitter) * dynamicWidth * 0.92
+        const ox = nx * offset
+        const oy = ny * offset
+
+        const edgeBell = Math.max(0.15, 1 - Math.abs(frac) * 1.45)
+        const strandW = baseStrandW * (0.65 + r2 * 0.75) * (0.7 + edgeBell * 0.35)
+        ctx.lineWidth = strandW
+        // Varied paint load across bristles creates textured oil/acrylic ridges
+        ctx.globalAlpha = Math.min(0.92, (0.18 + edgeBell * 0.42 + r1 * 0.26) * (1 - dryFactor * 0.22)) * opacity
+
+        if (dist < 0.01) {
+          ctx.beginPath()
+          ctx.arc(x0 + ox, y0 + oy, strandW * 0.5, 0, Math.PI * 2)
+          ctx.fill()
+        } else {
+          ctx.beginPath()
+          ctx.moveTo(x0 + ox, y0 + oy)
+          ctx.lineTo(x1 + ox, y1 + oy)
+          ctx.stroke()
+        }
+      }
+      ctx.restore()
+      return
+    }
+
+    if (pen === 'spraycan') {
+      const dx = x1 - x0
+      const dy = y1 - y0
+      const dist = Math.hypot(dx, dy)
+      const [cr, cg, cb] = hexToRgba(color)
+      const radius = Math.max(4, size * 0.95)
+      const stepSpacing =
+        sprayCap === 'chisel'
+          ? Math.max(1.2, radius * 0.12)
+          : sprayCap === 'drip'
+            ? Math.max(1.5, radius * 0.16)
+            : Math.max(2, radius * 0.22)
+      const steps = Math.max(1, Math.min(40, Math.ceil(dist / stepSpacing)))
+      // Slower movement = heavier paint buildup; scaled by user's Spray Strength (0.1..1)
+      const strength = Math.max(0.1, Math.min(1, sprayStrength))
+      const slowBoost = Math.max(0.45, Math.min(1.4, speedFactor)) * (0.28 + strength * 0.92)
+      const countScale = 0.35 + strength * 0.85
+
+      // Box-Muller Gaussian helper (centered around 0, sigma = 1)
+      const randGauss = () => {
+        const u1 = Math.max(1e-6, Math.random())
+        const u2 = Math.random()
+        return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)
+      }
+
+      for (let i = 0; i <= steps; i++) {
+        const t = steps === 0 ? 0 : i / steps
+        const cx = x0 + dx * t
+        const cy = y0 + dy * t
+
+        if (sprayCap === 'chisel') {
+          // Angled flat calligraphy spray cap (-38 deg fan packed with fine aerosol grain)
+          const fanAngle = -0.66 // ~-38 deg graffiti chisel angle
+          const cosA = Math.cos(fanAngle)
+          const sinA = Math.sin(fanAngle)
+          const fanLen = radius * 1.15
+          const fanThick = Math.max(1.5, radius * 0.18)
+
+          // Soft misty fan ribbon core
+          ctx.save()
+          ctx.translate(cx, cy)
+          ctx.rotate(fanAngle)
+          const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, fanLen)
+          grad.addColorStop(0, `rgba(${cr},${cg},${cb},${Math.min(0.45, 0.15 * slowBoost * opacity).toFixed(3)})`)
+          grad.addColorStop(0.7, `rgba(${cr},${cg},${cb},${Math.min(0.28, 0.085 * slowBoost * opacity).toFixed(3)})`)
+          grad.addColorStop(1, `rgba(${cr},${cg},${cb},0)`)
+          ctx.scale(1, fanThick / Math.max(1, fanLen))
+          ctx.fillStyle = grad
+          ctx.beginPath()
+          ctx.arc(0, 0, fanLen, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.restore()
+
+          // Fine aerosol grain along the chisel fan
+          const dots = Math.max(10, Math.min(85, Math.round(radius * 1.65 * countScale)))
+          ctx.fillStyle = color
+          for (let d = 0; d < dots; d++) {
+            const lx = (Math.random() * 2 - 1) * fanLen
+            const ly = randGauss() * fanThick * 0.65
+            const px = cx + lx * cosA - ly * sinA
+            const py = cy + lx * sinA + ly * cosA
+            const edgeFade = 1 - Math.abs(lx) / (fanLen * 1.1)
+            const dotR = 0.45 + Math.random() * 0.9
+            ctx.globalAlpha = Math.min(0.82, (0.12 + edgeFade * 0.42) * (0.45 + strength * 0.65) * opacity)
+            ctx.fillRect(px - dotR * 0.5, py - dotR * 0.5, dotR, dotR)
+          }
+          continue
+        }
+
+        if (sprayCap === 'drip') {
+          // High-pressure graffiti tag nozzle: crisp core + fuzzy overspray + slow/hold paint drips
+          const coreR = radius * 0.55
+          const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, coreR * 1.45)
+          grad.addColorStop(0, `rgba(${cr},${cg},${cb},${Math.min(0.85, 0.36 * slowBoost * opacity).toFixed(3)})`)
+          grad.addColorStop(0.55, `rgba(${cr},${cg},${cb},${Math.min(0.6, 0.2 * slowBoost * opacity).toFixed(3)})`)
+          grad.addColorStop(1, `rgba(${cr},${cg},${cb},0)`)
+          ctx.globalAlpha = 1
+          ctx.fillStyle = grad
+          ctx.beginPath()
+          ctx.arc(cx, cy, coreR * 1.45, 0, Math.PI * 2)
+          ctx.fill()
+
+          // Tight fuzzy edge droplets
+          const dots = Math.max(10, Math.min(60, Math.round(radius * 1.2 * countScale)))
+          ctx.fillStyle = color
+          for (let d = 0; d < dots; d++) {
+            const ang = Math.random() * Math.PI * 2
+            const r = Math.abs(randGauss()) * coreR * 0.65
+            const px = cx + Math.cos(ang) * r
+            const py = cy + Math.sin(ang) * r
+            const dotR = 0.45 + Math.random() * 1.05
+            ctx.globalAlpha = (0.2 + Math.random() * 0.42) * (0.45 + strength * 0.65) * opacity
+            ctx.beginPath()
+            ctx.arc(px, py, dotR, 0, Math.PI * 2)
+            ctx.fill()
+          }
+
+          // Subtle gravity paint drip when moving slowly or long-pressing in one spot
+          if (speedFactor > 1.04 && Math.random() < 0.055 * (0.4 + strength * 0.85)) {
+            const dripX = cx + (Math.random() - 0.5) * coreR * 0.9
+            const dripLen = radius * (0.45 + Math.random() * 1.15)
+            const dripW = Math.max(1, radius * (0.055 + Math.random() * 0.055))
+            ctx.globalAlpha = (0.55 + Math.random() * 0.3) * opacity
+            ctx.lineWidth = dripW
+            ctx.lineCap = 'round'
+            ctx.beginPath()
+            ctx.moveTo(dripX, cy + coreR * 0.35)
+            ctx.lineTo(dripX + (Math.random() - 0.5) * 1.2, cy + coreR * 0.35 + dripLen)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.arc(dripX, cy + coreR * 0.35 + dripLen, dripW * 0.72, 0, Math.PI * 2)
+            ctx.fill()
+          }
+          continue
+        }
+
+        // Default 'fat' cap: gentle single-tap mist that builds smoothly into a dense core as you hold
+        const mistGrad = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius * 1.15)
+        mistGrad.addColorStop(0, `rgba(${cr},${cg},${cb},${Math.min(0.45, 0.14 * slowBoost * opacity).toFixed(3)})`)
+        mistGrad.addColorStop(0.45, `rgba(${cr},${cg},${cb},${Math.min(0.28, 0.075 * slowBoost * opacity).toFixed(3)})`)
+        mistGrad.addColorStop(1, `rgba(${cr},${cg},${cb},0)`)
+        ctx.globalAlpha = 1
+        ctx.fillStyle = mistGrad
+        ctx.beginPath()
+        ctx.arc(cx, cy, radius * 1.15, 0, Math.PI * 2)
+        ctx.fill()
+
+        // Fine aerosol droplets (Gaussian radial distribution)
+        const dropletCount = Math.max(14, Math.min(110, Math.round(radius * 2.1 * countScale)))
+        ctx.fillStyle = color
+        for (let d = 0; d < dropletCount; d++) {
+          const ang = Math.random() * Math.PI * 2
+          const gaussR = Math.abs(randGauss()) * radius * 0.52
+          if (gaussR > radius * 1.55) continue
+          const px = cx + Math.cos(ang) * gaussR
+          const py = cy + Math.sin(ang) * gaussR
+          const normDist = gaussR / radius
+          // Fine mist particles near core; occasional slightly chunkier splatter specks near edge
+          const isSplatter = normDist > 0.65 && Math.random() < 0.065
+          const dotR = isSplatter
+            ? 0.85 + Math.random() * Math.min(2.2, radius * 0.085)
+            : 0.45 + Math.random() * 0.9
+          const alpha = isSplatter
+            ? (0.42 + Math.random() * 0.38) * (0.45 + strength * 0.65) * opacity
+            : Math.max(0.06, (0.62 - normDist * 0.38) * (0.4 + Math.random() * 0.55)) * (0.45 + strength * 0.65) * opacity
+          ctx.globalAlpha = alpha
+          if (dotR < 1.05) {
+            ctx.fillRect(px - dotR * 0.5, py - dotR * 0.5, dotR, dotR)
+          } else {
+            ctx.beginPath()
+            ctx.arc(px, py, dotR, 0, Math.PI * 2)
+            ctx.fill()
+          }
+        }
+      }
+
       ctx.restore()
       return
     }
@@ -866,11 +1534,20 @@ export class SpriteEngine {
     return true
   }
 
-  sampleColor(layers: LayerMeta[], x: number, y: number): string | null {
+  sampleColor(
+    layers: LayerMeta[],
+    x: number,
+    y: number,
+    backgroundColor: string | null = null
+  ): string | null {
     const ix = Math.floor(x)
     const iy = Math.floor(y)
     if (ix < 0 || iy < 0 || ix >= this.width || iy >= this.height) return null
     this.tempCtx.clearRect(0, 0, this.width, this.height)
+    if (backgroundColor) {
+      this.tempCtx.fillStyle = backgroundColor
+      this.tempCtx.fillRect(0, 0, this.width, this.height)
+    }
     this.compositeLayers(this.tempCtx, layers)
     const pixel = this.tempCtx.getImageData(ix, iy, 1, 1).data
     if (pixel[3] === 0) return null

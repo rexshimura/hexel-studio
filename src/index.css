@@ -690,6 +690,13 @@ body,
 .tool-rail-scroll:hover::-webkit-scrollbar-thumb {
   background: var(--border-strong);
 }
+.tool-rail-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.tool-rail-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
 
 /* Hand-drawn 7 FPS boiling wobble for the Squiggly badge */
 @keyframes squiggle-tag-boil {

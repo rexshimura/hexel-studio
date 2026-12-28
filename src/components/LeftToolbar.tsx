@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   Brush,
+  ChevronDown,
   Circle,
   Eraser,
   Feather,
@@ -58,33 +59,38 @@ const PIXEL_TOOLS: PixelToolDef[] = [
 ]
 
 const DRAWING_TOOLS: DrawingToolDef[] = [
-  // Static Pens (1-5) — zoomed-in, right-aligned so >half the body sits tucked off the left edge
-  { key: 'ballpoint', label: 'Solid Pen', shortcut: '1', description: 'Clean, solid everyday ink line.', icon: PenLine, image: '/tools/drawing/ballpoint.png', imageClass: 'h-[30px] w-[196px]', tintable: true, pen: 'ballpoint', tool: 'pencil' },
-  { key: 'brushpen', label: 'Ink Pen', shortcut: '2', description: 'Expressive speed-sensitive tapered ink.', icon: Feather, image: '/tools/drawing/brushpen.png', imageClass: 'h-[30px] w-[196px]', tintable: true, pen: 'brushpen', tool: 'pencil' },
-  { key: 'highlighter', label: 'Highlighter', shortcut: '3', description: 'One smooth, uniform translucent stroke.', icon: Highlighter, image: '/tools/drawing/highlighter.png', imageClass: 'h-[38px] w-[196px]', tintable: true, pen: 'highlighter', tool: 'pencil' },
-  { key: 'pencil', label: 'Graphite Pencil', shortcut: '4', description: 'Bold textured graphite sketching.', icon: Pencil, image: '/tools/drawing/pencil.png', imageClass: 'h-[26px] w-[196px]', tintable: true, pen: 'pencil', tool: 'pencil' },
-  { key: 'crayon', label: 'Crayon', shortcut: '5', description: 'Rich waxy textured crayon stroke.', icon: Brush, image: '/tools/drawing/crayon.png', imageClass: 'h-[28px] w-[196px]', tintable: true, pen: 'crayon', tool: 'pencil' },
+  // Static Pens (1-7) — zoomed-in, right-aligned so >half the body sits tucked off the left edge
+  { key: 'ballpoint', label: 'Solid Pen', shortcut: '1', description: 'Clean, solid everyday ink line.', icon: PenLine, image: '/tools/drawing/ballpoint.png', imageClass: 'h-[28px] w-[196px]', tintable: true, pen: 'ballpoint', tool: 'pencil' },
+  { key: 'brushpen', label: 'Ink Pen', shortcut: '2', description: 'Expressive speed-sensitive tapered ink.', icon: Feather, image: '/tools/drawing/brushpen.png', imageClass: 'h-[28px] w-[196px]', tintable: true, pen: 'brushpen', tool: 'pencil' },
+  { key: 'paintbrush', label: 'Paint Brush', shortcut: '3', description: 'Bold flat-bristle acrylic paint stroke with ragged edges.', icon: Brush, image: '/tools/drawing/paintbrush.png', imageClass: 'h-[28px] w-[260px]', tintable: true, pen: 'paintbrush', tool: 'pencil' },
+  { key: 'highlighter', label: 'Highlighter', shortcut: '4', description: 'One smooth, uniform translucent stroke.', icon: Highlighter, image: '/tools/drawing/highlighter.png', imageClass: 'h-[34px] w-[196px]', tintable: true, pen: 'highlighter', tool: 'pencil' },
+  { key: 'pencil', label: 'Graphite Pencil', shortcut: '5', description: 'Bold textured graphite sketching.', icon: Pencil, image: '/tools/drawing/pencil.png', imageClass: 'h-[25px] w-[196px]', tintable: true, pen: 'pencil', tool: 'pencil' },
+  { key: 'crayon', label: 'Crayon', shortcut: '6', description: 'Rich waxy textured crayon stroke.', icon: Brush, image: '/tools/drawing/crayon.png', imageClass: 'h-[27px] w-[196px]', tintable: true, pen: 'crayon', tool: 'pencil' },
+  { key: 'pushmarker', label: 'Push Marker', shortcut: '7', description: 'Layered felt/bristle marker with dry-stroke streaks.', icon: PenLine, image: '/tools/drawing/pushmarker.png', imageClass: 'h-[28px] w-[196px]', tintable: true, pen: 'pushmarker', tool: 'pencil' },
+  { key: 'spraycan', label: 'Spray Can', shortcut: '8', description: 'Aerosol spray paint with misty core, splatter & graffiti caps.', icon: Brush, image: '/tools/drawing/spraycan.png', imageClass: 'h-[32px] w-[158px]', tintable: true, pen: 'spraycan', tool: 'pencil' },
 
-  // Animated Wiggle Pens (6-0)
-  { key: 'wiggle-solid', label: 'Wiggle Solid Pen', shortcut: '6', description: 'Animated boiling solid line.', icon: PenLine, image: '/tools/drawing/wiggle-solid.png', imageClass: 'h-[32px] w-[196px]', tintable: true, pen: 'wiggle-solid', tool: 'pencil', isWiggle: true, dividerBefore: true },
-  { key: 'wiggle-ink', label: 'Wiggle Ink Pen', shortcut: '7', description: 'Animated boiling tapered ink.', icon: Feather, image: '/tools/drawing/wiggle-ink.png', imageClass: 'h-[30px] w-[196px]', tintable: true, pen: 'wiggle-ink', tool: 'pencil', isWiggle: true },
-  { key: 'wiggle-highlighter', label: 'Wiggle Highlighter', shortcut: '8', description: 'Animated boiling translucent tint.', icon: Highlighter, image: '/tools/drawing/wiggle-highlighter.png', imageClass: 'h-[40px] w-[196px]', tintable: true, pen: 'wiggle-highlighter', tool: 'pencil', isWiggle: true },
-  { key: 'wiggle-graphite', label: 'Wiggle Graphite', shortcut: '9', description: 'Animated boiling graphite texture.', icon: Pencil, image: '/tools/drawing/wiggle-graphite.png', imageClass: 'h-[28px] w-[196px]', tintable: true, pen: 'wiggle-graphite', tool: 'pencil', isWiggle: true },
-  { key: 'wiggle-crayon', label: 'Wiggle Crayon', shortcut: '0', description: 'Animated boiling waxy crayon.', icon: Brush, image: '/tools/drawing/wiggle-crayon.png', imageClass: 'h-[30px] w-[196px]', tintable: true, pen: 'wiggle-crayon', tool: 'pencil', isWiggle: true },
+  // Animated Wiggle Pens (W+1 to W+6)
+  { key: 'wiggle-solid', label: 'Wiggle Solid Pen', shortcut: 'W+1', description: 'Animated boiling solid line.', icon: PenLine, image: '/tools/drawing/wiggle-solid.png', imageClass: 'h-[30px] w-[196px]', tintable: true, pen: 'wiggle-solid', tool: 'pencil', isWiggle: true, dividerBefore: true },
+  { key: 'wiggle-ink', label: 'Wiggle Ink Pen', shortcut: 'W+2', description: 'Animated boiling tapered ink.', icon: Feather, image: '/tools/drawing/wiggle-ink.png', imageClass: 'h-[28px] w-[196px]', tintable: true, pen: 'wiggle-ink', tool: 'pencil', isWiggle: true },
+  { key: 'wiggle-paintbrush', label: 'Wiggle Paint Brush', shortcut: 'W+3', description: 'Animated boiling flat-bristle acrylic paint stroke.', icon: Brush, image: '/tools/drawing/wiggle-paintbrush.png', imageClass: 'h-[28px] w-[240px]', tintable: true, pen: 'wiggle-paintbrush', tool: 'pencil', isWiggle: true },
+  { key: 'wiggle-highlighter', label: 'Wiggle Highlighter', shortcut: 'W+4', description: 'Animated boiling translucent tint.', icon: Highlighter, image: '/tools/drawing/wiggle-highlighter.png', imageClass: 'h-[34px] w-[196px]', tintable: true, pen: 'wiggle-highlighter', tool: 'pencil', isWiggle: true },
+  { key: 'wiggle-graphite', label: 'Wiggle Graphite', shortcut: 'W+5', description: 'Animated boiling graphite texture.', icon: Pencil, image: '/tools/drawing/wiggle-graphite.png', imageClass: 'h-[26px] w-[196px]', tintable: true, pen: 'wiggle-graphite', tool: 'pencil', isWiggle: true },
+  { key: 'wiggle-crayon', label: 'Wiggle Crayon', shortcut: 'W+6', description: 'Animated boiling waxy crayon.', icon: Brush, image: '/tools/drawing/wiggle-crayon.png', imageClass: 'h-[28px] w-[196px]', tintable: true, pen: 'wiggle-crayon', tool: 'pencil', isWiggle: true },
 
-  // Drawing Utility Tools (B, E, X)
-  { key: 'bucket', label: 'Fill Bucket', shortcut: 'B', description: 'Flood-fill enclosed areas with color.', icon: PaintBucket, image: '/tools/drawing/bucket.png', imageClass: 'h-[50px] w-[52px] -ml-[12px]', tintable: true, tool: 'bucket', dividerBefore: true },
-  { key: 'eyedropper', label: 'Eyedropper', shortcut: 'E', description: 'Pick a color directly from the paper.', icon: Pipette, image: '/tools/drawing/eyedropper.png', imageClass: 'h-[32px] w-[136px]', tintable: true, tool: 'eyedropper' },
-  { key: 'eraser', label: 'Eraser', shortcut: 'X', description: 'Clear strokes from the active layer.', icon: Eraser, image: '/tools/drawing/eraser.png', imageClass: 'h-[32px] w-[100px]', tintable: false, tool: 'eraser' },
+  // Drawing Utility Tools (B, E, J, X)
+  { key: 'bucket', label: 'Fill Bucket', shortcut: 'B', description: 'Flood-fill enclosed areas with color.', icon: PaintBucket, image: '/tools/drawing/bucket.png', imageClass: 'h-[48px] w-[50px] -ml-[12px]', tintable: true, tool: 'bucket', dividerBefore: true },
+  { key: 'eyedropper', label: 'Eyedropper', shortcut: 'E', description: 'Pick a color directly from the paper.', icon: Pipette, image: '/tools/drawing/eyedropper.png', imageClass: 'h-[30px] w-[136px]', tintable: true, tool: 'eyedropper' },
+  { key: 'smudge', label: 'Smudge Tool', shortcut: 'J', description: 'Push, pull, and blend non-wiggle colors on the active layer.', icon: Brush, image: '/tools/drawing/smudge.png', imageClass: 'h-[28px] w-[220px]', tintable: false, tool: 'smudge' },
+  { key: 'eraser', label: 'Eraser', shortcut: 'X', description: 'Clear strokes from the active layer.', icon: Eraser, image: '/tools/drawing/eraser.png', imageClass: 'h-[30px] w-[100px]', tintable: false, tool: 'eraser' },
 ]
 
 const DRAWING_ACTION_TIPS: Record<string, { label: string; shortcut: string; description: string }> = {
   move: { label: 'Move Layer / Group', shortcut: 'M', description: 'Drag to reposition the active layer or group.' },
   select: { label: 'Select & Move Area', shortcut: 'S', description: 'Select, move, resize & rotate strokes.' },
-  'flip-h': { label: 'Flip Horizontal', shortcut: '', description: 'Mirror the active layer left to right.' },
-  'flip-v': { label: 'Flip Vertical', shortcut: '', description: 'Mirror the active layer top to bottom.' },
-  'remove-bg': { label: 'Remove Background', shortcut: '', description: 'Clear white or solid outer backgrounds.' },
-  clear: { label: 'Clear Selected Frame Canvas', shortcut: '', description: 'Erase everything on the selected frame canvas.' },
+  'flip-h': { label: 'Flip Horizontal', shortcut: 'Alt+I', description: 'Mirror the active layer left to right.' },
+  'flip-v': { label: 'Flip Vertical', shortcut: 'Alt+O', description: 'Mirror the active layer top to bottom.' },
+  'remove-bg': { label: 'Remove White BG', shortcut: 'Alt+R', description: 'Clear white or solid outer backgrounds.' },
+  clear: { label: 'Clear Selected Frame Canvas', shortcut: 'Alt+C', description: 'Erase everything on the selected frame canvas.' },
 }
 
 const DRAWING_TRANSFORM_TOOLS: Array<{
@@ -253,6 +259,162 @@ function StrokePreview({
           strokeDasharray="0.9 1.4 1.3 1"
           opacity="0.48"
         />
+      </svg>
+    )
+  }
+  if (kind === 'paintbrush') {
+    return (
+      <svg viewBox="0 0 140 28" className="h-7 w-full" aria-hidden="true">
+        {/* Bold arched flat-bristle acrylic swoosh */}
+        <path
+          d="M16 18 C36 6, 54 7, 74 15 C92 22, 108 19, 125 14"
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth="9.5"
+          strokeLinecap="butt"
+          opacity="0.95"
+        />
+        {/* Ragged bristle fringes along top/bottom edges and entry/exit */}
+        <path
+          d="M13 14.5 C34 2.5, 54 3.5, 75 11.5 C93 18.5, 110 15.5, 127 10.5"
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth="1.35"
+          strokeDasharray="16 2 44 1.5 34 2.5"
+          opacity="0.72"
+        />
+        <path
+          d="M14 16.5 C35 4.5, 54 5.5, 74 13.5 C92 20.5, 109 17.5, 129 12.2"
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth="1.6"
+          opacity="0.9"
+        />
+        <path
+          d="M17 19.5 C37 7.5, 55 8.5, 74 16.5 C92 23.5, 108 20.5, 128 15.6"
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth="1.6"
+          opacity="0.9"
+        />
+        <path
+          d="M19 21.5 C38 9.8, 56 10.8, 74 18.6 C92 25.4, 107 22.4, 126 17.4"
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth="1.25"
+          strokeDasharray="22 2.5 38 2 28 2"
+          opacity="0.68"
+        />
+      </svg>
+    )
+  }
+  if (kind === 'pushmarker') {
+    return (
+      <svg viewBox="0 0 140 28" className="h-7 w-full" aria-hidden="true">
+        {/* Pooled ink start & end dabs */}
+        <circle cx="16" cy="18" r="4.2" fill={strokeColor} opacity="0.68" />
+        <circle cx="16" cy="18" r="2.8" fill={strokeColor} opacity="0.55" />
+        <circle cx="124" cy="13" r="4.2" fill={strokeColor} opacity="0.68" />
+        <circle cx="124" cy="13" r="2.8" fill={strokeColor} opacity="0.55" />
+
+        {/* Fast thin streaky drag: start -> top middle */}
+        <path d="M16 18 L75 9" fill="none" stroke={strokeColor} strokeWidth="4.4" strokeLinecap="round" opacity="0.34" />
+        <path d="M16 16.8 L75 7.8" fill="none" stroke={strokeColor} strokeWidth="0.9" strokeLinecap="round" opacity="0.55" />
+        <path d="M16 18 L75 9" fill="none" stroke={strokeColor} strokeWidth="1.2" strokeLinecap="round" opacity="0.62" />
+        <path d="M16 19.2 L75 10.2" fill="none" stroke={strokeColor} strokeWidth="0.9" strokeLinecap="round" opacity="0.52" />
+
+        {/* Slow thick pooled ink vertical stroke in the middle */}
+        <path d="M75 9 L74 20.5" fill="none" stroke={strokeColor} strokeWidth="8.2" strokeLinecap="round" opacity="0.92" />
+
+        {/* Fast thin streaky drag: bottom middle -> end */}
+        <path d="M74 20.5 L124 13" fill="none" stroke={strokeColor} strokeWidth="4.4" strokeLinecap="round" opacity="0.34" />
+        <path d="M74 19.3 L124 11.8" fill="none" stroke={strokeColor} strokeWidth="0.9" strokeLinecap="round" opacity="0.55" />
+        <path d="M74 20.5 L124 13" fill="none" stroke={strokeColor} strokeWidth="1.2" strokeLinecap="round" opacity="0.62" />
+        <path d="M74 21.7 L124 14.2" fill="none" stroke={strokeColor} strokeWidth="0.9" strokeLinecap="round" opacity="0.52" />
+      </svg>
+    )
+  }
+  if (kind === 'spraycan') {
+    const specks: Array<[number, number, number, number]> = [
+      // Left dense puff halo
+      [22, 10, 0.8, 0.75], [27, 7, 0.65, 0.55], [18, 17, 0.9, 0.65], [33, 21, 0.75, 0.6],
+      [38, 10, 0.7, 0.7], [43, 19, 1.1, 0.72], [29, 23, 0.6, 0.45], [15, 13, 0.7, 0.5],
+      // Middle aerosol trail & splatter
+      [51, 13, 0.85, 0.7], [56, 17, 0.65, 0.55], [60, 9, 1.0, 0.68], [65, 19, 0.75, 0.65],
+      [68, 12, 0.9, 0.78], [74, 21, 0.8, 0.55], [77, 8, 0.7, 0.6], [83, 16, 0.85, 0.75],
+      [88, 11, 1.15, 0.7], [92, 20, 0.7, 0.6], [96, 9, 0.65, 0.5],
+      // Right misty spray bursts
+      [104, 15, 0.85, 0.72], [109, 10, 0.75, 0.62], [112, 20, 0.95, 0.7], [118, 12, 0.8, 0.75],
+      [123, 18, 0.7, 0.55], [126, 9, 0.6, 0.45], [115, 7, 0.65, 0.48], [101, 22, 0.75, 0.5],
+      // Subtle outer splatter dots
+      [46, 6, 0.95, 0.42], [80, 24, 1.05, 0.48], [129, 15, 0.85, 0.4],
+    ]
+    return (
+      <svg viewBox="0 0 140 28" className="h-7 w-full" aria-hidden="true">
+        <defs>
+          <radialGradient id="spray-core-grad" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor={strokeColor} stopOpacity="0.96" />
+            <stop offset="52%" stopColor={strokeColor} stopOpacity="0.58" />
+            <stop offset="100%" stopColor={strokeColor} stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        {/* Dense misty spray cloud on left + fading aerosol puffs along stroke */}
+        <circle cx="30" cy="14" r="11" fill="url(#spray-core-grad)" />
+        <circle cx="35" cy="15" r="8.5" fill="url(#spray-core-grad)" />
+        <circle cx="64" cy="14" r="8.5" fill="url(#spray-core-grad)" opacity="0.82" />
+        <circle cx="88" cy="15" r="7.5" fill="url(#spray-core-grad)" opacity="0.72" />
+        <circle cx="114" cy="14" r="8" fill="url(#spray-core-grad)" opacity="0.78" />
+        {/* Crisp aerosol droplets & outer splatter specks */}
+        {specks.map(([cx, cy, r, op], i) => (
+          <circle key={i} cx={cx} cy={cy} r={r} fill={strokeColor} opacity={op} />
+        ))}
+      </svg>
+    )
+  }
+  if (kind === 'wiggle-paintbrush') {
+    return (
+      <svg viewBox="0 0 140 28" className="h-7 w-full" aria-hidden="true">
+        <path d="M16 18 C36 6, 54 7, 74 15 C92 22, 108 19, 125 14" fill="none" stroke={strokeColor} strokeWidth="9.2" strokeLinecap="butt" opacity="0.95">
+          <animate
+            attributeName="d"
+            dur="0.42s"
+            calcMode="discrete"
+            repeatCount="indefinite"
+            values="M16 18 C36 6, 54 7, 74 15 C92 22, 108 19, 125 14;M16 19 C35 8, 55 6, 74 16 C93 21, 107 20, 125 13;M15 17 C37 5, 53 8, 75 14 C91 23, 109 18, 126 15"
+          />
+        </path>
+        <path d="M13 14.5 C34 2.5, 54 3.5, 75 11.5 C93 18.5, 110 15.5, 128 10.8" fill="none" stroke={strokeColor} strokeWidth="1.4" strokeDasharray="18 2 44 2 34 2" opacity="0.78">
+          <animate
+            attributeName="d"
+            dur="0.42s"
+            calcMode="discrete"
+            repeatCount="indefinite"
+            values="M13 14.5 C34 2.5, 54 3.5, 75 11.5 C93 18.5, 110 15.5, 128 10.8;M14 15.5 C33 4.5, 55 2.5, 75 12.5 C94 17.5, 109 16.5, 127 9.8;M12 13.5 C35 1.5, 53 4.5, 76 10.5 C92 19.5, 111 14.5, 129 11.8"
+          />
+        </path>
+        <path d="M18 21.2 C38 9.5, 56 10.5, 74 18.4 C92 25.2, 107 22.2, 127 17" fill="none" stroke={strokeColor} strokeWidth="1.4" strokeDasharray="22 2 38 2.5 28 2" opacity="0.75">
+          <animate
+            attributeName="d"
+            dur="0.42s"
+            calcMode="discrete"
+            repeatCount="indefinite"
+            values="M18 21.2 C38 9.5, 56 10.5, 74 18.4 C92 25.2, 107 22.2, 127 17;M19 22 C37 11, 57 9.5, 74 19.2 C93 24.2, 106 23, 126 16.2;M17 20.4 C39 8.5, 55 11.5, 75 17.5 C91 26, 108 21.4, 128 17.8"
+          />
+        </path>
+      </svg>
+    )
+  }
+  if (kind === 'smudge') {
+    return (
+      <svg viewBox="0 0 140 28" className="h-7 w-full" aria-hidden="true">
+        <defs>
+          <linearGradient id="smudge-tip-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor={strokeColor} stopOpacity="0.95" />
+            <stop offset="55%" stopColor={strokeColor} stopOpacity="0.48" />
+            <stop offset="100%" stopColor={strokeColor} stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <path d="M14 14 C44 10, 80 18, 128 14" fill="none" stroke="url(#smudge-tip-grad)" strokeWidth="11" strokeLinecap="round" />
       </svg>
     )
   }
@@ -504,6 +666,25 @@ export function LeftToolbar() {
 
   const [bgOpen, setBgOpen] = useState(false)
   const [bgTolerance, setBgTolerance] = useState(40)
+  const [wigglesCollapsed, setWigglesCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('hexel-wiggles-collapsed') === '1'
+    } catch {
+      return false
+    }
+  })
+
+  const toggleWigglesCollapsed = () => {
+    setWigglesCollapsed((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem('hexel-wiggles-collapsed', next ? '1' : '0')
+      } catch {
+        // ignore storage errors
+      }
+      return next
+    })
+  }
   const [hoveredTip, setHoveredTip] = useState<{
     key: string
     label: string
@@ -555,90 +736,129 @@ export function LeftToolbar() {
     >
       <div
         onScroll={() => setHoveredTip(null)}
-        className={`flex w-full min-h-0 flex-1 flex-col items-center gap-0.5 ${
+        className={`flex w-full min-h-0 flex-1 flex-col items-center gap-1 ${
           studioMode === 'drawing'
-            ? 'tool-rail-scroll overflow-y-auto overflow-x-hidden scroll-smooth pb-1'
+            ? 'tool-rail-no-scrollbar overflow-y-auto overflow-x-hidden scroll-smooth py-1'
             : ''
         }`}
       >
-        {studioMode === 'drawing'
-          ? DRAWING_TOOLS.map((def) => {
-              const { key, label, shortcut, icon: Icon, image, imageClass, tintable, pen, tool: targetTool, isWiggle, dividerBefore } = def
-              const active = pen
-                ? tool === 'pencil' && penType === pen
-                : tool === targetTool
-              const isBucket = key === 'bucket'
-              return (
-                <div
-                  key={key}
-                  className="group/tool relative flex w-full shrink-0 flex-col items-center"
-                  onMouseEnter={(e) => {
-                    showTip(e.currentTarget, {
-                      key,
-                      label,
-                      shortcut,
-                      description: def.description,
-                      hasPreview: Boolean(pen) || ['bucket', 'eraser'].includes(key),
-                    })
-                  }}
-                  onMouseLeave={() => setHoveredTip((cur) => (cur?.key === key ? null : cur))}
+        {studioMode === 'drawing' ? (() => {
+          const staticTools = DRAWING_TOOLS.filter((d) => !d.isWiggle && d.pen)
+          const wiggleTools = DRAWING_TOOLS.filter((d) => d.isWiggle)
+          const utilityTools = DRAWING_TOOLS.filter((d) => !d.pen)
+
+          const renderDrawingTool = (def: DrawingToolDef) => {
+            const { key, label, shortcut, icon: Icon, image, imageClass, tintable, pen, tool: targetTool, isWiggle, dividerBefore } = def
+            const active = pen
+              ? tool === 'pencil' && penType === pen
+              : tool === targetTool
+            const isBucket = key === 'bucket'
+            return (
+              <div
+                key={key}
+                className="group/tool relative flex w-full shrink-0 flex-col items-center"
+                onMouseEnter={(e) => {
+                  showTip(e.currentTarget, {
+                    key,
+                    label,
+                    shortcut,
+                    description: def.description,
+                    hasPreview: Boolean(pen) || ['bucket', 'eraser', 'smudge'].includes(key),
+                  })
+                }}
+                onMouseLeave={() => setHoveredTip((cur) => (cur?.key === key ? null : cur))}
+              >
+                {dividerBefore && !isWiggle && (
+                  <div aria-hidden="true" className="my-1.5 h-px w-10 bg-[var(--border-strong)]" />
+                )}
+                {image ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (pen) setPenType(pen)
+                      setTool(targetTool)
+                    }}
+                    aria-label={label}
+                    aria-pressed={active}
+                    className={`relative flex w-full cursor-pointer items-center overflow-hidden transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${
+                      isBucket ? 'h-[56px] justify-start' : 'h-[34px] justify-end pr-[16px]'
+                    }`}
+                  >
+                    <TintedToolSprite
+                      src={image}
+                      className={imageClass || 'h-[30px] w-[196px]'}
+                      color={color}
+                      active={active}
+                      tintable={Boolean(tintable)}
+                      isWiggle={isWiggle}
+                    />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (pen) setPenType(pen)
+                      setTool(targetTool)
+                    }}
+                    aria-label={label}
+                    aria-pressed={active}
+                    className={`relative flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
+                      active
+                        ? 'bg-[var(--accent)] text-white'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <Icon className="h-[16px] w-[16px]" strokeWidth={1.85} />
+                    {shortcut && (
+                      <span
+                        className={`pointer-events-none absolute right-0.5 bottom-0 text-[8px] font-semibold tabular-nums leading-none ${
+                          active ? 'text-white/90' : 'text-[var(--text-muted)]'
+                        }`}
+                      >
+                        {shortcut}
+                      </span>
+                    )}
+                  </button>
+                )}
+              </div>
+            )
+          }
+
+          return (
+            <>
+              {staticTools.map(renderDrawingTool)}
+
+              {/* Smoothly collapsible Wiggle brushes accordion */}
+              <div className="flex w-full shrink-0 flex-col items-center">
+                <button
+                  type="button"
+                  onClick={toggleWigglesCollapsed}
+                  title={wigglesCollapsed ? 'Expand Wiggle brushes' : 'Collapse Wiggle brushes'}
+                  aria-expanded={!wigglesCollapsed}
+                  className="my-1 flex w-full items-center justify-center gap-0.5 px-1.5 py-0.5 text-[9px] font-semibold tracking-wider text-[var(--text-muted)] uppercase transition-colors hover:text-[var(--text-primary)]"
                 >
-                  {dividerBefore && (
-                    <div aria-hidden="true" className="my-1.5 h-px w-10 bg-[var(--border-strong)]" />
-                  )}
-                  {image ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (pen) setPenType(pen)
-                        setTool(targetTool)
-                      }}
-                      aria-label={label}
-                      aria-pressed={active}
-                      className={`relative flex w-full cursor-pointer items-center overflow-hidden transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${
-                        isBucket ? 'h-[68px] justify-start' : 'h-[32px] justify-end pr-[18px]'
-                      }`}
-                    >
-                      <TintedToolSprite
-                        src={image}
-                        className={imageClass || 'h-[30px] w-[196px]'}
-                        color={color}
-                        active={active}
-                        tintable={Boolean(tintable)}
-                        isWiggle={isWiggle}
-                      />
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (pen) setPenType(pen)
-                        setTool(targetTool)
-                      }}
-                      aria-label={label}
-                      aria-pressed={active}
-                      className={`relative flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
-                        active
-                          ? 'bg-[var(--accent)] text-white'
-                          : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-                      }`}
-                    >
-                      <Icon className="h-[16px] w-[16px]" strokeWidth={1.85} />
-                      {shortcut && (
-                        <span
-                          className={`pointer-events-none absolute right-0.5 bottom-0 text-[8px] font-semibold tabular-nums leading-none ${
-                            active ? 'text-white/90' : 'text-[var(--text-muted)]'
-                          }`}
-                        >
-                          {shortcut}
-                        </span>
-                      )}
-                    </button>
-                  )}
+                  <ChevronDown
+                    className={`h-3 w-3 shrink-0 transition-transform duration-200 ease-out ${
+                      wigglesCollapsed ? '-rotate-90' : 'rotate-0'
+                    }`}
+                  />
+                  <span>Wiggle</span>
+                </button>
+                <div
+                  className={`grid w-full transition-[grid-template-rows,opacity] duration-250 ease-out ${
+                    wigglesCollapsed ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100'
+                  }`}
+                >
+                  <div className="flex min-h-0 flex-col items-center gap-1 overflow-hidden">
+                    {wiggleTools.map(renderDrawingTool)}
+                  </div>
                 </div>
-              )
-            })
-          : PIXEL_TOOLS.map(({ id, label, shortcut, description, icon: Icon }) => {
+              </div>
+
+              {utilityTools.map(renderDrawingTool)}
+            </>
+          )
+        })() : PIXEL_TOOLS.map(({ id, label, shortcut, description, icon: Icon }) => {
               const active = tool === id
               const hasPreview = id === 'pencil' || id === 'bucket' || id === 'eraser'
               return (

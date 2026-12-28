@@ -89,33 +89,36 @@ export function AppNavTabs({
         type="button"
         role="tab"
         aria-selected={active === 'projects'}
+        title="Projects"
         onClick={active === 'projects' ? undefined : onGoProjects}
         className={`${baseClass} ${active === 'projects' ? activeClass : idleClass}`}
       >
         <FolderKanban className="h-3.5 w-3.5 shrink-0" />
-        <span>Projects</span>
+        <span className="hidden lg:inline">Projects</span>
       </button>
 
       <button
         type="button"
         role="tab"
         aria-selected={active === 'community'}
+        title="Community"
         onClick={active === 'community' ? undefined : onGoCommunity}
         className={`${baseClass} ${active === 'community' ? activeClass : idleClass}`}
       >
         <Globe className="h-3.5 w-3.5 shrink-0" />
-        <span>Community</span>
+        <span className="hidden lg:inline">Community</span>
       </button>
 
       <button
         type="button"
         role="tab"
         aria-selected={active === 'minigames'}
+        title="Minigames"
         onClick={active === 'minigames' ? undefined : onGoMinigames}
         className={`${baseClass} ${active === 'minigames' ? activeClass : idleClass}`}
       >
         <Gamepad2 className="h-3.5 w-3.5 shrink-0" />
-        <span>Minigames</span>
+        <span className="hidden lg:inline">Minigames</span>
       </button>
     </div>
   )

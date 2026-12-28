@@ -9,6 +9,7 @@ import {
   Layers,
   LocateFixed,
   MousePointer2,
+  Pipette,
   Plus,
   RotateCcw,
   RotateCw,
@@ -97,6 +98,8 @@ function getWiggleStyle(pen: PenType): WigglePenStyle | null {
       return 'solid'
     case 'wiggle-ink':
       return 'ink'
+    case 'wiggle-paintbrush':
+      return 'paintbrush'
     case 'wiggle-highlighter':
       return 'highlighter'
     case 'wiggle-graphite':
@@ -161,6 +164,8 @@ export function Viewport({ user = null }: ViewportProps) {
   const studioMode = useEditorStore((s) => s.studioMode)
   const penType = useEditorStore((s) => s.penType)
   const highlighterTip = useEditorStore((s) => s.highlighterTip)
+  const sprayCap = useEditorStore((s) => s.sprayCap)
+  const sprayStrength = useEditorStore((s) => s.sprayStrength)
   const wiggleStrokes = useEditorStore((s) => s.wiggleStrokes)
   const addWiggleStroke = useEditorStore((s) => s.addWiggleStroke)
   const setWiggleStrokesLive = useEditorStore((s) => s.setWiggleStrokesLive)
@@ -169,6 +174,8 @@ export function Viewport({ user = null }: ViewportProps) {
   const color = useEditorStore((s) => s.color)
   const brushSize = useEditorStore((s) => s.brushSize)
   const brushOpacity = useEditorStore((s) => s.brushOpacity)
+  const smudgeStrength = useEditorStore((s) => s.smudgeStrength)
+  const smudgeHardness = useEditorStore((s) => s.smudgeHardness)
   const brushMode = useEditorStore((s) => s.brushMode)
   const eraserMode = useEditorStore((s) => s.eraserMode)
   const shapeFilled = useEditorStore((s) => s.shapeFilled)
@@ -188,6 +195,7 @@ export function Viewport({ user = null }: ViewportProps) {
   const addPaletteColor = useEditorStore((s) => s.addPaletteColor)
   const addLayer = useEditorStore((s) => s.addLayer)
   const setTool = useEditorStore((s) => s.setTool)
+  const returnToPreviousTool = useEditorStore((s) => s.returnToPreviousTool)
   const setBrushSize = useEditorStore((s) => s.setBrushSize)
   const setOnionSkin = useEditorStore((s) => s.setOnionSkin)
   const setShowGrid = useEditorStore((s) => s.setShowGrid)
@@ -352,6 +360,7 @@ export function Viewport({ user = null }: ViewportProps) {
   const setSelectionActive = useEditorStore((s) => s.setSelectionActive)
   const resetSelectionTone = useEditorStore((s) => s.resetSelectionTone)
   const [brushClientPos, setBrushClientPos] = useState<{ x: number; y: number } | null>(null)
+  const [eyedropperColor, setEyedropperColor] = useState<string | null>(null)
   const [showSizeBadge, setShowSizeBadge] = useState(false)
   const sizeBadgeTimerRef = useRef<number | null>(null)
   const floatingRef = useRef<{
@@ -366,6 +375,16 @@ export function Viewport({ user = null }: ViewportProps) {
   const spaceDownRef = useRef(false)
 
   type ResizeCorner = 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'e' | 'w'
+
+  const sprayHoldTimerRef = useRef<number | null>(null)
+  const stopSprayHold = useCallback(() => {
+    if (sprayHoldTimerRef.current !== null) {
+      window.clearInterval(sprayHoldTimerRef.current)
+      sprayHoldTimerRef.current = null
+    }
+  }, [])
+
+  useEffect(() => stopSprayHold, [stopSprayHold])
 
   const interactionRef = useRef<{
     active: boolean
@@ -1078,11 +1097,17 @@ export function Viewport({ user = null }: ViewportProps) {
     }
 
     if (tool === 'eyedropper') {
-      const sampled = spriteEngine.sampleColor(activeFrame.layers, pt.x, pt.y)
+      const bg =
+        studioMode === 'drawing' && paperStyle !== 'transparent'
+          ? (PAPER_PRESETS.find((p) => p.id === paperStyle)?.color ?? '#faf6ee')
+          : null
+      const sampled = spriteEngine.sampleColor(activeFrame.layers, pt.x, pt.y, bg)
       if (sampled) {
         setColor(sampled)
         addPaletteColor(sampled)
       }
+      setEyedropperColor(null)
+      returnToPreviousTool()
       return
     }
 
@@ -1166,16 +1191,21 @@ export function Viewport({ user = null }: ViewportProps) {
       return
     }
 
-    if (tool === 'pencil' || tool === 'eraser') {
+    if (tool === 'pencil' || tool === 'eraser' || tool === 'smudge') {
       const isErase = tool === 'eraser'
-      const hasUnderWiggle = !isErase && wiggleStrokes.some(
-        (s) => s.frameId === activeFrameId && s.layerId === activeLayer.id && !s.over
-      )
-      const useOverTarget = !isErase && hasUnderWiggle
+      const isSmudge = tool === 'smudge'
+      const hasUnderWiggle =
+        !isErase &&
+        !isSmudge &&
+        wiggleStrokes.some(
+          (s) => s.frameId === activeFrameId && s.layerId === activeLayer.id && !s.over
+        )
+      const useOverTarget = !isErase && !isSmudge && hasUnderWiggle
       const before = useOverTarget
         ? spriteEngine.snapshotOverLayer(activeLayer.id)
         : spriteEngine.snapshotLayer(activeLayer.id)
-      const wiggleStyle = !isErase && studioMode === 'drawing' ? getWiggleStyle(penType) : null
+      const wiggleStyle =
+        tool === 'pencil' && studioMode === 'drawing' ? getWiggleStyle(penType) : null
       if (wiggleStyle) {
         spriteEngine.setLayerStrokeTarget(activeLayer.id, false)
         activeWiggleRef.current = {
@@ -1208,7 +1238,7 @@ export function Viewport({ user = null }: ViewportProps) {
         return
       }
       spriteEngine.setLayerStrokeTarget(activeLayer.id, useOverTarget)
-      if (studioMode === 'drawing' && !isErase && penType === 'highlighter') {
+      if (tool === 'pencil' && studioMode === 'drawing' && penType === 'highlighter') {
         activeHighlighterRef.current = {
           points: [{ x: pt.x, y: pt.y }],
           tip: highlighterTip,
@@ -1244,13 +1274,47 @@ export function Viewport({ user = null }: ViewportProps) {
         }
         return
       }
-      if (studioMode === 'drawing' && !isErase) {
+      if (tool === 'smudge' && !isErase) {
+        if (spriteEngine.hasOverLayer(activeLayer.id)) {
+          spriteEngine.flattenNonWiggleForSmudge(activeLayer.id)
+        }
+        spriteEngine.smudgeBegin(activeLayer.id, pt.x, pt.y, brushSize, smudgeHardness)
+      } else if (studioMode === 'drawing' && !isErase) {
         collabRasterPointsRef.current = {
           tool: 'pencil',
           points: [{ x: Math.round(pt.x * 10) / 10, y: Math.round(pt.y * 10) / 10 }],
           lastFlushAt: performance.now(),
         }
-        spriteEngine.drawPenSegment(activeLayer.id, pt.x, pt.y, pt.x, pt.y, brushSize, color, penType, 1, brushOpacity)
+        // Single tap with Spray Can gives a gentle burst; holding in place sprays continuously
+        const initialSpeed = penType === 'spraycan' ? 0.72 : 1
+        spriteEngine.drawPenSegment(activeLayer.id, pt.x, pt.y, pt.x, pt.y, brushSize, color, penType, initialSpeed, brushOpacity, sprayCap, sprayStrength)
+        if (penType === 'spraycan') {
+          stopSprayHold()
+          const targetLayerId = activeLayer.id
+          sprayHoldTimerRef.current = window.setInterval(() => {
+            const st = interactionRef.current
+            if (!st.active || st.mode !== 'draw' || st.erase) {
+              stopSprayHold()
+              return
+            }
+            const store = useEditorStore.getState()
+            spriteEngine.drawPenSegment(
+              targetLayerId,
+              st.lastX,
+              st.lastY,
+              st.lastX,
+              st.lastY,
+              store.brushSize,
+              store.color,
+              'spraycan',
+              1.25,
+              store.brushOpacity,
+              store.sprayCap,
+              store.sprayStrength
+            )
+            redrawMainCanvas()
+          }, 42)
+        }
       } else {
         collabRasterPointsRef.current = {
           tool: tool === 'eraser' ? 'eraser' : 'pencil',
@@ -1400,9 +1464,18 @@ export function Viewport({ user = null }: ViewportProps) {
     if (ix >= 0 && iy >= 0 && ix < width && iy < height) {
       setCursorPos({ x: ix, y: iy })
       setBrushClientPos({ x: e.clientX, y: e.clientY })
+      if (tool === 'eyedropper' && activeFrame) {
+        const bg =
+          studioMode === 'drawing' && paperStyle !== 'transparent'
+            ? (PAPER_PRESETS.find((p) => p.id === paperStyle)?.color ?? '#faf6ee')
+            : null
+        const sampled = spriteEngine.sampleColor(activeFrame.layers, pt.x, pt.y, bg)
+        setEyedropperColor(sampled ?? bg)
+      }
     } else {
       setCursorPos(null)
       setBrushClientPos(null)
+      if (tool === 'eyedropper') setEyedropperColor(null)
     }
 
     if (collabRoom?.active && user?.provider === 'google') {
@@ -1631,7 +1704,9 @@ export function Viewport({ user = null }: ViewportProps) {
       const velocity = dist / dt
       const speedFactor = 1.35 - Math.min(0.95, velocity * 0.75)
 
-      if (studioMode === 'drawing' && !st.erase) {
+      if (tool === 'smudge' && !st.erase) {
+        spriteEngine.smudgeStep(st.layerId, st.lastX, st.lastY, pt.x, pt.y, brushSize, smudgeStrength, smudgeHardness)
+      } else if (studioMode === 'drawing' && !st.erase) {
         spriteEngine.drawPenSegment(
           st.layerId,
           st.lastX,
@@ -1642,7 +1717,9 @@ export function Viewport({ user = null }: ViewportProps) {
           color,
           penType,
           speedFactor,
-          brushOpacity
+          brushOpacity,
+          sprayCap,
+          sprayStrength
         )
       } else {
         spriteEngine.drawStrokeSegment(
@@ -1719,6 +1796,7 @@ export function Viewport({ user = null }: ViewportProps) {
   }
 
   const handlePointerUp = (e: React.PointerEvent) => {
+    stopSprayHold()
     if (e.pointerType === 'touch') {
       touchPointersRef.current.delete(e.pointerId)
       const pinch = pinchGestureRef.current
@@ -1996,16 +2074,19 @@ export function Viewport({ user = null }: ViewportProps) {
     !isPanning &&
     !contextMenu &&
     brushClientPos !== null &&
-    (tool === 'pencil' || tool === 'eraser')
+    (tool === 'pencil' || tool === 'eraser' || tool === 'smudge')
 
   const previewDiameter = Math.max(
     4,
     (tool === 'eraser' && eraserMode === 'soft' ? brushSize * 1.6 : brushSize) * zoom
   )
 
+  const showEyedropperCursor =
+    !isPanning && !contextMenu && brushClientPos !== null && tool === 'eyedropper'
+
   const cursorClass = isPanning
     ? 'cursor-grabbing'
-    : showBrushPreview
+    : showBrushPreview || showEyedropperCursor
       ? 'cursor-none'
       : tool === 'move'
         ? 'cursor-move'
@@ -2425,6 +2506,35 @@ export function Viewport({ user = null }: ViewportProps) {
             )}
           </div>
         )}
+
+      {/* Live Eyedropper cursor indicator + color swatch preview */}
+      {showEyedropperCursor && brushClientPos && (
+        <div
+          className="pointer-events-none fixed z-50"
+          style={{
+            left: brushClientPos.x,
+            top: brushClientPos.y,
+          }}
+        >
+          {/* Eyedropper tip positioned directly at cursor coordinate */}
+          <Pipette
+            className="h-5 w-5 -translate-x-0.5 -translate-y-4.5 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
+            strokeWidth={2.2}
+          />
+          {/* Live sampled color pill + swatch */}
+          <div className="flex -translate-y-2 translate-x-4 items-center gap-1.5 rounded-full border border-white/20 bg-black/85 px-2 py-0.5 shadow-lg backdrop-blur-sm">
+            <span
+              className={`h-3.5 w-3.5 shrink-0 rounded-full border border-white/60 ${
+                !eyedropperColor ? 'checkerboard' : ''
+              }`}
+              style={eyedropperColor ? { backgroundColor: eyedropperColor } : undefined}
+            />
+            <span className="font-mono text-[10px] font-semibold uppercase text-white">
+              {eyedropperColor ?? 'none'}
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Alt + Right-Click Quick Context Menu */}
       {contextMenu && (

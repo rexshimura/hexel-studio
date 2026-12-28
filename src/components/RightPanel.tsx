@@ -112,9 +112,13 @@ export function RightPanel() {
   const savedPalette = useEditorStore((s) => s.savedPalette)
   const brushSize = useEditorStore((s) => s.brushSize)
   const brushOpacity = useEditorStore((s) => s.brushOpacity)
+  const smudgeStrength = useEditorStore((s) => s.smudgeStrength)
+  const smudgeHardness = useEditorStore((s) => s.smudgeHardness)
   const brushMode = useEditorStore((s) => s.brushMode)
   const penType = useEditorStore((s) => s.penType)
   const highlighterTip = useEditorStore((s) => s.highlighterTip)
+  const sprayCap = useEditorStore((s) => s.sprayCap)
+  const sprayStrength = useEditorStore((s) => s.sprayStrength)
   const eraserMode = useEditorStore((s) => s.eraserMode)
   const shapeFilled = useEditorStore((s) => s.shapeFilled)
   const rightClickErase = useEditorStore((s) => s.rightClickErase)
@@ -124,8 +128,12 @@ export function RightPanel() {
   const removeSavedPaletteColor = useEditorStore((s) => s.removeSavedPaletteColor)
   const setBrushSize = useEditorStore((s) => s.setBrushSize)
   const setBrushOpacity = useEditorStore((s) => s.setBrushOpacity)
+  const setSmudgeStrength = useEditorStore((s) => s.setSmudgeStrength)
+  const setSmudgeHardness = useEditorStore((s) => s.setSmudgeHardness)
   const setBrushMode = useEditorStore((s) => s.setBrushMode)
   const setHighlighterTip = useEditorStore((s) => s.setHighlighterTip)
+  const setSprayCap = useEditorStore((s) => s.setSprayCap)
+  const setSprayStrength = useEditorStore((s) => s.setSprayStrength)
   const setEraserMode = useEditorStore((s) => s.setEraserMode)
   const setPaperStyle = useEditorStore((s) => s.setPaperStyle)
   const setShapeFilled = useEditorStore((s) => s.setShapeFilled)
@@ -359,21 +367,59 @@ export function RightPanel() {
               aria-label="Brush size"
             />
 
-        <div className="mb-1 flex items-center justify-between">
-          <span className="text-[11px] text-[var(--text-secondary)]">Brush Opacity</span>
-          <span className="text-[11px] font-medium tabular-nums text-[var(--text-muted)]">
-            {Math.round(brushOpacity * 100)}%
-          </span>
-        </div>
-        <input
-          type="range"
-          min={5}
-          max={100}
-          value={Math.round(brushOpacity * 100)}
-          onChange={(e) => setBrushOpacity(Number(e.target.value) / 100)}
-          className="mb-3 h-1.5 w-full cursor-pointer appearance-none rounded-full bg-[var(--bg-surface)] accent-[var(--accent)]"
-          aria-label="Brush opacity"
-        />
+        {tool === 'smudge' ? (
+          <>
+            <div className="mb-1 flex items-center justify-between">
+              <span className="text-[11px] text-[var(--text-secondary)]">Smudge Strength</span>
+              <span className="text-[11px] font-medium tabular-nums text-[var(--text-muted)]">
+                {Math.round(smudgeStrength * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={5}
+              max={100}
+              value={Math.round(smudgeStrength * 100)}
+              onChange={(e) => setSmudgeStrength(Number(e.target.value) / 100)}
+              className="mb-2.5 h-1.5 w-full cursor-pointer appearance-none rounded-full bg-[var(--bg-surface)] accent-[var(--accent)]"
+              aria-label="Smudge strength"
+            />
+
+            <div className="mb-1 flex items-center justify-between">
+              <span className="text-[11px] text-[var(--text-secondary)]">Hardness</span>
+              <span className="text-[11px] font-medium tabular-nums text-[var(--text-muted)]">
+                {Math.round(smudgeHardness * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={Math.round(smudgeHardness * 100)}
+              onChange={(e) => setSmudgeHardness(Number(e.target.value) / 100)}
+              className="mb-3 h-1.5 w-full cursor-pointer appearance-none rounded-full bg-[var(--bg-surface)] accent-[var(--accent)]"
+              aria-label="Smudge hardness"
+            />
+          </>
+        ) : (
+          <>
+            <div className="mb-1 flex items-center justify-between">
+              <span className="text-[11px] text-[var(--text-secondary)]">Brush Opacity</span>
+              <span className="text-[11px] font-medium tabular-nums text-[var(--text-muted)]">
+                {Math.round(brushOpacity * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={5}
+              max={100}
+              value={Math.round(brushOpacity * 100)}
+              onChange={(e) => setBrushOpacity(Number(e.target.value) / 100)}
+              className="mb-3 h-1.5 w-full cursor-pointer appearance-none rounded-full bg-[var(--bg-surface)] accent-[var(--accent)]"
+              aria-label="Brush opacity"
+            />
+          </>
+        )}
 
         {studioMode === 'drawing' ? (
           <div className="flex items-center justify-between gap-2 pt-0.5">
@@ -468,6 +514,54 @@ export function RightPanel() {
               >
                 Square
               </button>
+            </div>
+          </div>
+        )}
+
+        {studioMode === 'drawing' && penType === 'spraycan' && tool === 'pencil' && (
+          <div className="mt-2.5 space-y-2">
+            <div>
+              <div className="mb-1 flex items-center justify-between">
+                <span className="text-[11px] text-[var(--text-secondary)]">Spray Strength</span>
+                <span className="text-[11px] font-medium tabular-nums text-[var(--text-muted)]">
+                  {Math.round(sprayStrength * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={10}
+                max={100}
+                value={Math.round(sprayStrength * 100)}
+                onChange={(e) => setSprayStrength(Number(e.target.value) / 100)}
+                className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-[var(--bg-surface)] accent-[var(--accent)]"
+                aria-label="Spray strength"
+              />
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-[var(--text-secondary)]">Cap</span>
+              <div className="grid grid-cols-3 gap-0.5 rounded-md bg-[var(--bg-surface)] p-0.5">
+                {(
+                  [
+                    { id: 'fat', label: 'Fat', title: 'Soft aerosol mist core with fine splatter halo' },
+                    { id: 'chisel', label: 'Chisel', title: 'Angled calligraphy graffiti spray fan' },
+                    { id: 'drip', label: 'Drip', title: 'High-pressure tag nozzle with slow-stroke drips' },
+                  ] as const
+                ).map((cap) => (
+                  <button
+                    key={cap.id}
+                    type="button"
+                    onClick={() => setSprayCap(cap.id)}
+                    className={`h-6 rounded px-2 text-[11px] font-medium transition-colors ${
+                      sprayCap === cap.id
+                        ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                    title={cap.title}
+                  >
+                    {cap.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         )}
@@ -666,7 +760,22 @@ export function RightPanel() {
         )}
       </section>
 
-      {/* Color & Palette section */}
+      {/* Color & Palette section (hidden when Smudge tool is active) */}
+      {tool === 'smudge' ? (
+        <section className="p-3">
+          <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg-surface)]/50 px-3 py-4 text-center">
+            <p className="text-xs font-medium text-[var(--text-secondary)]">
+              Smudge Tool Active
+            </p>
+            <p className="mt-1 text-[11px] leading-relaxed text-[var(--text-muted)]">
+              Drag across paint on the active layer to push, pull, and blend colors. Higher strength carries paint farther.
+            </p>
+            <p className="mt-2 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-2 py-1.5 text-[10px] leading-snug text-[var(--text-secondary)]">
+              Note: Smudge works on non-wiggle strokes only (animated wiggle strokes stay intact).
+            </p>
+          </div>
+        </section>
+      ) : (
       <section className="p-3">
         <div className="mb-2 flex items-center justify-between">
           <h2 className="text-[11px] font-semibold tracking-wider text-[var(--text-secondary)] uppercase">
@@ -862,6 +971,7 @@ export function RightPanel() {
           )}
         </div>
       </section>
+      )}
       </div>
     </aside>
   )

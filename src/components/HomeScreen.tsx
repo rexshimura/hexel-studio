@@ -452,7 +452,7 @@ export function HomeScreen({
           </div>
 
           {/* Centered Projects | Community | Minigames tab switcher (desktop) */}
-          <div className="hidden md:absolute md:left-1/2 md:block md:-translate-x-1/2">
+          <div className="hidden md:block 2xl:absolute 2xl:left-1/2 2xl:-translate-x-1/2">
             <AppNavTabs
               active="projects"
               onGoProjects={() => {}}
@@ -537,7 +537,7 @@ export function HomeScreen({
                     {user.name.slice(0, 1).toUpperCase()}
                   </span>
                 )}
-                <span className="hidden max-w-28 truncate text-xs font-medium text-[var(--text-primary)] md:inline">
+                <span className="hidden max-w-28 truncate text-xs font-medium text-[var(--text-primary)] xl:inline">
                   {user.name}
                 </span>
                 <ChevronDown
@@ -735,13 +735,13 @@ export function HomeScreen({
             </section>
           )}
 
-          <div className="mb-4 flex flex-col gap-2.5 sm:mb-5 sm:gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="mb-4 flex flex-col gap-2.5 sm:mb-5 sm:gap-3 xl:flex-row xl:items-center xl:justify-between">
             <div className="flex items-center justify-between gap-2 sm:justify-start sm:gap-2.5">
-              <div className="flex items-center gap-2">
-                <h1 className="text-lg font-semibold tracking-tight text-[var(--text-primary)]">
+              <div className="flex shrink-0 items-center gap-2">
+                <h1 className="whitespace-nowrap text-lg font-semibold tracking-tight text-[var(--text-primary)]">
                   Recent projects
                 </h1>
-                <span className="rounded bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium tabular-nums text-[var(--text-secondary)]">
+                <span className="shrink-0 whitespace-nowrap rounded bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium tabular-nums text-[var(--text-secondary)]">
                   {projects.length}
                   <span className="hidden sm:inline"> project{projects.length === 1 ? '' : 's'}</span>
                 </span>

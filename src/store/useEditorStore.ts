@@ -90,6 +90,7 @@ import {
   type EraserMode,
   type FrameMeta,
   type HighlighterTip,
+  type SprayCap,
   type LayerMeta,
   type PaperStyle,
   type PenType,
@@ -189,6 +190,7 @@ export interface EditorState {
   selectedLayerIds: string[]
 
   tool: ToolId
+  previousTool: ToolId | null
   studioMode: StudioMode
   penType: PenType
   paperStyle: PaperStyle
@@ -197,8 +199,12 @@ export interface EditorState {
   savedPalette: string[]
   brushSize: number
   brushOpacity: number // 0.05..1
+  smudgeStrength: number // 0.05..1
+  smudgeHardness: number // 0..1
   brushMode: BrushMode
   highlighterTip: HighlighterTip
+  sprayCap: SprayCap
+  sprayStrength: number // 0.1..1
   eraserMode: EraserMode
   shapeFilled: boolean
   rightClickErase: boolean
@@ -277,6 +283,7 @@ export interface EditorState {
   toggleTimelineCollapsed: () => void
 
   setTool: (tool: ToolId) => void
+  returnToPreviousTool: () => void
   setStudioMode: (mode: StudioMode) => void
   setPenType: (pen: PenType) => void
   setPaperStyle: (paper: PaperStyle) => void
@@ -287,8 +294,12 @@ export interface EditorState {
   removeSavedPaletteColor: (color: string) => void
   setBrushSize: (size: number) => void
   setBrushOpacity: (opacity: number) => void
+  setSmudgeStrength: (strength: number) => void
+  setSmudgeHardness: (hardness: number) => void
   setBrushMode: (mode: BrushMode) => void
   setHighlighterTip: (tip: HighlighterTip) => void
+  setSprayCap: (cap: SprayCap) => void
+  setSprayStrength: (strength: number) => void
   setEraserMode: (mode: EraserMode) => void
   setShapeFilled: (filled: boolean) => void
   setRightClickErase: (enabled: boolean) => void
@@ -403,6 +414,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   selectedLayerIds: [initialLayerId],
 
   tool: 'pencil',
+  previousTool: null,
   studioMode: 'pixel',
   penType: 'ballpoint',
   paperStyle: 'warm',
@@ -421,8 +433,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   savedPalette: getInitialSavedPalette(),
   brushSize: 2,
   brushOpacity: 1,
+  smudgeStrength: 0.65,
+  smudgeHardness: 0.35,
   brushMode: 'pixel',
   highlighterTip: 'round',
+  sprayCap: 'fat',
+  sprayStrength: 0.55,
   eraserMode: 'solid',
   shapeFilled: false,
   rightClickErase: true,
@@ -522,7 +538,16 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       return { timelineCollapsed: next }
     }),
 
-  setTool: (tool) => set({ tool }),
+  setTool: (tool) =>
+    set((s) => ({
+      previousTool: tool === 'eyedropper' && s.tool !== 'eyedropper' ? s.tool : s.previousTool,
+      tool,
+    })),
+  returnToPreviousTool: () =>
+    set((s) => ({
+      tool: s.previousTool && s.previousTool !== 'eyedropper' ? s.previousTool : 'pencil',
+      previousTool: null,
+    })),
   setStudioMode: (studioMode) =>
     set((s) => ({
       studioMode,
@@ -628,8 +653,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }),
   setBrushSize: (brushSize) => set({ brushSize: Math.max(1, Math.min(120, Math.round(brushSize))) }),
   setBrushOpacity: (brushOpacity) => set({ brushOpacity: Math.max(0.05, Math.min(1, brushOpacity)) }),
+  setSmudgeStrength: (smudgeStrength) => set({ smudgeStrength: Math.max(0.05, Math.min(1, smudgeStrength)) }),
+  setSmudgeHardness: (smudgeHardness) => set({ smudgeHardness: Math.max(0, Math.min(1, smudgeHardness)) }),
   setBrushMode: (brushMode) => set({ brushMode }),
   setHighlighterTip: (highlighterTip) => set({ highlighterTip }),
+  setSprayCap: (sprayCap) => set({ sprayCap }),
+  setSprayStrength: (sprayStrength) => set({ sprayStrength: Math.max(0.1, Math.min(1, sprayStrength)) }),
   setEraserMode: (eraserMode) => set({ eraserMode }),
   setShapeFilled: (shapeFilled) => set({ shapeFilled }),
   setRightClickErase: (rightClickErase) => set({ rightClickErase }),

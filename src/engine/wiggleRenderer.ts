@@ -134,6 +134,69 @@ export function drawWigglePath(
     return
   }
 
+  if (style === 'paintbrush') {
+    // Bold flat-bristle acrylic paint stroke with boiling ragged bristle edges & dry-brush tips
+    const brushW = Math.max(4, size * 1.15)
+    ctx.lineCap = 'butt'
+    ctx.lineJoin = 'round'
+
+    // 1) Rich solid flat acrylic core
+    ctx.globalAlpha = 0.95 * opacity
+    ctx.lineWidth = brushW * 0.84
+    if (jPts.length === 1) {
+      ctx.beginPath()
+      ctx.arc(jPts[0].x, jPts[0].y, Math.max(2, brushW * 0.42), 0, Math.PI * 2)
+      ctx.fill()
+    } else {
+      traceSmoothPath(ctx, jPts)
+      ctx.stroke()
+    }
+
+    // 2) Boiling ragged flat-brush bristles extending slightly past entry/exit & top/bottom edges
+    const bristles = Math.max(14, Math.min(28, Math.round(brushW * 1.15)))
+    const baseHairW = Math.max(0.9, (brushW / bristles) * 1.2)
+    for (let b = 0; b < bristles; b++) {
+      const frac = bristles > 1 ? b / (bristles - 1) - 0.5 : 0
+      const r1 = (wiggleHash(seed + b * 19.3) + 1) * 0.5
+      const r2 = (wiggleHash(seed + b * 41.7 + boilFrame * 13.1) + 1) * 0.5
+      const isEdge = Math.abs(frac) > 0.38
+      if (isEdge && r2 < 0.25) continue
+
+      const baseOff = (frac + (r1 - 0.5) * 0.05) * brushW
+      ctx.lineWidth = baseHairW * (isEdge ? 0.75 + r1 * 0.65 : 1.05 + r1 * 0.5)
+      ctx.globalAlpha = (isEdge ? 0.7 + r1 * 0.3 : 0.96) * opacity
+
+      const bPts = jPts.map((p, i) => {
+        const prev = jPts[Math.max(0, i - 1)]
+        const next = jPts[Math.min(jPts.length - 1, i + 1)]
+        const ddx = next.x - prev.x
+        const ddy = next.y - prev.y
+        const dl = Math.hypot(ddx, ddy) || 1
+        const tx = ddx / dl
+        const ty = ddy / dl
+        const nx = -ty
+        const ny = tx
+        const tailExt =
+          i === 0
+            ? -brushW * (0.06 + r1 * 0.24)
+            : i === jPts.length - 1
+              ? brushW * (0.06 + r2 * 0.26)
+              : 0
+        const w = wiggleHash(seed + b * 13.7 + i * 7.1 + boilFrame * 37.3) * brushW * 0.03
+        return {
+          x: p.x + nx * (baseOff + w) + tx * tailExt,
+          y: p.y + ny * (baseOff + w) + ty * tailExt,
+        }
+      })
+      if (bPts.length >= 2) {
+        traceSmoothPath(ctx, bPts)
+        ctx.stroke()
+      }
+    }
+    ctx.restore()
+    return
+  }
+
   if (style === 'crayon') {
     ctx.globalAlpha = 0.45 * opacity
     ctx.lineWidth = Math.max(2, size * 0.88)
